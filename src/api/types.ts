@@ -4,8 +4,13 @@ import type { SceneKey } from '../config.js';
 
 export interface CheckAccessResponse {
   data?: {
-    userId?: string;
-    nick?: string;
+    meta?: {
+      nickName?: string;
+      memberId?: number;
+    };
+    accessInfo?: {
+      csrfId?: string;
+    };
   };
   info?: {
     ok?: boolean;

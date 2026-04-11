@@ -59,13 +59,15 @@ export async function loginTool(): Promise<{
     };
   }
 
-  const accountId = res.data?.nick || res.data?.userId || 'default';
+  const accountId = res.data?.meta?.nickName || String(res.data?.meta?.memberId || '') || 'default';
+  // checkAccess 返回的 csrfId 最可靠
+  const finalCsrfId = res.data?.accessInfo?.csrfId || csrfId;
 
   // 6. Save cookie
   const stored: StoredCookie = {
     accountId,
     cookieString,
-    csrfId,
+    csrfId: finalCsrfId,
     cookies,
     updatedAt: new Date().toISOString(),
   };

@@ -42,12 +42,13 @@ export async function refreshCookieTool(): Promise<{
   // Use existing accountId if available
   const existing = await loadLatestCookie();
   const accountId =
-    existing?.accountId || res.data?.nick || res.data?.userId || 'default';
+    existing?.accountId || res.data?.meta?.nickName || String(res.data?.meta?.memberId || '') || 'default';
+  const finalCsrfId = res.data?.accessInfo?.csrfId || csrfId;
 
   const stored: StoredCookie = {
     accountId,
     cookieString,
-    csrfId,
+    csrfId: finalCsrfId,
     cookies,
     updatedAt: new Date().toISOString(),
   };
