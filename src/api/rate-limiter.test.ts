@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RateLimiter } from '../api/rate-limiter.js';
+import { RateLimiter } from './rate-limiter.js';
 
 describe('RateLimiter', () => {
   it('并发不超过限制', async () => {

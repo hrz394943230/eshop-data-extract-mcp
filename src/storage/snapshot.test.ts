@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { saveSnapshot } from '../storage/snapshot.js';
+import { saveSnapshot } from './snapshot.js';
 import type { PatrolResult } from '../api/types.js';
 
 // 使用临时目录避免污染用户数据

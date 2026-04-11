@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanPlanName, parsePlanName } from '../diagnosis/plan-parser.js';
+import { cleanPlanName, parsePlanName } from './plan-parser.js';
 
 describe('cleanPlanName', () => {
   it('去除单个状态后缀', () => {

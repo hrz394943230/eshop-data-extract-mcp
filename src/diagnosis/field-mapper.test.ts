@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mapCampaignToPlanItem } from '../diagnosis/field-mapper.js';
+import { mapCampaignToPlanItem } from './field-mapper.js';
 import type { CampaignItem } from '../api/types.js';
 
 describe('mapCampaignToPlanItem', () => {

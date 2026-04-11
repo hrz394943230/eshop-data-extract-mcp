@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { diagnose } from '../diagnosis/diagnose.js';
+import { diagnose } from './diagnose.js';
 import type { PlanItem } from '../api/types.js';
 
 function makePlan(overrides: Partial<PlanItem> = {}): PlanItem {
