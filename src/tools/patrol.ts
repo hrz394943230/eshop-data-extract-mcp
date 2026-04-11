@@ -1,8 +1,8 @@
 import { SCENE_CONFIG, ALL_SCENES, MAX_PLANS, type SceneKey } from '../config.js';
 import { getValidCookie } from '../cookie/manager.js';
 import { fetchPlans, fetchSummary } from '../api/client.js';
-import { mapCampaignToPlanItem } from '../diagnosis/field-mapper.js';
-import { diagnose } from '../diagnosis/diagnose.js';
+import { mapCampaignToPlanItem } from '../patrol-diagnosis/field-mapper.js';
+import { diagnose } from '../patrol-diagnosis/diagnose.js';
 import { saveSnapshot } from '../storage/snapshot.js';
 import type { PatrolResult, SceneResult, SceneError } from '../api/types.js';
 
