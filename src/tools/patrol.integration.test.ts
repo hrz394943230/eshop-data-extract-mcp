@@ -13,15 +13,17 @@ import { loadLatestCookie } from '../cookie/manager.js';
 
 const hasCookie = await loadLatestCookie().then((c) => !!c).catch(() => false);
 
+let lastStoreName = '';
+
 describe.skipIf(!hasCookie)('patrol_store 集成测试', () => {
   it('三场景并行拉取并返回完整诊断结果', async () => {
     const result = await patrolStoreTool({
-      storeName: 'integration-test',
       scenes: ['onesite', 'search', 'display'],
     });
+    lastStoreName = result.storeName;
 
-    // 基本结构
-    expect(result.storeName).toBe('integration-test');
+    // storeName 自动从 accountId 提取
+    expect(result.storeName).toBeTruthy();
     expect(result.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(result.timestamp).toBeGreaterThan(0);
 
@@ -73,11 +75,14 @@ describe.skipIf(!hasCookie)('patrol_store 集成测试', () => {
   }, 60_000);
 
   it('快照文件已写入', async () => {
+    // saveSnapshot 是非阻塞的，等待写入完成
+    await new Promise((r) => setTimeout(r, 500));
+
     const today = new Date().toISOString().slice(0, 10);
     const os = await import('node:os');
     const path = await import('node:path');
     const dataDir = process.env.ESHOP_MCP_DATA_DIR || path.join(os.homedir(), '.eshop-mcp');
-    const snapshotPath = path.join(dataDir, 'snapshots', 'integration-test', `${today}.json`);
+    const snapshotPath = path.join(dataDir, 'snapshots', lastStoreName, `${today}.json`);
 
     const content = await fs.readFile(snapshotPath, 'utf-8');
     const snapshots = JSON.parse(content);

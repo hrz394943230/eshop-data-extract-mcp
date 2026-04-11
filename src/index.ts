@@ -16,7 +16,6 @@ server.tool(
   "patrol_store",
   "采集推广场景的计划数据 + 汇总数据 + 效率分类诊断（巡店）",
   {
-    storeName: z.string().describe("店铺名称（用于快照存储标识）"),
     scenes: z
       .array(z.string())
       .optional()

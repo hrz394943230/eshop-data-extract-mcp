@@ -7,14 +7,12 @@ import { saveSnapshot } from '../storage/snapshot.js';
 import type { PatrolResult, SceneResult, SceneError } from '../api/types.js';
 
 export async function patrolStoreTool(params: {
-  storeName: string;
   scenes?: string[];
   date?: string;
   statusList?: string[];
   maxPlans?: number;
-}): Promise<PatrolResult> {
+} = {}): Promise<PatrolResult> {
   const {
-    storeName,
     scenes = ALL_SCENES,
     date = new Date().toISOString().slice(0, 10),
     statusList = ['start'],
@@ -23,6 +21,9 @@ export async function patrolStoreTool(params: {
 
   // Get valid cookie (auto-refresh if needed)
   const cookie = await getValidCookie();
+
+  // storeName 从 accountId 自动提取（去掉 :后缀）
+  const storeName = cookie.accountId.split(':')[0] || cookie.accountId;
 
   const results: Record<string, SceneResult> = {};
   const errors: SceneError[] = [];
