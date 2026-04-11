@@ -129,6 +129,32 @@ export interface PatrolResult {
   errors: SceneError[];
 }
 
+export interface DiagnosisSummary {
+  aboveCount: number;
+  belowCount: number;
+  noReturnCount: number;
+  zeroSpendCount: number;
+  totalSpend: number;
+  benchmarkRoi: number;
+}
+
+export interface SceneResultSummary {
+  sceneName: string;
+  summary: SceneSummary;
+  diagnosis: DiagnosisSummary;
+  totalPlans: number;
+  fetchedPlans: number;
+}
+
+export interface PatrolResponse {
+  storeName: string;
+  timestamp: number;
+  date: string;
+  scenes: Record<string, SceneResultSummary>;
+  errors: SceneError[];
+  snapshotPath: string;
+}
+
 // --- Cookie storage ---
 
 export interface CookieEntry {

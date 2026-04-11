@@ -4,14 +4,14 @@ import { fetchPlans, fetchSummary } from '../api/client.js';
 import { mapCampaignToPlanItem } from '../patrol-diagnosis/field-mapper.js';
 import { diagnose } from '../patrol-diagnosis/diagnose.js';
 import { saveSnapshot } from '../storage/snapshot.js';
-import type { PatrolResult, SceneResult, SceneError } from '../api/types.js';
+import type { PatrolResult, PatrolResponse, SceneResult, SceneResultSummary, SceneError } from '../api/types.js';
 
 export async function patrolStoreTool(params: {
   scenes?: string[];
   date?: string;
   statusList?: string[];
   maxPlans?: number;
-} = {}): Promise<PatrolResult> {
+} = {}): Promise<PatrolResponse> {
   const {
     scenes = ALL_SCENES,
     date = new Date().toISOString().slice(0, 10),
@@ -93,8 +93,39 @@ export async function patrolStoreTool(params: {
     errors,
   };
 
-  // Save snapshot (non-blocking)
-  saveSnapshot(patrolResult).catch(() => {});
+  // 保存完整快照到文件
+  let snapshotFilePath = '';
+  try {
+    snapshotFilePath = await saveSnapshot(patrolResult);
+  } catch {
+    // 快照保存失败不阻塞返回
+  }
 
-  return patrolResult;
+  // 返回摘要（不含完整计划列表），完整数据在快照文件中
+  const sceneSummaries: Record<string, SceneResultSummary> = {};
+  for (const [key, scene] of Object.entries(results)) {
+    sceneSummaries[key] = {
+      sceneName: scene.sceneName,
+      summary: scene.summary,
+      diagnosis: {
+        aboveCount: scene.diagnosis.above.length,
+        belowCount: scene.diagnosis.below.length,
+        noReturnCount: scene.diagnosis.noReturn.length,
+        zeroSpendCount: scene.diagnosis.zeroSpend.length,
+        totalSpend: scene.diagnosis.totalSpend,
+        benchmarkRoi: scene.diagnosis.benchmarkRoi,
+      },
+      totalPlans: scene.totalPlans,
+      fetchedPlans: scene.fetchedPlans,
+    };
+  }
+
+  return {
+    storeName,
+    timestamp: patrolResult.timestamp,
+    date,
+    scenes: sceneSummaries,
+    errors,
+    snapshotPath: snapshotFilePath,
+  };
 }

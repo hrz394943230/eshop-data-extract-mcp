@@ -45,7 +45,7 @@ function buildSnapshot(result: PatrolResult): Snapshot {
   return snapshot;
 }
 
-export async function saveSnapshot(result: PatrolResult): Promise<void> {
+export async function saveSnapshot(result: PatrolResult): Promise<string> {
   const dir = snapshotDir(result.storeName);
   await ensureDir(dir);
 
@@ -70,6 +70,8 @@ export async function saveSnapshot(result: PatrolResult): Promise<void> {
 
   // Clean up old files
   await cleanOldSnapshots(dir);
+
+  return filePath;
 }
 
 async function cleanOldSnapshots(dir: string): Promise<void> {
