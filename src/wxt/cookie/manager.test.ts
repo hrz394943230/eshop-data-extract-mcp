@@ -17,23 +17,13 @@ let tmpDir: string;
 
 beforeEach(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-cookie-test-'));
-  // 动态 mock config 的 DATA_DIR
-  vi.doMock('../config.js', () => ({
+  // 动态 mock 顶层 config 的 DATA_DIR（src/config.ts）
+  vi.doMock('../../config.js', () => ({
     DATA_DIR: tmpDir,
     CDP_PORT: 9222,
     CHROME_USER_DATA_DIR: path.join(os.tmpdir(), 'chrome-test'),
-    MAX_PLANS: 200,
-    PAGE_SIZE: 40,
     REQUEST_TIMEOUT: 15000,
     MAX_CONCURRENCY: 3,
-    SCENE_CONFIG: {
-      onesite: { bizCode: 'onebpSite', name: '货品全站推广' },
-      search: { bizCode: 'onebpSearch', name: '关键词推广' },
-      display: { bizCode: 'onebpDisplay', name: '人群推广' },
-    },
-    ALL_SCENES: ['onesite', 'search', 'display'],
-    API_BASE: 'https://one.alimama.com',
-    HEADERS_BASE: {},
   }));
 });
 
@@ -51,7 +41,7 @@ describe('无 cookie 场景', () => {
   });
 
   it('cookie 目录为空时 loadLatestCookie 返回 null', async () => {
-    await fs.mkdir(path.join(tmpDir, 'cookies'), { recursive: true });
+    await fs.mkdir(path.join(tmpDir, 'cookies', 'wxt'), { recursive: true });
     const { loadLatestCookie } = await import('./manager.js');
     const result = await loadLatestCookie();
     expect(result).toBeNull();
@@ -65,7 +55,7 @@ describe('无 cookie 场景', () => {
 
 describe('cookie 过期场景', () => {
   async function writeExpiredCookie() {
-    const cookiesDir = path.join(tmpDir, 'cookies');
+    const cookiesDir = path.join(tmpDir, 'cookies', 'wxt');
     await fs.mkdir(cookiesDir, { recursive: true });
     await fs.writeFile(
       path.join(cookiesDir, 'test-user.json'),

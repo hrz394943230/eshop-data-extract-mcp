@@ -1,6 +1,6 @@
 import CDP from 'chrome-remote-interface';
-import { CDP_PORT } from '../config.js';
-import type { CookieEntry, StoredCookie } from '../api/types.js';
+import { CDP_PORT } from '../../config.js';
+import type { CookieEntry } from '../api/types.js';
 
 export async function isCdpAvailable(): Promise<boolean> {
   try {
