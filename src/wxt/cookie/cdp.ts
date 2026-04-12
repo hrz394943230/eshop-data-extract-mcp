@@ -22,15 +22,26 @@ export async function extractCookiesViaCdp(): Promise<{
     const { Network } = client;
     await Network.enable();
 
-    const { cookies: rawCookies } = await Network.getAllCookies();
+    // 用 Network.getCookies({ urls }) 让 Chrome 按目标域名规则过滤，
+    // 而不是 Network.getAllCookies()——后者会把所有域（包括 .taobao.com
+    // 兄弟站）的 cookie 一股脑拼进来，导致 `_tb_token_` / `cookie2` 等
+    // 关键名出现重名重复，alimama nginx 代理层对重复 cookie 返回 502。
+    const { cookies: rawCookies } = await Network.getCookies({
+      urls: ['https://one.alimama.com'],
+    });
 
-    const cookies: CookieEntry[] = rawCookies.map((c: any) => ({
-      name: c.name,
-      value: c.value,
-      domain: c.domain,
-      path: c.path,
-      expires: c.expires,
-    }));
+    // 额外做一层 by-name dedup（保守防御），keep last 策略。
+    const byName = new Map<string, CookieEntry>();
+    for (const c of rawCookies) {
+      byName.set(c.name, {
+        name: c.name,
+        value: c.value,
+        domain: c.domain,
+        path: c.path,
+        expires: c.expires,
+      });
+    }
+    const cookies: CookieEntry[] = Array.from(byName.values());
 
     const cookieString = cookies
       .map((c) => `${c.name}=${c.value}`)
