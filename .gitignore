@@ -3,3 +3,8 @@ dist/
 .idea/
 *.js.map
 integration-test-output.json
+
+# Local env files — NEVER commit secrets
+.env
+.env.local
+.env.*.local
