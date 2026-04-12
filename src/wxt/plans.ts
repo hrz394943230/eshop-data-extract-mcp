@@ -3,8 +3,6 @@ import path from 'node:path';
 import {
   SCENE_CONFIG,
   ALL_SCENES,
-  MAX_PLANS,
-  MAX_PLANS_UPPER_BOUND,
   MAX_PREVIEW_ROWS,
   TOOL_VERSION,
   type SceneKey,
@@ -25,7 +23,6 @@ export interface GetPlansParams {
   startDate?: string;
   endDate?: string;
   statusList?: string[];
-  maxPlans?: number;
   previewRows?: number;
   save_file_path?: string;
 }
@@ -43,9 +40,6 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
       `INVALID_DATE_RANGE: startDate (${startDate}) 必须 <= endDate (${endDate})`,
     );
   }
-
-  const rawMax = params.maxPlans ?? MAX_PLANS;
-  const maxPlans = Math.min(Math.max(rawMax, 1), MAX_PLANS_UPPER_BOUND);
 
   const rawPreview = params.previewRows ?? DEFAULT_PREVIEW_ROWS;
   const previewRows = Math.min(Math.max(rawPreview, 0), MAX_PREVIEW_ROWS);
@@ -78,7 +72,6 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
           startDate,
           endDate,
           statusList,
-          maxPlans,
         );
         const rows = items.map((c) => campaignToPlanRow(c, key));
         allRows.push(...rows);
@@ -104,7 +97,7 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
     meta: {
       storeName,
       accountId: cookie.accountId,
-      filters: { scenes, startDate, endDate, statusList, maxPlans },
+      filters: { scenes, startDate, endDate, statusList },
       byScene,
       fetchedAt: formatTimestamp(),
       toolVersion: TOOL_VERSION,

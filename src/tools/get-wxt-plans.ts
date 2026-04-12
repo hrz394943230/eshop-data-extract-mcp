@@ -18,10 +18,6 @@ export const getWxtPlansSchema = {
     .array(z.string())
     .optional()
     .describe("计划状态过滤，默认 ['start']"),
-  maxPlans: z
-    .number()
-    .optional()
-    .describe('每个场景最大拉取计划数，默认 200，上限 500'),
   previewRows: z
     .number()
     .optional()
@@ -37,7 +33,6 @@ export async function getWxtPlansTool(params: {
   startDate?: string;
   endDate?: string;
   statusList?: string[];
-  maxPlans?: number;
   previewRows?: number;
   save_file_path?: string;
 }) {

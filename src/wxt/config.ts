@@ -2,11 +2,7 @@
 
 export const SOURCE = 'wxt' as const;
 
-export const MAX_PLANS = parseInt(process.env.MAX_PLANS || '200', 10);
-
 export const PAGE_SIZE = 40;
-
-export const MAX_PLANS_UPPER_BOUND = 500;
 
 export const MAX_PREVIEW_ROWS = 20;
 

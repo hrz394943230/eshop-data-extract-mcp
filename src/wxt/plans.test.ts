@@ -137,7 +137,6 @@ describe('getPlans — 日期处理', () => {
       '2026-04-12',
       '2026-04-12',
       ['start'],
-      200,
     );
   });
 
@@ -166,7 +165,6 @@ describe('getPlans — 日期处理', () => {
       '2026-04-01',
       '2026-04-07',
       ['start'],
-      200,
     );
     expect(res.meta.filters.startDate).toBe('2026-04-01');
     expect(res.meta.filters.endDate).toBe('2026-04-07');

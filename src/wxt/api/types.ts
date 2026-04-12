@@ -147,7 +147,6 @@ export interface CommonMeta {
     startDate: string;
     endDate: string;
     statusList?: string[];
-    maxPlans?: number;
   };
   byScene: Record<string, ScenePlansMeta | SceneOverviewMeta>;
   fetchedAt: string;
