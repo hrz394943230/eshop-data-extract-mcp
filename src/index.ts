@@ -1,73 +1,23 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
-import { patrolStoreTool } from "./tools/patrol.js";
-import { loginTool } from "./tools/login.js";
-import { refreshCookieTool } from "./tools/refresh-cookie.js";
-import { ALL_SCENES } from "./config.js";
+import { wxtLoginTool } from "./tools/wxt-login.js";
+import { wxtRefreshCookieTool } from "./tools/wxt-refresh-cookie.js";
+import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
+import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
 
 const server = new McpServer({
   name: "eshop-data-extract",
-  version: "0.1.0",
+  version: "0.2.0",
 });
 
-// patrol_store — 巡店主工具
+// wxt_login — 万相台登录
 server.tool(
-  "patrol_store",
-  "采集推广场景的计划数据 + 汇总数据 + 效率分类诊断（巡店）",
-  {
-    scenes: z
-      .array(z.string())
-      .optional()
-      .describe("要巡检的场景列表，默认 ['onesite','search','display']"),
-    date: z
-      .string()
-      .optional()
-      .describe("报表日期 YYYY-MM-DD，默认今天"),
-    statusList: z
-      .array(z.string())
-      .optional()
-      .describe("计划状态过滤，默认 ['start']"),
-    maxPlans: z
-      .number()
-      .optional()
-      .describe("每个场景最大拉取计划数，默认 200"),
-  },
-  async (params) => {
-    try {
-      const result = await patrolStoreTool(params);
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-      };
-    } catch (err) {
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify({
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
-
-// login — 登录工具
-server.tool(
-  "login",
-  "通过 CDP 打开 Chrome 浏览器，引导用户登录阿里妈妈，登录成功后自动提取 cookie",
+  "wxt_login",
+  "万相台（阿里妈妈）登录：通过 CDP 打开 Chrome，引导用户登录后自动提取 cookie",
   {},
   async () => {
     try {
-      const result = await loginTool();
+      const result = await wxtLoginTool();
       return {
         content: [
           {
@@ -95,14 +45,14 @@ server.tool(
   }
 );
 
-// refresh_cookie — Cookie 刷新工具
+// wxt_refresh_cookie — 万相台 Cookie 刷新
 server.tool(
-  "refresh_cookie",
-  "在已登录的 Chrome 上刷新 cookie（不需要重新登录）",
+  "wxt_refresh_cookie",
+  "万相台（阿里妈妈）Cookie 刷新：在已登录的 Chrome 上重新提取 cookie，不弹登录窗口",
   {},
   async () => {
     try {
-      const result = await refreshCookieTool();
+      const result = await wxtRefreshCookieTool();
       return {
         content: [
           {
@@ -122,6 +72,64 @@ server.tool(
               accountId: "",
               message: err instanceof Error ? err.message : String(err),
               expiresHint: "",
+            }),
+          },
+        ],
+        isError: true,
+      };
+    }
+  }
+);
+
+// get_wxt_overview — 万相台场景汇总数据
+server.tool(
+  "get_wxt_overview",
+  "拉取万相台各场景的汇总报表数据（/report/query.json），不做任何聚合/分类/诊断。",
+  getWxtOverviewSchema,
+  async (params) => {
+    try {
+      const result = await getWxtOverviewTool(params);
+      return {
+        content: [
+          { type: "text" as const, text: JSON.stringify(result, null, 2) },
+        ],
+      };
+    } catch (err) {
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify({
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          },
+        ],
+        isError: true,
+      };
+    }
+  }
+);
+
+// get_wxt_plans — 万相台计划明细，可落盘
+server.tool(
+  "get_wxt_plans",
+  "拉取万相台各场景的计划明细（/campaign/horizontal/findPage.json），支持按 scene/date/status 筛选，支持传 save_file_path 把结果落盘为 JSON 供 pandas 消费。",
+  getWxtPlansSchema,
+  async (params) => {
+    try {
+      const result = await getWxtPlansTool(params);
+      return {
+        content: [
+          { type: "text" as const, text: JSON.stringify(result, null, 2) },
+        ],
+      };
+    } catch (err) {
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify({
+              error: err instanceof Error ? err.message : String(err),
             }),
           },
         ],

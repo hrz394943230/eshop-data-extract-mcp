@@ -1,9 +1,8 @@
+import { REQUEST_TIMEOUT, MAX_CONCURRENCY } from '../../config.js';
 import {
   API_BASE,
   HEADERS_BASE,
   PAGE_SIZE,
-  REQUEST_TIMEOUT,
-  MAX_CONCURRENCY,
   SCENE_CONFIG,
   type SceneKey,
 } from '../config.js';
@@ -84,7 +83,8 @@ export async function fetchPlans(
   scene: SceneKey,
   cookieString: string,
   csrfId: string,
-  date: string,
+  startDate: string,
+  endDate: string,
   statusList: string[],
   maxPlans: number,
 ): Promise<{ items: CampaignItem[]; totalCount: number }> {
@@ -111,8 +111,8 @@ export async function fetchPlans(
             sourceList: ['scene', 'campaign_list'],
             effectEqual: '15',
             unifyType: 'last_click_by_effect_time',
-            startTime: date,
-            endTime: date,
+            startTime: startDate,
+            endTime: endDate,
             isRt: true,
           },
         ],
@@ -145,21 +145,23 @@ export async function fetchSummary(
   scene: SceneKey,
   cookieString: string,
   csrfId: string,
-  date: string,
+  startDate: string,
+  endDate: string,
 ): Promise<ReportSummaryItem> {
   const { bizCode } = SCENE_CONFIG[scene];
 
   const body = {
     bizCode,
     csrfId,
-    fields: 'roi,charge,alipayInshopAmt',
+    fields:
+      'roi,charge,click,alipayInshopAmt,alipayInshopNum,adPv,ctr,cvr,ecpc,cartInshopNum',
     conditionList: [
       {
         sourceList: ['scene'],
         effectEqual: '15',
         unifyType: 'last_click_by_effect_time',
-        startTime: date,
-        endTime: date,
+        startTime: startDate,
+        endTime: endDate,
         isRt: true,
       },
     ],
