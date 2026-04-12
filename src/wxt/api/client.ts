@@ -86,14 +86,13 @@ export async function fetchPlans(
   startDate: string,
   endDate: string,
   statusList: string[],
-  maxPlans: number,
 ): Promise<{ items: CampaignItem[]; totalCount: number }> {
   const { bizCode } = SCENE_CONFIG[scene];
   const allItems: CampaignItem[] = [];
   let totalCount = 0;
   let offset = 0;
 
-  while (allItems.length < maxPlans) {
+  while (true) {
     if (offset > 0) await randomDelay();
 
     const body = {
@@ -138,7 +137,7 @@ export async function fetchPlans(
     offset += PAGE_SIZE;
   }
 
-  return { items: allItems.slice(0, maxPlans), totalCount };
+  return { items: allItems, totalCount };
 }
 
 export async function fetchSummary(
@@ -150,21 +149,42 @@ export async function fetchSummary(
 ): Promise<ReportSummaryItem> {
   const { bizCode } = SCENE_CONFIG[scene];
 
+  // /report/query.json 的 body 是完全扁平结构（不像 /campaign/horizontal/findPage.json
+  // 那样把查询条件包在 rptQuery.conditionList 里）。关键字段：
+  //   - startTime/endTime 顶层
+  //   - sourceList/effectEqual/unifyType 顶层（不是 conditionList）
+  //   - queryFieldIn 是数组（不是逗号字符串）
+  //   - fromRealTime: true 才能拿到今天的实时数据；false 仅返回已结算的历史数据
+  //     经验证 true 对历史日期也有效，只比 false 多 ~0.16% 的未结算增量，
+  //     对分析场景更有意义，故一律 true。
   const body = {
     bizCode,
-    csrfId,
-    fields:
-      'roi,charge,click,alipayInshopAmt,alipayInshopNum,adPv,ctr,cvr,ecpc,cartInshopNum',
-    conditionList: [
-      {
-        sourceList: ['scene'],
-        effectEqual: '15',
-        unifyType: 'last_click_by_effect_time',
-        startTime: startDate,
-        endTime: endDate,
-        isRt: true,
-      },
+    itemSelectedMode: 'all',
+    mx_bizCode: bizCode,
+    startTime: startDate,
+    endTime: endDate,
+    effectEqual: '15',
+    unifyType: 'last_click_by_effect_time',
+    sourceList: ['scene'],
+    queryFieldIn: [
+      'roi',
+      'charge',
+      'click',
+      'adPv',
+      'ctr',
+      'cvr',
+      'ecpc',
+      'cartInshopNum',
+      'alipayInshopAmt',
+      'alipayInshopNum',
     ],
+    fromRealTime: true,
+    allDay: false,
+    fromHourTable: true,
+    splitType: 'sum',
+    queryDomains: [],
+    needEffHour: false,
+    csrfId,
   };
 
   const res = await apiPostWithRetry<ReportQueryResponse>(

@@ -77,7 +77,7 @@ describe('getOverview', () => {
     expect(res.meta.accountId).toBe('store-A:1');
   });
 
-  it('/report/query 返回空 → 10 个指标字段是 0，不从 plans 聚合', async () => {
+  it('/report/query 返回空 → 所有指标字段是 0，不从 plans 聚合', async () => {
     mockedFetchSummary.mockResolvedValue({});
 
     const res = await getOverview({ scenes: ['onesite'], startDate: '2026-04-12' });
