@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  runPythonOnDataTool,
+  runPythonOnData,
   RunPythonOnDataInputError,
   type SandboxLike,
 } from './run-python-on-data.js';
@@ -73,11 +73,11 @@ afterEach(() => {
 
 // --- Tests -------------------------------------------------------------
 
-describe('runPythonOnDataTool — input validation', () => {
+describe('runPythonOnData — input validation', () => {
   it('throws InputError when E2B_API_KEY is missing', async () => {
     delete process.env.E2B_API_KEY;
     await expect(
-      runPythonOnDataTool(
+      runPythonOnData(
         { code: 'print(1)' },
         { ensureTemplateFn: noopEnsure, createSandbox: async () => fakeSandbox(fakeExecution({})) },
       ),
@@ -87,7 +87,7 @@ describe('runPythonOnDataTool — input validation', () => {
   it('throws InputError when E2B_API_KEY is only whitespace', async () => {
     process.env.E2B_API_KEY = '   ';
     await expect(
-      runPythonOnDataTool(
+      runPythonOnData(
         { code: 'print(1)' },
         { ensureTemplateFn: noopEnsure, createSandbox: async () => fakeSandbox(fakeExecution({})) },
       ),
@@ -96,7 +96,7 @@ describe('runPythonOnDataTool — input validation', () => {
 
   it('rejects non-existent local_path', async () => {
     await expect(
-      runPythonOnDataTool(
+      runPythonOnData(
         {
           code: 'pass',
           files: [
@@ -110,7 +110,7 @@ describe('runPythonOnDataTool — input validation', () => {
 
   it('rejects relative local_path', async () => {
     await expect(
-      runPythonOnDataTool(
+      runPythonOnData(
         {
           code: 'pass',
           files: [{ local_path: 'relative.json', remote_path: '/home/user/x.json' }],
@@ -126,7 +126,7 @@ describe('runPythonOnDataTool — input validation', () => {
     fs.writeFileSync(local, '{}');
     try {
       await expect(
-        runPythonOnDataTool(
+        runPythonOnData(
           {
             code: 'pass',
             files: [{ local_path: local, remote_path: '/etc/shadow' }],
@@ -141,7 +141,7 @@ describe('runPythonOnDataTool — input validation', () => {
 
   it('rejects non-existent output_dir', async () => {
     await expect(
-      runPythonOnDataTool(
+      runPythonOnData(
         { code: 'pass', output_dir: '/definitely/not/a/real/dir-xyz' },
         { ensureTemplateFn: noopEnsure, createSandbox: async () => fakeSandbox(fakeExecution({})) },
       ),
@@ -149,7 +149,7 @@ describe('runPythonOnDataTool — input validation', () => {
   });
 });
 
-describe('runPythonOnDataTool — execution results', () => {
+describe('runPythonOnData — execution results', () => {
   it('uploads files and returns stdout/stderr from execution', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eshop-unit-'));
     const local = path.join(tmp, 'a.json');
@@ -158,7 +158,7 @@ describe('runPythonOnDataTool — execution results', () => {
       const sandbox = fakeSandbox(
         fakeExecution({ stdout: ['hello\n', 'world\n'], stderr: ['warn\n'] }),
       );
-      const res = await runPythonOnDataTool(
+      const res = await runPythonOnData(
         {
           code: 'print("hi")',
           files: [{ local_path: local, remote_path: '/home/user/a.json' }],
@@ -185,7 +185,7 @@ describe('runPythonOnDataTool — execution results', () => {
     const sandbox = fakeSandbox(
       fakeExecution({ stdout: ['x'.repeat(MAX)] }),
     );
-    const res1 = await runPythonOnDataTool(
+    const res1 = await runPythonOnData(
       { code: '' },
       { ensureTemplateFn: noopEnsure, createSandbox: async () => sandbox },
     );
@@ -195,7 +195,7 @@ describe('runPythonOnDataTool — execution results', () => {
     const sandbox2 = fakeSandbox(
       fakeExecution({ stdout: ['y'.repeat(MAX + 500)] }),
     );
-    const res2 = await runPythonOnDataTool(
+    const res2 = await runPythonOnData(
       { code: '' },
       { ensureTemplateFn: noopEnsure, createSandbox: async () => sandbox2 },
     );
@@ -210,7 +210,7 @@ describe('runPythonOnDataTool — execution results', () => {
         error: { name: 'NameError', value: 'x', traceback: 'Traceback blah' },
       }),
     );
-    const res = await runPythonOnDataTool(
+    const res = await runPythonOnData(
       { code: 'x' },
       { ensureTemplateFn: noopEnsure, createSandbox: async () => sandbox },
     );
@@ -234,7 +234,7 @@ describe('runPythonOnDataTool — execution results', () => {
           ],
         }),
       );
-      const res = await runPythonOnDataTool(
+      const res = await runPythonOnData(
         { code: '', output_dir: tmp },
         { ensureTemplateFn: noopEnsure, createSandbox: async () => sandbox },
       );
@@ -266,7 +266,7 @@ describe('runPythonOnDataTool — execution results', () => {
       },
     };
     await expect(
-      runPythonOnDataTool(
+      runPythonOnData(
         { code: 'boom' },
         { ensureTemplateFn: noopEnsure, createSandbox: async () => sandbox },
       ),

@@ -22,6 +22,7 @@
   "license": "MIT",
   "dependencies": {
     "@e2b/code-interpreter": "^2.4.0",
+    "e2b": "^2.19.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "chrome-remote-interface": "^0.34.0",
     "zod": "^4.3.6"

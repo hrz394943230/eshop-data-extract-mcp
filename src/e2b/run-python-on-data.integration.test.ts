@@ -12,7 +12,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runPythonOnDataTool } from './run-python-on-data.js';
+import { runPythonOnData } from './run-python-on-data.js';
 
 const HAS_KEY = Boolean((process.env.E2B_API_KEY ?? '').trim());
 const describeIf = HAS_KEY ? describe : describe.skip;
@@ -25,7 +25,7 @@ describeIf('run_python_on_data — integration (real E2B)', () => {
   it(
     'runs print(1+1) and returns stdout containing "2"',
     async () => {
-      const res = await runPythonOnDataTool({
+      const res = await runPythonOnData({
         code: 'print(1 + 1)',
         timeout_ms: 120_000,
       });
@@ -42,7 +42,7 @@ describeIf('run_python_on_data — integration (real E2B)', () => {
       const local = path.join(tmp, 'x.json');
       fs.writeFileSync(local, JSON.stringify({ items: [1, 2, 3, 4] }));
       try {
-        const res = await runPythonOnDataTool({
+        const res = await runPythonOnData({
           code: `import json
 with open('/home/user/x.json') as f:
     data = json.load(f)
@@ -73,7 +73,7 @@ plt.bar(['\u5546\u54c1A', '\u5546\u54c1B', '\u5546\u54c1C'], [3, 1, 4])
 plt.title('\u9500\u91cf')
 plt.show()
 `;
-        const res = await runPythonOnDataTool({
+        const res = await runPythonOnData({
           code,
           output_dir: outDir,
           timeout_ms: 180_000,

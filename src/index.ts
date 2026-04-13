@@ -9,7 +9,7 @@ import {
   runPythonOnDataTool,
   runPythonOnDataSchema,
   RunPythonOnDataInputError,
-} from "./tools/run-python-on-data.js";
+} from './tools/run-python-on-data.js';
 
 const server = new McpServer({
   name: "eshop-data-extract",
