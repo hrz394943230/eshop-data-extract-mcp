@@ -2,7 +2,6 @@ import "./env.js"; // loads .env into process.env if present (no-op otherwise)
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { wxtLoginTool } from "./tools/wxt-login.js";
-import { wxtRefreshCookieTool } from "./tools/wxt-refresh-cookie.js";
 import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
 import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
 import {
@@ -42,42 +41,6 @@ server.tool(
               success: false,
               accountId: "",
               message: err instanceof Error ? err.message : String(err),
-            }),
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
-
-// wxt_refresh_cookie — 万相台 Cookie 刷新
-server.tool(
-  "wxt_refresh_cookie",
-  "万相台（阿里妈妈）Cookie 刷新：在已登录的 Chrome 上重新提取 cookie，不弹登录窗口",
-  {},
-  async () => {
-    try {
-      const result = await wxtRefreshCookieTool();
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-        isError: !result.success,
-      };
-    } catch (err) {
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify({
-              success: false,
-              accountId: "",
-              message: err instanceof Error ? err.message : String(err),
-              expiresHint: "",
             }),
           },
         ],
