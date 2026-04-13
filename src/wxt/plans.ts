@@ -1,12 +1,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
+  SOURCE,
   SCENE_CONFIG,
   ALL_SCENES,
-  MAX_PREVIEW_ROWS,
+  PREVIEW_ROWS,
   TOOL_VERSION,
+  PLAN_COLUMNS,
   type SceneKey,
 } from './config.js';
+import { DEFAULT_PLANS_DIR } from '../config.js';
 import { getValidCookie } from './cookie/manager.js';
 import { fetchPlans } from './api/client.js';
 import { campaignToPlanRow } from './normalize/plan-row.js';
@@ -23,11 +26,61 @@ export interface GetPlansParams {
   startDate?: string;
   endDate?: string;
   statusList?: string[];
-  previewRows?: number;
-  save_file_path?: string;
+  save_file_dir?: string;
 }
 
-const DEFAULT_PREVIEW_ROWS = 5;
+/**
+ * 生成落盘文件名。
+ * 单日：{store}_{yyyyMMdd}_{HHmmss}.json
+ * 跨日：{store}_{startYMD}_{endYMD}_{HHmmss}.json
+ */
+function buildFileName(storeName: string, startDate: string, endDate: string): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hms = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const safeName = storeName.replace(/[<>:"/\\|?*\s]+/g, '_');
+  const startYmd = startDate.replace(/-/g, '');
+  const endYmd = endDate.replace(/-/g, '');
+  const datePart = startDate === endDate ? startYmd : `${startYmd}_${endYmd}`;
+  return `${safeName}_${datePart}_${hms}.json`;
+}
+
+/**
+ * 从所有行中按场景轮询取前 N 条作为预览。
+ * 保证每个有数据的场景至少出现 1 条（如果总行数允许）。
+ */
+function pickPreviewRows(rows: PlanRow[], scenes: string[], limit: number): PlanRow[] {
+  if (rows.length <= limit) return rows;
+
+  const byScene = new Map<string, PlanRow[]>();
+  for (const r of rows) {
+    const list = byScene.get(r.scene) ?? [];
+    list.push(r);
+    byScene.set(r.scene, list);
+  }
+
+  const result: PlanRow[] = [];
+  const cursors = new Map<string, number>();
+
+  // 按请求的场景顺序轮询
+  while (result.length < limit) {
+    let added = false;
+    for (const s of scenes) {
+      if (result.length >= limit) break;
+      const list = byScene.get(s);
+      if (!list) continue;
+      const idx = cursors.get(s) ?? 0;
+      if (idx < list.length) {
+        result.push(list[idx]);
+        cursors.set(s, idx + 1);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+
+  return result;
+}
 
 export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult> {
   const scenes = params.scenes ?? [...ALL_SCENES];
@@ -41,12 +94,10 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
     );
   }
 
-  const rawPreview = params.previewRows ?? DEFAULT_PREVIEW_ROWS;
-  const previewRows = Math.min(Math.max(rawPreview, 0), MAX_PREVIEW_ROWS);
-
-  if (params.save_file_path !== undefined && !path.isAbsolute(params.save_file_path)) {
+  const saveDir = params.save_file_dir ?? DEFAULT_PLANS_DIR;
+  if (!path.isAbsolute(saveDir)) {
     throw new Error(
-      `INVALID_PATH: save_file_path must be absolute, got: ${params.save_file_path}`,
+      `INVALID_PATH: save_file_dir must be absolute, got: ${saveDir}`,
     );
   }
 
@@ -93,50 +144,38 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
     );
   }
 
+  // --- 每次必落盘 ---
+  const fileName = buildFileName(storeName, startDate, endDate);
+  const filePath = path.join(saveDir, fileName);
+  await fs.mkdir(saveDir, { recursive: true });
+
   const fullResult: PlansResult = {
     meta: {
+      source: SOURCE,
       storeName,
       accountId: cookie.accountId,
       filters: { scenes, startDate, endDate, statusList },
       byScene,
+      columns: PLAN_COLUMNS,
+      loadSnippet: "df = pd.DataFrame(json.load(open(path))['rows'])",
       fetchedAt: formatTimestamp(),
       toolVersion: TOOL_VERSION,
       errors,
+      savedTo: filePath,
     },
     rows: allRows,
   };
 
-  // --- 返回体策略 ---
-  if (params.save_file_path) {
-    // 落盘：写文件，返回预览
-    await fs.mkdir(path.dirname(params.save_file_path), { recursive: true });
-    await fs.writeFile(
-      params.save_file_path,
-      JSON.stringify(fullResult, null, 2),
-    );
-    return {
-      meta: {
-        ...fullResult.meta,
-        savedTo: params.save_file_path,
-        previewOnly: true,
-      },
-      rows: allRows.slice(0, previewRows),
-    };
-  }
+  await fs.writeFile(filePath, JSON.stringify(fullResult, null, 2));
 
-  if (allRows.length <= previewRows) {
-    return {
-      meta: { ...fullResult.meta, previewOnly: false },
-      rows: allRows,
-    };
-  }
+  // 返回预览
+  const previewRows = pickPreviewRows(allRows, scenes, PREVIEW_ROWS);
 
   return {
     meta: {
       ...fullResult.meta,
-      previewOnly: true,
-      hint: '结果超过 previewRows，请传 save_file_path 落盘后用 pandas 读取',
+      previewOnly: allRows.length > PREVIEW_ROWS,
     },
-    rows: allRows.slice(0, previewRows),
+    rows: previewRows,
   };
 }

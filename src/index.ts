@@ -119,7 +119,7 @@ server.tool(
 // get_wxt_plans — 万相台计划明细，可落盘
 server.tool(
   "get_wxt_plans",
-  "拉取万相台各场景的计划明细（/campaign/horizontal/findPage.json），支持按 scene/date/status 筛选，支持传 save_file_path 把结果落盘为 JSON 供 pandas 消费。",
+  "拉取万相台各场景的计划明细（/campaign/horizontal/findPage.json），支持按 scene/date/status 筛选。每次调用自动落盘 JSON 到 save_file_dir（默认 {用户主目录}/.eshop-mcp/plans/，跨平台），返回预览（5 条，按场景轮询）+ 文件完整路径，供 pandas 消费。",
   getWxtPlansSchema,
   async (params) => {
     try {

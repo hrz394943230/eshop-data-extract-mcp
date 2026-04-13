@@ -1,4 +1,4 @@
-import { SCENE_CONFIG, ALL_SCENES, TOOL_VERSION, type SceneKey } from './config.js';
+import { SOURCE, SCENE_CONFIG, ALL_SCENES, TOOL_VERSION, type SceneKey } from './config.js';
 import { getValidCookie } from './cookie/manager.js';
 import { fetchSummary } from './api/client.js';
 import { summaryToOverviewScene } from './normalize/overview-scene.js';
@@ -72,6 +72,7 @@ export async function getOverview(
 
   return {
     meta: {
+      source: SOURCE,
       storeName,
       accountId: cookie.accountId,
       filters: { scenes, startDate, endDate },

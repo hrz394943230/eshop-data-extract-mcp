@@ -139,7 +139,14 @@ export interface SceneOverviewMeta {
   fetchedAt: string;
 }
 
+export interface ColumnMeta {
+  name: string;
+  type: 'string' | 'number';
+  desc: string;
+}
+
 export interface CommonMeta {
+  source: string;
   storeName: string;
   accountId: string;
   filters: {
@@ -149,6 +156,8 @@ export interface CommonMeta {
     statusList?: string[];
   };
   byScene: Record<string, ScenePlansMeta | SceneOverviewMeta>;
+  columns?: ColumnMeta[];
+  loadSnippet?: string;
   fetchedAt: string;
   toolVersion: string;
   errors: SceneError[];
