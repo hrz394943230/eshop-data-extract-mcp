@@ -60,13 +60,47 @@ print(len(data['items']))`,
   );
 
   it(
+    'uploads JSON and runs pandas describe()',
+    async () => {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'eshop-integ-'));
+      const local = path.join(tmp, 'sales.json');
+      fs.writeFileSync(
+        local,
+        JSON.stringify([
+          { product: '键盘', price: 299, quantity: 10 },
+          { product: '鼠标', price: 99, quantity: 25 },
+          { product: '显示器', price: 1999, quantity: 3 },
+          { product: '耳机', price: 459, quantity: 8 },
+        ]),
+      );
+      try {
+        const res = await runPythonOnData({
+          code: `import pandas as pd
+df = pd.read_json('/home/user/sales.json')
+print(df.describe().to_string())`,
+          files: [{ local_path: local, remote_path: '/home/user/sales.json' }],
+          timeout_ms: 120_000,
+        });
+        console.log('[pandas describe] stdout:\n' + res.stdout);
+        if (res.stderr) console.log('[pandas describe] stderr:\n' + res.stderr);
+        if (res.error) console.log('[pandas describe] error:', res.error);
+        expect(res.error).toBeNull();
+        expect(res.stdout).toContain('mean');
+        expect(res.stdout).toContain('price');
+        expect(res.stdout).toContain('quantity');
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    },
+    TIMEOUT,
+  );
+
+  it(
     'plots a bar chart with a Chinese label and writes a non-empty PNG',
     async () => {
       const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eshop-integ-out-'));
       try {
         const code = `
-import matplotlib
-matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 plt.figure()
 plt.bar(['\u5546\u54c1A', '\u5546\u54c1B', '\u5546\u54c1C'], [3, 1, 4])

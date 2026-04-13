@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "build:e2b-template": "tsx scripts/build-e2b-template.ts",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
-    "test:integration": "vitest run integration",
+    "test:integration": "vitest run src/**/*.integration.test.ts",
     "test:all": "vitest run",
     "test:watch": "vitest --exclude '**/*.integration.test.ts'"
   },
@@ -22,9 +22,9 @@
   "license": "MIT",
   "dependencies": {
     "@e2b/code-interpreter": "^2.4.0",
-    "e2b": "^2.19.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "chrome-remote-interface": "^0.34.0",
+    "e2b": "^2.19.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
@@ -32,6 +32,6 @@
     "@types/node": "^25.6.0",
     "tsx": "^4.21.0",
     "typescript": "^6.0.2",
-    "vitest": "^4.1.4"
+    "vitest": "^3.2.4"
   }
 }
