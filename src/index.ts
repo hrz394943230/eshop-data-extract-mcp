@@ -1,7 +1,7 @@
 import "./env.js"; // loads .env into process.env if present (no-op otherwise)
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { wxtLoginTool } from "./tools/wxt-login.js";
+import { alimamaLoginTool } from "./tools/alimama-login.js";
 import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
 import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
 import {
@@ -15,14 +15,14 @@ const server = new McpServer({
   version: "0.2.0",
 });
 
-// wxt_login — 万相台登录
+// alimama_login — 阿里妈妈生态统一登录（万相台 + 达摩盘）
 server.tool(
-  "wxt_login",
-  "万相台（阿里妈妈）登录：通过 CDP 打开 Chrome，引导用户登录后自动提取 cookie",
+  "alimama_login",
+  "阿里妈妈生态统一登录：通过 CDP 打开 Chrome，引导用户完成 SSO 登录后自动提取万相台和达摩盘的 cookie",
   {},
   async () => {
     try {
-      const result = await wxtLoginTool();
+      const result = await alimamaLoginTool();
       return {
         content: [
           {

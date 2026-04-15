@@ -8,7 +8,8 @@ export {
   refreshCookie,
   type LoginResult,
   type RefreshResult,
-} from './cookie/manager.js';
+  type PlatformLoginStatus,
+} from '../cookie/manager.js';
 export type {
   PlanRow,
   OverviewSceneData,

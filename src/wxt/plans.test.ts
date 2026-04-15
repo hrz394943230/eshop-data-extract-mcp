@@ -9,11 +9,13 @@ vi.mock('./api/client.js', () => ({
   checkAccess: vi.fn(),
 }));
 
-vi.mock('./cookie/manager.js', () => ({
+vi.mock('../cookie/manager.js', () => ({
   getValidCookie: vi.fn().mockResolvedValue({
+    platformId: 'wxt',
     accountId: 'store-A:1',
     cookieString: 'cookie=1',
     csrfId: 'csrf',
+    tokens: {},
     cookies: [],
     updatedAt: new Date().toISOString(),
   }),

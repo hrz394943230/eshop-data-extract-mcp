@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { CDP_PORT, CHROME_USER_DATA_DIR } from '../../config.js';
+import { CDP_PORT, CHROME_USER_DATA_DIR } from '../config.js';
 
 function chromePath(): string {
   switch (process.platform) {

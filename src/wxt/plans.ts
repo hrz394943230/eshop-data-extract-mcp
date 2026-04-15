@@ -10,7 +10,7 @@ import {
   type SceneKey,
 } from './config.js';
 import { DEFAULT_PLANS_DIR } from '../config.js';
-import { getValidCookie } from './cookie/manager.js';
+import { getValidCookie } from '../cookie/manager.js';
 import { fetchPlans } from './api/client.js';
 import { campaignToPlanRow } from './normalize/plan-row.js';
 import { formatTimestamp, todayLocal } from './utils/time.js';
@@ -101,7 +101,7 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
     );
   }
 
-  const cookie = await getValidCookie();
+  const cookie = await getValidCookie('wxt');
   const storeName = cookie.accountId.split(':')[0] || cookie.accountId;
 
   const allRows: PlanRow[] = [];

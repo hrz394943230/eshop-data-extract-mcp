@@ -77,23 +77,9 @@ export interface SceneError {
   error: string;
 }
 
-// --- Cookie storage ---
+// --- Cookie storage (re-export from platform-agnostic module) ---
 
-export interface CookieEntry {
-  name: string;
-  value: string;
-  domain: string;
-  path: string;
-  expires: number;
-}
-
-export interface StoredCookie {
-  accountId: string;
-  cookieString: string;
-  csrfId: string;
-  cookies: CookieEntry[];
-  updatedAt: string;
-}
+export type { CookieEntry, StoredCookie } from '../../cookie/types.js';
 
 // --- Normalized row types (rows/scenes output) ---
 
