@@ -33,6 +33,18 @@ export interface CampaignItem {
   campaignId: string | number;
   campaignName: string;
   reportInfoList?: ReportInfo[];
+  adgroupList?: AdgroupItem[];
+}
+
+export interface AdgroupItem {
+  adgroupId?: string | number;
+  adgroupName?: string;
+  material?: MaterialItem;
+}
+
+export interface MaterialItem {
+  materialId?: string | number;
+  materialName?: string;
 }
 
 export interface ReportInfo {
@@ -87,6 +99,7 @@ export interface PlanRow {
   scene: string;
   campaign_id: string;
   campaign_name: string;
+  item_id: string;
   product: string;
   plan: string;
   group: string;

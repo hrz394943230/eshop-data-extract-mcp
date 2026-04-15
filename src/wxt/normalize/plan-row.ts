@@ -22,10 +22,13 @@ export function campaignToPlanRow(
   const campaignName = cleanPlanName(rawName);
   const parsed = parsePlanName(campaignName);
 
+  const itemId = campaign.adgroupList?.[0]?.material?.materialId;
+
   return {
     scene,
     campaign_id: String(campaign.campaignId),
     campaign_name: campaignName,
+    item_id: itemId ? String(itemId) : '',
     product: parsed.product,
     plan: parsed.plan,
     group: parsed.group,

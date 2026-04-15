@@ -49,6 +49,7 @@ export const PLAN_COLUMNS: ColumnMeta[] = [
   { name: 'scene',         type: 'string', desc: '场景标识: onesite/search/display' },
   { name: 'campaign_id',   type: 'string', desc: '计划ID' },
   { name: 'campaign_name', type: 'string', desc: '计划名称（原始）' },
+  { name: 'item_id',       type: 'string', desc: '宝贝ID（商品ID）' },
   { name: 'product',       type: 'string', desc: '商品名（从计划名解析）' },
   { name: 'plan',          type: 'string', desc: '计划名（商品_计划组）' },
   { name: 'group',         type: 'string', desc: '计划组名' },

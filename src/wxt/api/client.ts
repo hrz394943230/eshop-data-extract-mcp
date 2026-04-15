@@ -100,7 +100,7 @@ export async function fetchPlans(
       offset,
       pageSize: PAGE_SIZE,
       statusList,
-      adgroupRequired: false,
+      adgroupRequired: true,
       csrfId,
       rptQuery: {
         fields:
