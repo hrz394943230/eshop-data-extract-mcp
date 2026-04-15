@@ -75,9 +75,10 @@ export async function getDmpAuth(): Promise<{
   };
 }
 
-/** 重置 csrfId 缓存（cookie 刷新后调用） */
+/** 重置认证缓存（cookie 刷新后调用） */
 export function resetCsrfCache(): void {
   cachedCsrfId = null;
+  cachedMaxDate = null;
 }
 
 // ─── 通用请求 ───
@@ -225,6 +226,30 @@ export async function getLatestDate(sceneCode = 'goodsSpuCompete'): Promise<Late
   return apiGet<LatestDateData>(DMP_API_BASE, '/api_2/latestDay/dateRange', { sceneCode });
 }
 
+/** 缓存最新可用日期（避免每次 API 调用都请求一次） */
+let cachedMaxDate: string | null = null;
+
+/**
+ * 获取最新可用数据日期（有缓存）。
+ * DMP 数据有 T+1 延迟，直接用今天会返回空数据。
+ */
+export async function resolveEndDate(endDate?: string): Promise<string> {
+  if (endDate) return endDate;
+  if (cachedMaxDate) return cachedMaxDate;
+  try {
+    const res = await getLatestDate();
+    cachedMaxDate = (res as any).maxDate || (res as any).latestDate || null;
+  } catch {
+    // fallback: 昨天
+  }
+  if (!cachedMaxDate) {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    cachedMaxDate = d.toISOString().split('T')[0];
+  }
+  return cachedMaxDate;
+}
+
 export async function getDateRange(): Promise<DateRangeData> {
   return apiGet<DateRangeData>(DMP_API_BASE, '/api_2/goods/view/dateRange');
 }
@@ -278,7 +303,7 @@ export async function getCompeteSubjects(
     endDate?: string;
   } = {},
 ): Promise<CompeteSubjectsData> {
-  const endDate = opts.endDate || new Date().toISOString().split('T')[0];
+  const endDate = await resolveEndDate(opts.endDate);
   return apiGet<CompeteSubjectsData>(
     DMP_API_BASE,
     '/api_2/goods/view/compete/subject/list',
@@ -298,7 +323,7 @@ export async function getCompeteDiagnose(
   benchmarkId: number,
   opts: { period?: number; endDate?: string } = {},
 ): Promise<CompeteDiagnoseData> {
-  const endDate = opts.endDate || new Date().toISOString().split('T')[0];
+  const endDate = await resolveEndDate(opts.endDate);
   return apiGet<CompeteDiagnoseData>(DMP_API_BASE, '/api_2/goods/compete/diagnose', {
     itemId,
     benchmarkId,

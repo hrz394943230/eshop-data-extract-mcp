@@ -390,6 +390,9 @@ describe('竞争分析 API', () => {
 
   it('getCompeteSubjects 默认参数', async () => {
     setupAuth();
+    // resolveEndDate 内部会调 getLatestDate（一次 fetch）
+    mockFetch.mockResolvedValueOnce(dmpOk({ maxDate: '2026-04-14' }));
+    // 然后才是竞品列表的 fetch
     mockFetch.mockResolvedValueOnce(
       dmpOk({ list: [{ itemId: 888, shopName: '竞品店' }] }),
     );
@@ -397,7 +400,8 @@ describe('竞争分析 API', () => {
     const res = await getCompeteSubjects('123');
     expect(res.list[0].shopName).toBe('竞品店');
 
-    const url = mockFetch.mock.calls[1][0] as string;
+    // 第 3 个 fetch 调用 = compete_subjects（0=auth, 1=latestDate, 2=API）
+    const url = mockFetch.mock.calls[2][0] as string;
     expect(url).toContain('/api_2/goods/view/compete/subject/list');
     expect(url).toContain('subjectType=1');
     expect(url).toContain('subjectId=123');
@@ -424,6 +428,8 @@ describe('竞争分析 API', () => {
 
   it('getCompeteDiagnose 调用正确端点', async () => {
     setupAuth();
+    // resolveEndDate（无缓存时会调 getLatestDate）
+    mockFetch.mockResolvedValueOnce(dmpOk({ maxDate: '2026-04-14' }));
     mockFetch.mockResolvedValueOnce(
       dmpOk({ list: [{ name: '竞争力', desc: '偏弱' }] }),
     );
@@ -431,7 +437,8 @@ describe('竞争分析 API', () => {
     const res = await getCompeteDiagnose('123', 5);
     expect(res.list?.[0].desc).toBe('偏弱');
 
-    const url = mockFetch.mock.calls[1][0] as string;
+    // 0=auth, 1=latestDate, 2=API
+    const url = mockFetch.mock.calls[2][0] as string;
     expect(url).toContain('/api_2/goods/compete/diagnose');
     expect(url).toContain('period=30');
   });

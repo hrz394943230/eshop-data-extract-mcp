@@ -3,6 +3,7 @@
 export {
   getDmpAuth,
   resetCsrfCache,
+  resolveEndDate,
   listShopCategories,
   listShopItems,
   getItemInfo,
