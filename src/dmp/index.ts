@@ -40,6 +40,4 @@ export type {
   CompeteDiagnoseData,
   KeyMetricsCompareResult,
   TableCompareResult,
-  DmpFileMeta,
-  DmpFileResult,
 } from './api/types.js';

@@ -180,27 +180,17 @@ describe('runPythonOnData — execution results', () => {
     }
   });
 
-  it('does NOT truncate exactly-100KB stdout, truncates > 100KB', async () => {
-    const MAX = 100 * 1024;
+  it('returns full stdout without truncation (truncation handled by withOutputFormat)', async () => {
+    const bigOutput = 'y'.repeat(200 * 1024);
     const sandbox = fakeSandbox(
-      fakeExecution({ stdout: ['x'.repeat(MAX)] }),
+      fakeExecution({ stdout: [bigOutput] }),
     );
-    const res1 = await runPythonOnData(
+    const res = await runPythonOnData(
       { code: '' },
       { ensureTemplateFn: noopEnsure, createSandbox: async () => sandbox },
     );
-    expect(res1.stdout.length).toBe(MAX);
-    expect(res1.stdout.endsWith('...[truncated]')).toBe(false);
-
-    const sandbox2 = fakeSandbox(
-      fakeExecution({ stdout: ['y'.repeat(MAX + 500)] }),
-    );
-    const res2 = await runPythonOnData(
-      { code: '' },
-      { ensureTemplateFn: noopEnsure, createSandbox: async () => sandbox2 },
-    );
-    expect(res2.stdout.endsWith('...[truncated]')).toBe(true);
-    expect(res2.stdout.length).toBe(MAX + '...[truncated]'.length);
+    expect(res.stdout.length).toBe(bigOutput.length);
+    expect(res.stdout).toBe(bigOutput);
   });
 
   it('Python error: returns isError=false with populated error field', async () => {

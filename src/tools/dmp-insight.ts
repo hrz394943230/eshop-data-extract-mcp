@@ -1,53 +1,10 @@
 import { z } from 'zod';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { DATA_DIR } from '../config.js';
 import {
   getAssetOverview,
   getGrowDiagnose,
   getStrategyDiagnose,
   getLatestDate,
-  SOURCE,
-  TOOL_VERSION,
 } from '../dmp/index.js';
-import type { DmpFileResult, DmpFileMeta } from '../dmp/index.js';
-import { formatTimestamp } from '../wxt/utils/time.js';
-
-const DMP_DATA_DIR = path.join(DATA_DIR, 'dmp');
-
-function buildFileName(toolName: string, itemId: string): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const ymd = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-  const hms = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  return `dmp_${toolName}_${itemId}_${ymd}_${hms}.json`;
-}
-
-async function saveToFile<T>(
-  toolName: string,
-  itemId: string,
-  params: Record<string, unknown>,
-  rows: T,
-): Promise<DmpFileResult<T>> {
-  const fileName = buildFileName(toolName, itemId);
-  const filePath = path.join(DMP_DATA_DIR, fileName);
-  await fs.mkdir(DMP_DATA_DIR, { recursive: true });
-
-  const result: DmpFileResult<T> = {
-    meta: {
-      source: SOURCE,
-      toolName,
-      params,
-      fetchedAt: formatTimestamp(),
-      toolVersion: TOOL_VERSION,
-      savedTo: filePath,
-    },
-    rows,
-  };
-
-  await fs.writeFile(filePath, JSON.stringify(result, null, 2));
-  return result;
-}
 
 // ─── dmp_get_asset_overview ───
 
@@ -65,12 +22,11 @@ export async function dmpGetAssetOverviewTool(params: {
   end_date: string;
   benchmark_id?: number;
 }) {
-  const data = await getAssetOverview(
+  return await getAssetOverview(
     params.item_id,
     params.end_date,
     params.benchmark_id,
   );
-  return await saveToFile('asset_overview', params.item_id, params, data);
 }
 
 // ─── dmp_get_grow_diagnose ───

@@ -1,7 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import os from 'node:os';
+import { describe, it, expect, vi } from 'vitest';
 
 // ─── Mock dmp/index (所有 API 函数) ───
 
@@ -76,25 +73,6 @@ import {
   dmpCompareCrowdTool,
 } from './dmp-compare.js';
 
-let tmpDir: string;
-let origDataDir: string | undefined;
-
-beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-dmp-test-'));
-  // 动态设置 DATA_DIR 让落盘文件写入临时目录
-  origDataDir = process.env.ESHOP_MCP_DATA_DIR;
-  process.env.ESHOP_MCP_DATA_DIR = tmpDir;
-});
-
-afterEach(async () => {
-  if (origDataDir !== undefined) {
-    process.env.ESHOP_MCP_DATA_DIR = origDataDir;
-  } else {
-    delete process.env.ESHOP_MCP_DATA_DIR;
-  }
-  await fs.rm(tmpDir, { recursive: true, force: true });
-});
-
 // ═══════════════════════════════════════════════════════
 // 直接返回 JSON 的工具
 // ═══════════════════════════════════════════════════════
@@ -159,48 +137,30 @@ describe('JSON 直接返回工具', () => {
 });
 
 // ═══════════════════════════════════════════════════════
-// 落盘工具 — 验证文件写入 + meta/rows 结构
+// 返回原始 API 数据的工具（落盘由 withOutputFormat 统一处理）
 // ═══════════════════════════════════════════════════════
 
-describe('落盘工具', () => {
-  it('dmp_get_asset_overview 落盘 JSON，meta + rows 结构正确', async () => {
+describe('返回原始数据的工具', () => {
+  it('dmp_get_asset_overview 返回原始 API 数据', async () => {
     const res = await dmpGetAssetOverviewTool({
       item_id: '123',
       end_date: '2026-04-14',
       benchmark_id: 5,
     });
 
-    // 返回值结构
-    expect(res.meta).toBeDefined();
-    expect(res.meta.source).toBe('dmp');
-    expect(res.meta.toolName).toBe('asset_overview');
-    expect(res.meta.toolVersion).toBe('0.1.0');
-    expect(res.meta.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-    expect(res.meta.savedTo).toContain('dmp_asset_overview_123_');
-    expect(res.meta.savedTo).toMatch(/\.json$/);
-    expect(res.rows).toBeDefined();
-    expect(res.rows.list).toHaveLength(2);
-
-    // 文件实际存在且可读
-    const content = await fs.readFile(res.meta.savedTo, 'utf-8');
-    const parsed = JSON.parse(content);
-    expect(parsed.meta.source).toBe('dmp');
-    expect(parsed.rows.list).toHaveLength(2);
+    expect(res.list).toHaveLength(2);
+    expect(res.list[0].laminationKey).toBe('O');
+    expect(res.list[1].laminationName).toBe('兴趣');
   });
 
-  it('dmp_get_compete_subjects 落盘 JSON', async () => {
+  it('dmp_get_compete_subjects 返回原始 API 数据', async () => {
     const res = await dmpGetCompeteSubjectsTool({ item_id: '456' });
 
-    expect(res.meta.toolName).toBe('dmp_get_compete_subjects');
-    expect(res.meta.savedTo).toContain('dmp_compete_subjects_456_');
-    expect(res.rows.list).toHaveLength(2);
-
-    const content = await fs.readFile(res.meta.savedTo, 'utf-8');
-    const parsed = JSON.parse(content);
-    expect(parsed.rows.list[0].shopName).toBe('竞品店');
+    expect(res.list).toHaveLength(2);
+    expect(res.list[0].shopName).toBe('竞品店');
   });
 
-  it('dmp_compare_key_metrics 落盘 JSON', async () => {
+  it('dmp_compare_key_metrics 返回原始 API 数据', async () => {
     const res = await dmpCompareKeyMetricsTool({
       my_item_id: '111',
       comp_item_id: '222',
@@ -208,16 +168,11 @@ describe('落盘工具', () => {
       end_date: '2026-04-07',
     });
 
-    expect(res.meta.toolName).toBe('dmp_compare_key_metrics');
-    expect(res.meta.savedTo).toContain('dmp_compare_key_metrics_111_vs_222_');
-    expect(res.rows.my.IPV).toBe(5000);
-    expect(res.rows.comp.IPV).toBe('3000-8000');
-
-    const content = await fs.readFile(res.meta.savedTo, 'utf-8');
-    expect(JSON.parse(content).rows.my['支付转化率']).toBe('2.5%');
+    expect(res.my.IPV).toBe(5000);
+    expect(res.comp.IPV).toBe('3000-8000');
   });
 
-  it('dmp_compare_promo_scene 落盘 JSON', async () => {
+  it('dmp_compare_promo_scene 返回原始 API 数据', async () => {
     const res = await dmpComparePromoSceneTool({
       my_item_id: '111',
       comp_item_id: '222',
@@ -225,11 +180,10 @@ describe('落盘工具', () => {
       end_date: '2026-04-07',
     });
 
-    expect(res.meta.toolName).toBe('dmp_compare_promo_scene');
-    expect(res.rows.data[0]._row).toBe('关键词推广');
+    expect(res.data[0]._row).toBe('关键词推广');
   });
 
-  it('dmp_compare_crowd 落盘 JSON', async () => {
+  it('dmp_compare_crowd 返回原始 API 数据', async () => {
     const res = await dmpCompareCrowdTool({
       my_item_id: '111',
       comp_item_id: '222',
@@ -237,21 +191,6 @@ describe('落盘工具', () => {
       end_date: '2026-04-07',
     });
 
-    expect(res.meta.toolName).toBe('dmp_compare_crowd');
-    expect(res.rows.data[0]['人群数']).toBe(1200);
-  });
-
-  it('落盘文件名包含 itemId 和日期', async () => {
-    const res = await dmpGetAssetOverviewTool({
-      item_id: '789',
-      end_date: '2026-04-14',
-    });
-
-    const fileName = path.basename(res.meta.savedTo);
-    const today = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const ymd = `${today.getFullYear()}${pad(today.getMonth() + 1)}${pad(today.getDate())}`;
-
-    expect(fileName).toMatch(new RegExp(`^dmp_asset_overview_789_${ymd}_\\d{6}\\.json$`));
+    expect(res.data[0]['人群数']).toBe(1200);
   });
 });

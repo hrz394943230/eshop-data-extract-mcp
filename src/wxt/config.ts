@@ -4,8 +4,6 @@ export const SOURCE = 'wxt' as const;
 
 export const PAGE_SIZE = 40;
 
-export const PREVIEW_ROWS = 5;
-
 /** 计划状态枚举 — 对应万相台"状态"筛选下拉 */
 export const PLAN_STATUS = {
   start:     { label: '正在推广', desc: '投放中的计划' },

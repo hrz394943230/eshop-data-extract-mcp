@@ -1,53 +1,9 @@
 import { z } from 'zod';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { DATA_DIR } from '../config.js';
 import {
   queryKeyMetricsCompare,
   queryPromoSceneCompare,
   queryCrowdCompare,
-  SOURCE,
-  TOOL_VERSION,
 } from '../dmp/index.js';
-import type { DmpFileResult } from '../dmp/index.js';
-import { formatTimestamp } from '../wxt/utils/time.js';
-
-const DMP_DATA_DIR = path.join(DATA_DIR, 'dmp');
-
-function buildFileName(toolName: string, myItemId: string, compItemId: string): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const ymd = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-  const hms = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  return `dmp_${toolName}_${myItemId}_vs_${compItemId}_${ymd}_${hms}.json`;
-}
-
-async function saveCompareResult<T>(
-  toolName: string,
-  myItemId: string,
-  compItemId: string,
-  params: Record<string, unknown>,
-  rows: T,
-): Promise<DmpFileResult<T>> {
-  const fileName = buildFileName(toolName, myItemId, compItemId);
-  const filePath = path.join(DMP_DATA_DIR, fileName);
-  await fs.mkdir(DMP_DATA_DIR, { recursive: true });
-
-  const result: DmpFileResult<T> = {
-    meta: {
-      source: SOURCE,
-      toolName: `dmp_${toolName}`,
-      params,
-      fetchedAt: formatTimestamp(),
-      toolVersion: TOOL_VERSION,
-      savedTo: filePath,
-    },
-    rows,
-  };
-
-  await fs.writeFile(filePath, JSON.stringify(result, null, 2));
-  return result;
-}
 
 // ─── dmp_compare_key_metrics ───
 
@@ -71,13 +27,7 @@ export async function dmpCompareKeyMetricsTool(params: {
     params.end_date,
   );
   if (!data) throw new Error('报表查询返回空结果');
-  return await saveCompareResult(
-    'compare_key_metrics',
-    params.my_item_id,
-    params.comp_item_id,
-    params,
-    data,
-  );
+  return data;
 }
 
 // ─── dmp_compare_promo_scene ───
@@ -102,13 +52,7 @@ export async function dmpComparePromoSceneTool(params: {
     params.end_date,
   );
   if (!data) throw new Error('报表查询返回空结果');
-  return await saveCompareResult(
-    'compare_promo_scene',
-    params.my_item_id,
-    params.comp_item_id,
-    params,
-    data,
-  );
+  return data;
 }
 
 // ─── dmp_compare_crowd ───
@@ -133,11 +77,5 @@ export async function dmpCompareCrowdTool(params: {
     params.end_date,
   );
   if (!data) throw new Error('报表查询返回空结果');
-  return await saveCompareResult(
-    'compare_crowd',
-    params.my_item_id,
-    params.comp_item_id,
-    params,
-    data,
-  );
+  return data;
 }

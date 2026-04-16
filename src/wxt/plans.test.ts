@@ -1,7 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import os from 'node:os';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('./api/client.js', () => ({
   fetchPlans: vi.fn(),
@@ -51,15 +48,8 @@ function mkItem(id: number, name: string, overrides: Record<string, any> = {}): 
   };
 }
 
-let tmpDir: string;
-
-beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-plans-test-'));
+beforeEach(() => {
   mockedFetchPlans.mockReset();
-});
-
-afterEach(async () => {
-  await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
 describe('getPlans — 正常路径', () => {
@@ -72,7 +62,6 @@ describe('getPlans — 正常路径', () => {
     const res = await getPlans({
       scenes: ['onesite'],
       startDate: '2026-04-12',
-      save_file_dir: tmpDir,
     });
 
     expect(res.rows).toHaveLength(1);
@@ -93,7 +82,6 @@ describe('getPlans — 正常路径', () => {
     const res = await getPlans({
       scenes: ['onesite', 'search'],
       startDate: '2026-04-12',
-      save_file_dir: tmpDir,
     });
 
     expect(res.rows).toHaveLength(2);
@@ -107,7 +95,7 @@ describe('getPlans — 正常路径', () => {
       totalCount: 1,
     });
 
-    const res = await getPlans({ scenes: ['onesite'], startDate: '2026-04-12', save_file_dir: tmpDir });
+    const res = await getPlans({ scenes: ['onesite'], startDate: '2026-04-12' });
     const row = res.rows[0];
     expect(typeof row.campaign_id).toBe('string');
     expect(row.campaign_id).toBe('12345');
@@ -121,9 +109,23 @@ describe('getPlans — 正常路径', () => {
     expect(row.ctr).toBe(0.0275);
   });
 
+  it('返回完整行数据（不做预览截断）', async () => {
+    mockedFetchPlans.mockResolvedValue({
+      items: Array.from({ length: 10 }, (_, i) => mkItem(i + 1, `计划${i}`)),
+      totalCount: 10,
+    });
+
+    const res = await getPlans({
+      scenes: ['onesite'],
+      startDate: '2026-04-12',
+    });
+
+    expect(res.rows).toHaveLength(10);
+  });
+
   it('meta.fetchedAt 匹配 YYYY-MM-DD HH:mm:ss', async () => {
     mockedFetchPlans.mockResolvedValue({ items: [mkItem(1, 'x')], totalCount: 1 });
-    const res = await getPlans({ scenes: ['onesite'], startDate: '2026-04-12', save_file_dir: tmpDir });
+    const res = await getPlans({ scenes: ['onesite'], startDate: '2026-04-12' });
     expect(res.meta.fetchedAt).toMatch(TS_RE);
   });
 });
@@ -131,7 +133,7 @@ describe('getPlans — 正常路径', () => {
 describe('getPlans — 日期处理', () => {
   it('endDate 省略时等于 startDate', async () => {
     mockedFetchPlans.mockResolvedValue({ items: [], totalCount: 0 });
-    await getPlans({ scenes: ['onesite'], startDate: '2026-04-12', save_file_dir: tmpDir });
+    await getPlans({ scenes: ['onesite'], startDate: '2026-04-12' });
     expect(mockedFetchPlans).toHaveBeenCalledWith(
       'onesite',
       'cookie=1',
@@ -144,7 +146,7 @@ describe('getPlans — 日期处理', () => {
 
   it('startDate + endDate 都省略时取今天', async () => {
     mockedFetchPlans.mockResolvedValue({ items: [], totalCount: 0 });
-    await getPlans({ scenes: ['onesite'], save_file_dir: tmpDir });
+    await getPlans({ scenes: ['onesite'] });
     const call = mockedFetchPlans.mock.calls[0];
     const today = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -159,7 +161,6 @@ describe('getPlans — 日期处理', () => {
       scenes: ['onesite'],
       startDate: '2026-04-01',
       endDate: '2026-04-07',
-      save_file_dir: tmpDir,
     });
     expect(mockedFetchPlans).toHaveBeenCalledWith(
       'onesite',
@@ -180,106 +181,6 @@ describe('getPlans — 日期处理', () => {
   });
 });
 
-describe('getPlans — 自动落盘', () => {
-  it('非绝对路径 throw INVALID_PATH', async () => {
-    await expect(
-      getPlans({
-        scenes: ['onesite'],
-        startDate: '2026-04-12',
-        save_file_dir: 'relative/dir',
-      }),
-    ).rejects.toThrow('INVALID_PATH');
-  });
-
-  it('每次调用自动写文件 → savedTo 存在 + 文件可读', async () => {
-    mockedFetchPlans.mockResolvedValue({
-      items: Array.from({ length: 10 }, (_, i) => mkItem(i + 1, `计划${i}`)),
-      totalCount: 10,
-    });
-
-    const res = await getPlans({
-      scenes: ['onesite'],
-      startDate: '2026-04-12',
-      save_file_dir: tmpDir,
-    });
-
-    expect(res.meta.savedTo).toBeTruthy();
-    expect(res.meta.savedTo!.startsWith(tmpDir)).toBe(true);
-    expect(res.meta.savedTo!.endsWith('.json')).toBe(true);
-
-    const content = await fs.readFile(res.meta.savedTo!, 'utf-8');
-    const parsed = JSON.parse(content);
-    expect(parsed.rows).toHaveLength(10);
-    expect(parsed.meta.storeName).toBe('store-A');
-  });
-
-  it('文件名包含店铺名和日期', async () => {
-    mockedFetchPlans.mockResolvedValue({ items: [mkItem(1, 'x')], totalCount: 1 });
-    const res = await getPlans({
-      scenes: ['onesite'],
-      startDate: '2026-04-12',
-      save_file_dir: tmpDir,
-    });
-
-    const fileName = path.basename(res.meta.savedTo!);
-    expect(fileName).toMatch(/^store-A_20260412_\d{6}\.json$/);
-  });
-});
-
-describe('getPlans — 预览策略', () => {
-  it('总行数 <= 5 → 全量返回，previewOnly=false', async () => {
-    mockedFetchPlans.mockResolvedValue({
-      items: [mkItem(1, 'x'), mkItem(2, 'y')],
-      totalCount: 2,
-    });
-
-    const res = await getPlans({
-      scenes: ['onesite'],
-      startDate: '2026-04-12',
-      save_file_dir: tmpDir,
-    });
-
-    expect(res.rows).toHaveLength(2);
-    expect(res.meta.previewOnly).toBe(false);
-  });
-
-  it('总行数 > 5 → 预览 5 条 + previewOnly=true', async () => {
-    mockedFetchPlans.mockResolvedValue({
-      items: Array.from({ length: 10 }, (_, i) => mkItem(i + 1, `计划${i}`)),
-      totalCount: 10,
-    });
-
-    const res = await getPlans({
-      scenes: ['onesite'],
-      startDate: '2026-04-12',
-      save_file_dir: tmpDir,
-    });
-
-    expect(res.rows).toHaveLength(5);
-    expect(res.meta.previewOnly).toBe(true);
-  });
-
-  it('多场景时预览按场景轮询分配', async () => {
-    mockedFetchPlans.mockImplementation(async (scene: string) => ({
-      items: Array.from({ length: 4 }, (_, i) => mkItem(i + 1, `${scene}-${i}`)),
-      totalCount: 4,
-    }));
-
-    const res = await getPlans({
-      scenes: ['onesite', 'search', 'display'],
-      startDate: '2026-04-12',
-      save_file_dir: tmpDir,
-    });
-
-    // 8 条总数 > 5，预览 5 条，三个场景轮询: onesite, search, display, onesite, search
-    expect(res.rows).toHaveLength(5);
-    const sceneOrder = res.rows.map((r) => r.scene);
-    expect(sceneOrder[0]).toBe('onesite');
-    expect(sceneOrder[1]).toBe('search');
-    expect(sceneOrder[2]).toBe('display');
-  });
-});
-
 describe('getPlans — 错误处理', () => {
   it('部分场景失败 → errors 记录 + 成功场景 rows 保留', async () => {
     mockedFetchPlans.mockImplementation(async (scene: string) => {
@@ -290,7 +191,6 @@ describe('getPlans — 错误处理', () => {
     const res = await getPlans({
       scenes: ['onesite', 'search', 'display'],
       startDate: '2026-04-12',
-      save_file_dir: tmpDir,
     });
 
     expect(res.rows).toHaveLength(2);

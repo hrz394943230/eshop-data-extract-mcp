@@ -160,8 +160,6 @@ export interface CommonMeta {
   fetchedAt: string;
   toolVersion: string;
   errors: SceneError[];
-  savedTo?: string;
-  previewOnly?: boolean;
   hint?: string;
 }
 

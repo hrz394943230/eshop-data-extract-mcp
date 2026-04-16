@@ -13,7 +13,6 @@ import { TEMPLATE_NAME } from './template.js';
 
 // --- Constants ----------------------------------------------------------
 
-const MAX_OUTPUT_CHARS = 100 * 1024; // 100 KB, per plan §4.5
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000; // 5 min ceiling per plan §4.3
 
@@ -68,11 +67,6 @@ export interface SandboxLike {
 }
 
 // --- Helpers ------------------------------------------------------------
-
-function truncate(s: string, max = MAX_OUTPUT_CHARS): string {
-  if (s.length <= max) return s;
-  return s.slice(0, max) + '...[truncated]';
-}
 
 function isAbsolutePath(p: string): boolean {
   return path.isAbsolute(p);
@@ -209,8 +203,8 @@ function buildResult(
   execution: Execution,
   outputDir: string,
 ): RunPythonOnDataResult {
-  const stdout = truncate((execution.logs?.stdout ?? []).join(''));
-  const stderr = truncate((execution.logs?.stderr ?? []).join(''));
+  const stdout = (execution.logs?.stdout ?? []).join('');
+  const stderr = (execution.logs?.stderr ?? []).join('');
 
   const error = execution.error
     ? {
