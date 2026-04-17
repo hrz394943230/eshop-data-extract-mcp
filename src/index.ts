@@ -9,6 +9,13 @@ import {
   runPythonOnDataSchema,
 } from './tools/run-python-on-data.js';
 
+// Taobao C 端 tools
+import { tbLoginTool } from './tools/tb-login.js';
+import { tbSearchTool, tbSearchSchema } from './tools/tb-search.js';
+import { tbItemDetailTool, tbItemDetailSchema } from './tools/tb-item-detail.js';
+import { tbItemReviewsTool, tbItemReviewsSchema } from './tools/tb-item-reviews.js';
+import { tbItemQaTool, tbItemQaSchema } from './tools/tb-item-qa.js';
+
 // DMP tools
 import {
   dmpListShopCategoriesSchema, dmpListShopCategoriesTool,
@@ -117,6 +124,92 @@ server.tool(
     save: true,
     fileNameFn: () => 'e2b_run_python',
     maxChars: 50_000,
+  }),
+);
+
+// ═══════════════════════════════════════════════════════
+// 淘宝 C 端工具 — 消费者视角的搜索、商品数据
+// ═══════════════════════════════════════════════════════
+
+// tb_login — 淘宝 C 端独立登录
+// 保持与 alimama_login 相同的特殊错误格式，不走 withOutputFormat
+server.tool(
+  "tb_login",
+  "淘宝 C 端登录：通过 CDP 打开 Chrome，引导用户完成淘宝登录后自动提取 cookie（与阿里妈妈登录分开管理，支持不同账号）",
+  {},
+  async () => {
+    try {
+      const result = await tbLoginTool();
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(result, null, 2),
+          },
+        ],
+        isError: !result.success,
+      };
+    } catch (err) {
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              accountId: "",
+              message: err instanceof Error ? err.message : String(err),
+            }),
+          },
+        ],
+        isError: true,
+      };
+    }
+  }
+);
+
+server.tool(
+  "tb_search",
+  "淘宝关键词搜索商品列表（消费者视角），返回商品ID/标题/价格/销量/店铺/发货地等，支持排序和价格筛选。每次返回单页约44条，由 LLM 决定是否翻页。数据自动保存到 ~/.eshop-mcp/taobao/",
+  tbSearchSchema,
+  withOutputFormat(tbSearchTool, {
+    module: 'taobao',
+    save: true,
+    fileNameFn: (p) => `tb_search_${p.keyword}`,
+    maxChars: 4000,
+  }),
+);
+
+server.tool(
+  "tb_item_detail",
+  "获取淘宝商品详情（消费者视角）：标题、价格、主图列表、SKU文本、商品属性、详情描述图片URL。需要先用 tb_search 获取 item_id",
+  tbItemDetailSchema,
+  withOutputFormat(tbItemDetailTool, {
+    module: 'taobao',
+    save: true,
+    fileNameFn: (p) => `tb_detail_${p.item_id}`,
+  }),
+);
+
+server.tool(
+  "tb_item_reviews",
+  "获取淘宝商品评论（消费者视角），支持好/中/差评和有图筛选，自动翻页。返回评论内容、时间、图片URL、SKU、追评。默认50条，硬上限100条。数据自动保存到 ~/.eshop-mcp/taobao/",
+  tbItemReviewsSchema,
+  withOutputFormat(tbItemReviewsTool, {
+    module: 'taobao',
+    save: true,
+    fileNameFn: (p) => `tb_reviews_${p.item_id}`,
+    maxChars: 4000,
+  }),
+);
+
+server.tool(
+  "tb_item_qa",
+  "获取淘宝商品「问大家」数据，自动翻页。返回问题内容、提问时间、回答列表。默认20条，硬上限50条。注意：部分商品未开启问大家功能",
+  tbItemQaSchema,
+  withOutputFormat(tbItemQaTool, {
+    module: 'taobao',
+    save: true,
+    fileNameFn: (p) => `tb_qa_${p.item_id}`,
   }),
 );
 

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { DATA_DIR } from './config.js';
+import { DATA_DIR, TRUNCATE_OUTPUT } from './config.js';
 
 // ── Types ────────────────────────────────────────────────
 
@@ -109,6 +109,12 @@ export function withOutputFormat<TParams>(
     }
 
     const fullJson = JSON.stringify(result, null, 2);
+
+    // 截断未启用 → 直接返回完整内容，不保存
+    if (!TRUNCATE_OUTPUT) {
+      return { content: [{ type: 'text' as const, text: fullJson }] };
+    }
+
     const needsTruncation = fullJson.length > maxChars;
 
     // 不截断 且 不保存 → 直接返回

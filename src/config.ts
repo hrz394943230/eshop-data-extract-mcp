@@ -14,3 +14,6 @@ export const CHROME_USER_DATA_DIR = process.env.CHROME_USER_DATA_DIR
 export const REQUEST_TIMEOUT = 15_000;
 
 export const MAX_CONCURRENCY = 3;
+
+/** 是否启用输出截断（withOutputFormat 的 maxChars 限制）。默认 false（不截断） */
+export const TRUNCATE_OUTPUT = process.env.ESHOP_MCP_TRUNCATE === 'true';
