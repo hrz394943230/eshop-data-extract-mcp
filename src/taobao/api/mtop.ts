@@ -97,6 +97,13 @@ async function refreshToken(): Promise<{ token: string; cookieString: string }> 
   }
 
   if (!newH5tk) {
+    // Set-Cookie 刷新不可用（Node.js 环境常见），回退到已有 token
+    const existingToken = extractToken(cookie.tokens?._m_h5_tk ?? '');
+    if (existingToken) {
+      cachedToken = existingToken;
+      cachedCookieString = cookie.cookieString;
+      return { token: existingToken, cookieString: cookie.cookieString };
+    }
     throw new Error('TOKEN_EXPIRED: 无法刷新 _m_h5_tk，请使用 tb_login 重新登录');
   }
 
