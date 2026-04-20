@@ -7,11 +7,14 @@
  */
 
 import { mtopRequest } from './mtop.js';
+import { getValidCookie } from '../../cookie/manager.js';
 
 export interface QaParams {
   item_id: string;
   max_count?: number;
   page?: number;
+  /** 是否获取每个问题的全部回答（默认 false，只返回置顶回答） */
+  include_all_answers?: boolean;
 }
 
 export interface QaAnswer {
@@ -59,7 +62,7 @@ const REQUEST_DELAY_MIN = 1000;
 const REQUEST_DELAY_MAX = 2000;
 
 export async function getItemQa(params: QaParams): Promise<QaResult> {
-  const { item_id, max_count = 20, page = 1 } = params;
+  const { item_id, max_count = 20, page = 1, include_all_answers = false } = params;
   const effectiveMax = Math.min(max_count, MAX_HARD_LIMIT);
 
   const allQuestions: QaItem[] = [];
@@ -91,6 +94,39 @@ export async function getItemQa(params: QaParams): Promise<QaResult> {
     currentPage++;
 
     await randomDelay();
+  }
+
+  // 获取每个问题的全部回答
+  if (include_all_answers) {
+    let userId = '';
+    try {
+      const cookie = await getValidCookie('taobao');
+      // 从 cookieString 提取 unb（用户ID）
+      const unbMatch = cookie.cookieString.match(/(?:^|;\s*)unb=(\d+)/);
+      userId = unbMatch?.[1] ?? '';
+    } catch {
+      // 无法获取 userId，跳过全部回答获取
+    }
+
+    if (userId) {
+      for (const q of allQuestions) {
+        if (q.answer_count <= 1) continue;
+
+        const firstAnswerId = q.answers[0]?.answer_id ?? '';
+        if (!firstAnswerId) continue;
+
+        await randomDelay();
+
+        try {
+          const fullAnswers = await fetchQuestionAnswers(q.question_id, firstAnswerId, userId);
+          if (fullAnswers.length > 0) {
+            q.answers = fullAnswers;
+          }
+        } catch {
+          // 单个问题获取失败不影响整体
+        }
+      }
+    }
   }
 
   return {
@@ -150,6 +186,81 @@ async function fetchQaPage(
   });
 
   return { questions, total, hasNext };
+}
+
+/**
+ * 获取某个问题的全部回答
+ * 接口：mtop.taobao.social.ugc.post.detail v2.0
+ */
+async function fetchQuestionAnswers(
+  questionId: string,
+  firstAnswerId: string,
+  userId: string,
+): Promise<QaAnswer[]> {
+  const allAnswers: QaAnswer[] = [];
+  let pageNum = 1;
+  const pageSize = 20;
+
+  while (true) {
+    const response = await mtopRequest<Record<string, unknown>>(
+      'mtop.taobao.social.ugc.post.detail',
+      '2.0',
+      {
+        id: questionId,
+        userId: Number(userId),
+        params: JSON.stringify({
+          pageNum,
+          pageSize,
+          firstAnswerId,
+          from: 'answer',
+          searchFoldingList: false,
+          pageVersion: 'v2',
+          channel: 0,
+        }),
+        ecode: 0,
+        biz: 'pc',
+      },
+    );
+
+    const retValue = response?.ret?.[0] ?? '';
+    if (!retValue.startsWith('SUCCESS')) break;
+
+    const data = response?.data ?? {};
+    const listWrapper = (data as Record<string, unknown>).list as Record<string, unknown> | undefined;
+    const rawList = Array.isArray(listWrapper?.list) ? listWrapper!.list : [];
+    const answerList = parseAnswerList(rawList);
+
+    if (answerList.length === 0) break;
+    for (const a of answerList) allAnswers.push(a);
+
+    // 检查是否有更多：isEnd === "y" 表示已到末尾
+    const isEnd = listWrapper?.isEnd === 'y';
+    if (isEnd || answerList.length < pageSize) break;
+
+    pageNum++;
+    await randomDelay();
+  }
+
+  return allAnswers;
+}
+
+/**
+ * 解析 social.ugc.post.detail 返回的回答列表
+ * 响应结构: data.list.list[{ id, title, userNick, userLogo, sku, gmtCreateStr, interact, ... }]
+ */
+function parseAnswerList(rawList: unknown[]): QaAnswer[] {
+  return rawList.map((raw: unknown) => {
+    const a = raw as Record<string, unknown>;
+    const interact = (a.interact || {}) as Record<string, unknown>;
+    return {
+      answer_id: String(a.id || ''),
+      content: String(a.title || ''),
+      user_nick: String(a.userNick || ''),
+      user_logo: String(a.userLogo || ''),
+      sku: String(a.sku || ''),
+      publish_time: String(a.gmtCreateStr || ''),
+    };
+  }).filter(a => a.content);
 }
 
 function randomDelay(): Promise<void> {
