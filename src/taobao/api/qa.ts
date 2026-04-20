@@ -2,7 +2,8 @@
  * 淘宝「问大家」API
  *
  * 接口：mtop.taobao.wdj.list.merge.search v1.0
- * 支持分页、自动翻页。
+ * 返回问题列表 + 每个问题的置顶回答（最热门的 1 条）。
+ * answer_count 字段表示该问题的总回答数。
  */
 
 import { mtopRequest } from './mtop.js';
@@ -22,6 +23,10 @@ export interface QaAnswer {
   user_nick: string;
   /** 回答者头像 */
   user_logo: string;
+  /** 购买的 SKU */
+  sku: string;
+  /** 发布时间描述 */
+  publish_time: string;
 }
 
 export interface QaItem {
@@ -31,9 +36,9 @@ export interface QaItem {
   question: string;
   /** 提问时间 */
   question_date: string;
-  /** 回答列表 */
+  /** 置顶回答（最热门的 1 条） */
   answers: QaAnswer[];
-  /** 回答数量 */
+  /** 该问题的总回答数（可能大于 answers.length） */
   answer_count: number;
 }
 
@@ -137,6 +142,8 @@ async function fetchQaPage(
         content: String(a.answerTitle || ''),
         user_nick: String((a.answerUserInfo as Record<string, unknown>)?.userNick || ''),
         user_logo: String((a.answerUserInfo as Record<string, unknown>)?.userLogo || ''),
+        sku: String(a.sku || ''),
+        publish_time: String(a.gmtCreateStr || ''),
       })),
       answer_count: Number(raw.answerCount) || topAnswers.length,
     };

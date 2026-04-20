@@ -13,4 +13,4 @@ export type {
 
 export type { ItemDetail } from './api/detail.js';
 export type { ReviewsResult, ReviewItem } from './api/reviews.js';
-export type { QaResult, QaItem, QaAnswer } from './api/qa.js';
+export type { QaResult, QaItem } from './api/qa.js';
