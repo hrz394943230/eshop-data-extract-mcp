@@ -134,10 +134,42 @@ export async function taobaoIsolatedLogin(
     // 3. 打开淘宝首页
     await Target.createTarget({ url: platform.seedUrl || 'https://www.taobao.com' });
 
-    // 4. 等待用户登录
-    await waitForTaobaoLogin(client, timeoutMs);
+    // 4. 等待用户登录（可能因浏览器关闭而中断）
+    let loginError: Error | null = null;
+    try {
+      await waitForTaobaoLogin(client, timeoutMs);
+    } catch (err) {
+      loginError = err instanceof Error ? err : new Error(String(err));
+    }
 
-    // 5. 提取买家全量 cookie（SSO 登录会在 .taobao.com/.tmall.com/.alibaba.com 等域种 cookie）
+    // 5. 无论登录成功与否，都尝试恢复原有 cookie（保护卖家登录态）
+    const restoreCookies = async () => {
+      try {
+        await (Network as any).clearBrowserCookies();
+        for (const c of allSavedCookies) {
+          await Network.setCookie({
+            name: c.name,
+            value: c.value,
+            domain: c.domain,
+            path: c.path,
+            expires: c.expires,
+            httpOnly: c.httpOnly,
+            secure: c.secure,
+            sameSite: c.sameSite as 'Strict' | 'Lax' | 'None' | undefined,
+          });
+        }
+      } catch {
+        // 浏览器已关闭，无法恢复 — 但原有 cookie 已持久化到磁盘，下次启动 Chrome 后不影响
+      }
+    };
+
+    // 登录失败（用户取消或超时），恢复 cookie 后抛出
+    if (loginError) {
+      await restoreCookies();
+      throw loginError;
+    }
+
+    // 6. 提取买家全量 cookie（SSO 登录会在 .taobao.com/.tmall.com/.alibaba.com 等域种 cookie）
     const { cookies: buyerAllCookies } = await (Network as any).getAllCookies();
 
     // 全量保存（供 QA 等需要页面级认证的场景使用）
@@ -161,22 +193,8 @@ export async function taobaoIsolatedLogin(
     }
     const tokens = platform.extractTokens(byName);
 
-    // 6. 清除所有 cookie（包括 SSO 在 .taobao.com/.alibaba.com 等域种的 cookie）
-    await (Network as any).clearBrowserCookies();
-
-    // 7. 恢复原来所有 cookie
-    for (const c of allSavedCookies) {
-      await Network.setCookie({
-        name: c.name,
-        value: c.value,
-        domain: c.domain,
-        path: c.path,
-        expires: c.expires,
-        httpOnly: c.httpOnly,
-        secure: c.secure,
-        sameSite: c.sameSite as 'Strict' | 'Lax' | 'None' | undefined,
-      });
-    }
+    // 7. 清除所有 cookie 并恢复原有 cookie
+    await restoreCookies();
 
     return { cookies, cookieString, tokens };
   } finally {
@@ -187,6 +205,7 @@ export async function taobaoIsolatedLogin(
 /**
  * 等待用户完成淘宝登录。
  * 使用已有的 CDP client 轮询检测 unb cookie。
+ * 如果浏览器被关闭，立即抛出错误而非等待超时。
  */
 async function waitForTaobaoLogin(
   client: CDP.Client,
@@ -194,12 +213,15 @@ async function waitForTaobaoLogin(
 ): Promise<void> {
   const start = Date.now();
   const { Network } = client;
+  let consecutiveErrors = 0;
 
   while (Date.now() - start < timeoutMs) {
     try {
       const { cookies } = await Network.getCookies({
         urls: ['https://www.taobao.com'],
       });
+
+      consecutiveErrors = 0;
 
       const hasUnb = cookies.some((c) => c.name === 'unb' && c.value);
       if (hasUnb) {
@@ -211,7 +233,14 @@ async function waitForTaobaoLogin(
         return;
       }
     } catch {
-      // 忽略轮询中的临时错误
+      consecutiveErrors++;
+      // 连续 3 次 CDP 调用失败，检测浏览器是否已关闭
+      if (consecutiveErrors >= 3) {
+        const cdpAlive = await isCdpAvailable();
+        if (!cdpAlive) {
+          throw new Error('USER_CANCELLED: 浏览器已关闭，登录已取消');
+        }
+      }
     }
 
     await new Promise((r) => setTimeout(r, 2000));
@@ -226,6 +255,7 @@ async function waitForTaobaoLogin(
  */
 export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
   const start = Date.now();
+  let consecutiveErrors = 0;
 
   while (Date.now() - start < timeoutMs) {
     try {
@@ -233,6 +263,8 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
       try {
         const { Target } = client;
         const targets = await Target.getTargets();
+
+        consecutiveErrors = 0;
 
         for (const t of targets.targetInfos) {
           if (!t.url || !t.url.includes('one.alimama.com')) continue;
@@ -258,7 +290,11 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
         await client.close();
       }
     } catch {
-      // CDP not ready yet
+      consecutiveErrors++;
+      // 连续 3 次 CDP 连接失败，浏览器可能已关闭
+      if (consecutiveErrors >= 3) {
+        throw new Error('USER_CANCELLED: 浏览器已关闭，登录已取消');
+      }
     }
 
     await new Promise((r) => setTimeout(r, 2000));
