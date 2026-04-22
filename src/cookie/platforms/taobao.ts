@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import type { PlatformDef } from '../platform.js';
+import { MTOP_BASE, APP_KEY, MTOP_HEADERS } from '../../taobao/config.js';
 
 export const taobaoPlatform: PlatformDef = {
   id: 'taobao',
@@ -19,23 +21,64 @@ export const taobaoPlatform: PlatformDef = {
   /**
    * 验证登录会话是否有效。
    *
-   * 只检查长期会话 cookie（unb）是否存在，不依赖 _m_h5_tk。
-   * _m_h5_tk 有效期短（几小时），由 mtopRequest 的 refreshToken 机制管理。
-   * unb 是淘宝用户标识 cookie，有效期通常数天到数周。
+   * 1. 快速检查 unb cookie 是否存在（不存在则直接无效）
+   * 2. 发一次轻量 mtop 请求真实验证服务端会话状态
+   *
+   * _m_h5_tk 短期 token 过期不代表会话失效（由 mtopRequest 自动刷新），
+   * 只有 SESSION_EXPIRED / SID_INVALID 才表示真正过期。
    */
-  async checkAccess(cookieString, _csrf, _tokens) {
-    // 从 cookieString 中检查 unb 是否存在
-    const cookies = new Map(
-      cookieString.split('; ').map((c) => {
-        const eq = c.indexOf('=');
-        return eq > 0 ? [c.substring(0, eq), c.substring(eq + 1)] : [c, ''];
-      }),
-    );
+  async checkAccess(cookieString, _csrf, tokens) {
+    // 1. 快速检查：unb 不存在直接 false
+    const hasUnb = cookieString.split('; ').some((c) => c.startsWith('unb='));
+    if (!hasUnb) return { valid: false };
 
-    const unb = cookies.get('unb');
-    if (!unb) return { valid: false };
+    // 2. 用 mtop.common.getTimestamp 验证会话是否真的有效
+    try {
+      const m_h5_tk = tokens._m_h5_tk ?? '';
+      const token = m_h5_tk.split('_')[0] || '';
+      const t = String(Date.now());
+      const data = '{}';
+      const sign = createHash('md5')
+        .update(`${token}&${t}&${APP_KEY}&${data}`)
+        .digest('hex');
 
-    // accountId 从 login 时已保存，这里用 unb 作为 fallback
-    return { valid: true, accountId: undefined };
+      const params = new URLSearchParams({
+        jsv: '2.7.2',
+        appKey: APP_KEY,
+        t,
+        sign,
+        api: 'mtop.common.getTimestamp',
+        v: '1.0',
+        dataType: 'json',
+        data,
+      });
+
+      const res = await fetch(
+        `${MTOP_BASE}/mtop.common.getTimestamp/1.0/?${params}`,
+        {
+          headers: { ...MTOP_HEADERS, Cookie: cookieString },
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+
+      if (!res.ok) return { valid: false };
+      const json = (await res.json()) as { ret?: string[] };
+      const ret = json?.ret?.[0] ?? '';
+
+      // 服务端确认会话失效
+      if (
+        ret.includes('SESSION_EXPIRED') ||
+        ret.includes('SID_INVALID') ||
+        ret.includes('FAIL_SYS_USER_VALIDATE')
+      ) {
+        return { valid: false };
+      }
+
+      // 请求成功（TOKEN_EXPIRED 只是签名问题，不代表会话失效）
+      return { valid: true, accountId: undefined };
+    } catch {
+      // 网络异常时保守返回 valid（避免因网络抖动误判为过期）
+      return { valid: true, accountId: undefined };
+    }
   },
 };

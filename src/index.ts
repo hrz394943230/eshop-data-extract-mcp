@@ -1,7 +1,9 @@
 import "./env.js"; // loads .env into process.env if present (no-op otherwise)
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
 import { alimamaLoginTool } from "./tools/alimama-login.js";
+import { checkCookieStatusTool } from "./tools/check-cookie-status.js";
 import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
 import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
 import {
@@ -80,6 +82,35 @@ server.tool(
               success: false,
               accountId: "",
               message: err instanceof Error ? err.message : String(err),
+            }),
+          },
+        ],
+        isError: true,
+      };
+    }
+  }
+);
+
+// check_cookie_status — 检查平台 cookie 登录状态（只读探测，无副作用）
+server.tool(
+  "check_cookie_status",
+  "检查指定平台（或全部平台）的 cookie 登录状态，返回 VALID/NOT_FOUND/EXPIRED 三态。用于批量任务前预检，不会触发 CDP 刷新或登录",
+  {
+    platform: z
+      .enum(["wxt", "dmp", "taobao", "all"])
+      .default("all")
+      .describe("要检查的平台，默认检查全部"),
+  },
+  async ({ platform }) => {
+    try {
+      return await checkCookieStatusTool({ platform });
+    } catch (err) {
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify({
+              error: err instanceof Error ? err.message : String(err),
             }),
           },
         ],
