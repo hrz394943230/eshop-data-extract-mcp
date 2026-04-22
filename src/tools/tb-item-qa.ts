@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { getItemQa } from '../taobao/api/qa.js';
+import type { QaParams, QaResult } from '../taobao/api/qa.js';
+import { TAOBAO_BACKEND } from '../taobao/backend.js';
 
 export const tbItemQaSchema = {
   item_id: z.string().describe('商品 ID'),
@@ -8,12 +9,18 @@ export const tbItemQaSchema = {
   include_all_answers: z.boolean().optional().describe('是否获取每个问题的全部回答，默认 false（只返回置顶回答）'),
 };
 
+const getItemQaPromise: Promise<(p: QaParams) => Promise<QaResult>> =
+  TAOBAO_BACKEND === 'cdp'
+    ? import('../taobao-cdp/index.js').then((m) => m.getItemQa)
+    : import('../taobao/api/qa.js').then((m) => m.getItemQa);
+
 export async function tbItemQaTool(params: {
   item_id: string;
   max_count?: number;
   page?: number;
   include_all_answers?: boolean;
 }) {
+  const getItemQa = await getItemQaPromise;
   return await getItemQa({
     item_id: params.item_id,
     max_count: params.max_count,

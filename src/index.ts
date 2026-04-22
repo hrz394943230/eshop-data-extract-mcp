@@ -385,7 +385,8 @@ server.tool(
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("eshop-data-extract MCP server running on stdio");
+  const { TAOBAO_BACKEND } = await import('./taobao/backend.js');
+  console.error(`eshop-data-extract MCP server running on stdio (taobao backend: ${TAOBAO_BACKEND})`);
 }
 
 main().catch(console.error);

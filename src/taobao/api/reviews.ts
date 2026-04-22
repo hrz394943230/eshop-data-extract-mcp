@@ -62,8 +62,10 @@ export interface ReviewsResult {
   fetched_count: number;
 }
 
-const PAGE_SIZE = 20;
-const MAX_HARD_LIMIT = 100;
+export const REVIEW_PAGE_SIZE = 20;
+export const MAX_REVIEW_HARD_LIMIT = 100;
+const PAGE_SIZE = REVIEW_PAGE_SIZE;
+const MAX_HARD_LIMIT = MAX_REVIEW_HARD_LIMIT;
 const REQUEST_DELAY_MIN = 1000;
 const REQUEST_DELAY_MAX = 2000;
 
@@ -139,12 +141,8 @@ export async function getItemReviews(params: ReviewsParams): Promise<ReviewsResu
   };
 }
 
-async function fetchReviewPage(
-  itemId: string,
-  pageNum: number,
-  filter: string,
-  cookieString: string,
-): Promise<{ total: number; totalFuzzy: string; maxPage: number; comments: unknown[] }> {
+/** 构造淘宝评论 JSONP URL（CDP backend 也用这个） */
+export function buildTaobaoReviewUrl(itemId: string, pageNum: number, filter: string): string {
   const params = new URLSearchParams({
     auctionNumId: itemId,
     currentPageNum: String(pageNum),
@@ -152,8 +150,6 @@ async function fetchReviewPage(
     orderType: 'feedbackdate',
     folded: 'false',
   });
-
-  // 筛选参数
   if (filter === 'with_pic') {
     params.set('hasContent', '1');
     params.set('hasPicture', 'true');
@@ -161,8 +157,30 @@ async function fetchReviewPage(
     const rateType = FILTER_MAP[filter] ?? '';
     if (rateType) params.set('rateType', rateType);
   }
+  return `https://rate.taobao.com/feedRateList.htm?${params}`;
+}
 
-  const url = `https://rate.taobao.com/feedRateList.htm?${params}`;
+/** 构造天猫评论 JSONP URL */
+export function buildTmallReviewUrl(itemId: string, pageNum: number, filter: string): string {
+  const params = new URLSearchParams({
+    itemId,
+    currentPage: String(pageNum),
+    pageSize: String(PAGE_SIZE),
+    order: '3',
+    append: '0',
+    content: '1',
+  });
+  if (filter === 'with_pic') params.set('picture', '1');
+  return `https://rate.tmall.com/list_detail_rate.htm?${params}`;
+}
+
+async function fetchReviewPage(
+  itemId: string,
+  pageNum: number,
+  filter: string,
+  cookieString: string,
+): Promise<{ total: number; totalFuzzy: string; maxPage: number; comments: unknown[] }> {
+  const url = buildTaobaoReviewUrl(itemId, pageNum, filter);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
@@ -185,7 +203,7 @@ async function fetchReviewPage(
   }
 }
 
-function parseJsonpResponse(text: string): { total: number; totalFuzzy: string; maxPage: number; comments: unknown[] } {
+export function parseJsonpResponse(text: string): { total: number; totalFuzzy: string; maxPage: number; comments: unknown[] } {
   const trimmed = text.trim();
 
   // 检测非 JSON 响应
@@ -227,7 +245,7 @@ function parseJsonpResponse(text: string): { total: number; totalFuzzy: string; 
   };
 }
 
-function parseComment(raw: unknown): ReviewItem {
+export function parseComment(raw: unknown): ReviewItem {
   const c = raw as Record<string, unknown>;
 
   // 主评图片
@@ -296,20 +314,7 @@ async function fetchTmallReviewPage(
   filter: string,
   cookieString: string,
 ): Promise<{ total: number; totalFuzzy: string; maxPage: number; comments: unknown[] }> {
-  const params = new URLSearchParams({
-    itemId,
-    currentPage: String(pageNum),
-    pageSize: String(PAGE_SIZE),
-    order: '3',
-    append: '0',
-    content: '1',
-  });
-
-  if (filter === 'with_pic') {
-    params.set('picture', '1');
-  }
-
-  const url = `https://rate.tmall.com/list_detail_rate.htm?${params}`;
+  const url = buildTmallReviewUrl(itemId, pageNum, filter);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
@@ -332,7 +337,7 @@ async function fetchTmallReviewPage(
   }
 }
 
-function parseTmallResponse(text: string): { total: number; totalFuzzy: string; maxPage: number; comments: unknown[] } {
+export function parseTmallResponse(text: string): { total: number; totalFuzzy: string; maxPage: number; comments: unknown[] } {
   const trimmed = text.trim();
 
   if (trimmed.startsWith('<!') || trimmed.startsWith('<html')) {
@@ -372,7 +377,7 @@ function parseTmallResponse(text: string): { total: number; totalFuzzy: string; 
   };
 }
 
-function parseTmallComment(raw: unknown): ReviewItem {
+export function parseTmallComment(raw: unknown): ReviewItem {
   const c = raw as Record<string, unknown>;
 
   const rawPics = Array.isArray(c.pics) ? c.pics : [];

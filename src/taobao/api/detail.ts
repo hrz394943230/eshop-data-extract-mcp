@@ -23,7 +23,7 @@ export interface ItemDetail {
   comment_count: number;
   /** 类目 ID */
   category_id: string;
-  /** SKU 提示文本 */
+  /** SKU 提示文本（"请选择颜色分类" 之类的占位文案） */
   sku_text: string;
   /** 主图 URL 列表 */
   images: string[];
@@ -35,6 +35,21 @@ export interface ItemDetail {
   desc_images: string[];
   /** 商品链接 */
   detail_url: string;
+  /** SKU 列表（从 pcdetail.data.get 提取；某些商品无 SKU 则为空数组） */
+  skus: SkuItem[];
+}
+
+export interface SkuItem {
+  /** SKU ID */
+  sku_id: string;
+  /** 属性组合名（多属性用 " / " 拼接，如 "黑色 / XL"） */
+  name: string;
+  /** SKU 价格（priceText，如 "39.8"） */
+  price: string;
+  /** 库存数（priceMoney 的 SKU 维度没有库存时为 0） */
+  quantity: number;
+  /** SKU 对应图（多属性时取第一个有图的 value.image） */
+  image: string;
 }
 
 /**
@@ -60,9 +75,11 @@ export async function verifyItemId(itemId: string): Promise<void> {
 }
 
 export async function getItemDetail(itemId: string): Promise<ItemDetail> {
-  // 并行请求：getdetail 失败直接冒泡（ITEM_NOT_FOUND 等），
-  // getdesc 失败降级为空（属性/详情图为空，保持原有静默行为）。
-  const [detailRes, descSettled] = await Promise.all([
+  // 三端并发：
+  //   getdetail → 老字段（subtitle/favcount/commentCount/categoryId/skuText 占位），失败冒泡（ITEM_NOT_FOUND）
+  //   getdesc   → 属性 + 详情描述图，失败降级为空
+  //   pcdetail  → SKU（颜色/规格/各 SKU 价格），失败降级为空 SKU
+  const [detailRes, descSettled, pcDetailSettled] = await Promise.all([
     mtopRequest<Record<string, unknown>>(
       'mtop.taobao.detail.getdetail',
       '6.0',
@@ -73,10 +90,29 @@ export async function getItemDetail(itemId: string): Promise<ItemDetail> {
       '6.0',
       { id: itemId, type: '1' },
     ).catch(() => null),
+    mtopRequest<Record<string, unknown>>(
+      'mtop.taobao.pcdetail.data.get',
+      '1.0',
+      { id: itemId },
+    ).catch(() => null),
   ]);
 
+  return parseItemDetail(detailRes, descSettled, pcDetailSettled, itemId);
+}
+
+/**
+ * 从 getdetail + getdesc + pcdetail 的原始响应解析出 ItemDetail。
+ * detailRes 已是 SUCCESS；descRes / pcDetailRes 可能为 null（降级）。
+ * 供 Node 直连 / CDP backend 共用。
+ */
+export function parseItemDetail(
+  detailRes: { data?: Record<string, unknown> } | null | undefined,
+  descRes: { data?: Record<string, unknown> } | null | undefined,
+  pcDetailRes: { data?: Record<string, unknown> } | null | undefined,
+  itemId: string,
+): ItemDetail {
   const item = (detailRes?.data?.item ?? {}) as Record<string, unknown>;
-  const desc = (descSettled?.data ?? {}) as Record<string, unknown>;
+  const desc = (descRes?.data ?? {}) as Record<string, unknown>;
 
   // 解析价格（从 apiStack 中获取，结构: { price: { price: { priceText: "148" } } }）
   let price = '';
@@ -115,6 +151,8 @@ export async function getItemDetail(itemId: string): Promise<ItemDetail> {
     }
   }
 
+  const skus = parseSkusFromPcDetail(pcDetailRes);
+
   return {
     item_id: String(item.itemId || itemId),
     title: String(item.title || ''),
@@ -129,7 +167,83 @@ export async function getItemDetail(itemId: string): Promise<ItemDetail> {
     properties,
     desc_images: descImages,
     detail_url: `https://item.taobao.com/item.htm?id=${itemId}`,
+    skus,
   };
+}
+
+/**
+ * 从 mtop.taobao.pcdetail.data.get 的响应中提取 SKU 列表。
+ *
+ * 结构：
+ *   skuBase.props[]:  [{ pid, name, values: [{ vid, name, image? }] }]
+ *   skuBase.skus[]:   [{ propPath: "pid:vid;pid:vid", skuId }]
+ *   skuCore.sku2info: { [skuId]: { price: { priceText }, quantity } }
+ *
+ * propPath 可能多属性（"颜色;尺码"），按属性 pid:vid 对拆后 join name。
+ */
+export function parseSkusFromPcDetail(
+  pcDetailRes: { data?: Record<string, unknown> } | null | undefined,
+): SkuItem[] {
+  const data = pcDetailRes?.data;
+  if (!data || typeof data !== 'object') return [];
+
+  const skuBase = (data as Record<string, unknown>).skuBase as Record<string, unknown> | undefined;
+  const skuCore = (data as Record<string, unknown>).skuCore as Record<string, unknown> | undefined;
+  if (!skuBase) return [];
+
+  const propsArr = Array.isArray(skuBase.props) ? skuBase.props as Array<Record<string, unknown>> : [];
+  const skusArr = Array.isArray(skuBase.skus) ? skuBase.skus as Array<Record<string, unknown>> : [];
+  const sku2info = (skuCore?.sku2info ?? {}) as Record<string, Record<string, unknown>>;
+
+  // pid → { name, values: { vid → { name, image } } }
+  const propMap = new Map<string, { name: string; values: Map<string, { name: string; image: string }> }>();
+  for (const p of propsArr) {
+    const pid = String(p.pid || '');
+    if (!pid) continue;
+    const values = new Map<string, { name: string; image: string }>();
+    const valsArr = Array.isArray(p.values) ? p.values as Array<Record<string, unknown>> : [];
+    for (const v of valsArr) {
+      values.set(String(v.vid || ''), {
+        name: String(v.name || ''),
+        image: String(v.image || ''),
+      });
+    }
+    propMap.set(pid, { name: String(p.name || ''), values });
+  }
+
+  const results: SkuItem[] = [];
+  for (const sku of skusArr) {
+    const skuId = String(sku.skuId || '');
+    if (!skuId) continue;
+    const propPath = String(sku.propPath || '');
+
+    const nameParts: string[] = [];
+    let image = '';
+    for (const seg of propPath.split(';').filter(Boolean)) {
+      const [pid, vid] = seg.split(':');
+      const prop = propMap.get(pid);
+      const val = prop?.values.get(vid);
+      if (val) {
+        nameParts.push(val.name);
+        if (!image && val.image) image = val.image;
+      }
+    }
+
+    const info = sku2info[skuId] as Record<string, unknown> | undefined;
+    const priceObj = (info?.price ?? {}) as Record<string, unknown>;
+    const price = String(priceObj.priceText || '');
+    const quantity = Number(info?.quantity) || 0;
+
+    results.push({
+      sku_id: skuId,
+      name: nameParts.join(' / '),
+      price,
+      quantity,
+      image,
+    });
+  }
+
+  return results;
 }
 
 function extractImagesFromHtml(html: string): string[] {

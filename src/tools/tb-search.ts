@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { searchItems } from '../taobao/index.js';
+import type { SearchParams } from '../taobao/api/search.js';
+import type { SearchResult } from '../taobao/api/types.js';
+import { TAOBAO_BACKEND } from '../taobao/backend.js';
 
 export const tbSearchSchema = {
   keyword: z.string().describe('搜索关键词'),
@@ -12,6 +14,11 @@ export const tbSearchSchema = {
   page: z.number().optional().describe('页码（1-based），默认 1'),
 };
 
+const searchItemsPromise: Promise<(p: SearchParams) => Promise<SearchResult>> =
+  TAOBAO_BACKEND === 'cdp'
+    ? import('../taobao-cdp/index.js').then((m) => m.searchItems)
+    : import('../taobao/index.js').then((m) => m.searchItems);
+
 export async function tbSearchTool(params: {
   keyword: string;
   sort?: string;
@@ -19,6 +26,7 @@ export async function tbSearchTool(params: {
   price_max?: number;
   page?: number;
 }) {
+  const searchItems = await searchItemsPromise;
   return await searchItems({
     keyword: params.keyword,
     sort: params.sort,

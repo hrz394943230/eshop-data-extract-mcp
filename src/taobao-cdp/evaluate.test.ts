@@ -1,0 +1,127 @@
+/**
+ * evaluate.ts 的单测：fixture 模拟 session 返回的 CDP client，
+ * 验证 callMtop 把 lib.mtop 响应正确走 classifyMtopResult 分类路径。
+ *
+ * 不起真实 CDP / Chrome / 网络。
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { TaobaoError } from '../taobao/api/errors.js';
+
+// 按 vitest 规范：先 vi.mock，再 await import 被测模块
+const runtimeEvaluate = vi.fn();
+vi.mock('./session.js', () => ({
+  ensureWorkerTab: async () => ({
+    client: {
+      Runtime: { evaluate: runtimeEvaluate },
+      // fetchRaw 用不上，但保留结构避免意外
+      Network: { requestWillBeSent: () => {}, loadingFinished: () => {}, loadingFailed: () => {}, getResponseBody: vi.fn() },
+    },
+    targetId: 'fake',
+  }),
+  disposeWorkerTab: async () => {},
+}));
+
+const { callMtop } = await import('./evaluate.js');
+
+function mockMtopEvalResult(raw: { ret?: string[]; data?: unknown }) {
+  runtimeEvaluate.mockResolvedValue({
+    result: { value: { ok: true, raw } },
+  });
+}
+
+beforeEach(() => {
+  runtimeEvaluate.mockReset();
+});
+
+describe('callMtop', () => {
+  it('SUCCESS → 返回响应对象', async () => {
+    mockMtopEvalResult({
+      ret: ['SUCCESS::调用成功'],
+      data: { hello: 'world' },
+    });
+
+    const r = await callMtop('mtop.any', '1.0', { foo: 'bar' });
+    expect(r.data).toEqual({ hello: 'world' });
+    expect(runtimeEvaluate).toHaveBeenCalledOnce();
+
+    const call = runtimeEvaluate.mock.calls[0][0];
+    expect(call.awaitPromise).toBe(true);
+    expect(call.returnByValue).toBe(true);
+    expect(call.expression).toContain('"mtop.any"');
+    expect(call.expression).toContain('"1.0"');
+    expect(call.expression).toContain('"foo":"bar"');
+    // 关键：不能注入 type: 'json'（那是 HTTP 方法字段，会触发 UNEXCEPT_REQUEST）
+    expect(call.expression).not.toMatch(/type:\s*['"]json['"]/);
+  });
+
+  it('ret 为 FAIL_BIZ_ITEM_NOT_FOUND → 抛 ITEM_NOT_FOUND', async () => {
+    mockMtopEvalResult({ ret: ['FAIL_BIZ_ITEM_NOT_FOUND::商品不存在'] });
+
+    try {
+      await callMtop('mtop.any', '1.0', {});
+      expect.fail('should throw');
+    } catch (e) {
+      expect(e).toBeInstanceOf(TaobaoError);
+      expect((e as TaobaoError).code).toBe('ITEM_NOT_FOUND');
+    }
+  });
+
+  it('ret 为 TOKEN_EXOIRED → 抛 AUTH_EXPIRED', async () => {
+    mockMtopEvalResult({ ret: ['FAIL_SYS_TOKEN_EXOIRED::令牌过期'] });
+
+    try {
+      await callMtop('mtop.any', '1.0', {});
+      expect.fail('should throw');
+    } catch (e) {
+      expect((e as TaobaoError).code).toBe('AUTH_EXPIRED');
+    }
+  });
+
+  it('ret 为 FAIL_SYS_TRAFFIC → 抛 RATE_LIMITED', async () => {
+    mockMtopEvalResult({ ret: ['FAIL_SYS_TRAFFIC::限流'] });
+
+    try {
+      await callMtop('mtop.any', '1.0', {});
+      expect.fail('should throw');
+    } catch (e) {
+      expect((e as TaobaoError).code).toBe('RATE_LIMITED');
+    }
+  });
+
+  it('页面异常（exceptionDetails）→ 抛 API_ERROR', async () => {
+    runtimeEvaluate.mockResolvedValue({
+      exceptionDetails: { exception: { description: 'ReferenceError: lib is not defined' } },
+    });
+
+    try {
+      await callMtop('mtop.any', '1.0', {});
+      expect.fail('should throw');
+    } catch (e) {
+      expect((e as TaobaoError).code).toBe('API_ERROR');
+      expect((e as TaobaoError).message).toContain('lib is not defined');
+    }
+  });
+
+  it('Runtime.evaluate 本身 reject → 抛 API_ERROR', async () => {
+    runtimeEvaluate.mockRejectedValue(new Error('CDP connection lost'));
+
+    try {
+      await callMtop('mtop.any', '1.0', {});
+      expect.fail('should throw');
+    } catch (e) {
+      expect((e as TaobaoError).code).toBe('API_ERROR');
+      expect((e as TaobaoError).message).toContain('CDP connection lost');
+    }
+  });
+
+  it('result.value 为 undefined → 抛 API_ERROR', async () => {
+    runtimeEvaluate.mockResolvedValue({ result: {} });
+
+    try {
+      await callMtop('mtop.any', '1.0', {});
+      expect.fail('should throw');
+    } catch (e) {
+      expect((e as TaobaoError).code).toBe('API_ERROR');
+    }
+  });
+});

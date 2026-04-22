@@ -31,9 +31,23 @@ export interface SearchParams {
 }
 
 export async function searchItems(params: SearchParams): Promise<SearchResult> {
-  const { keyword, sort = 'default', price_min, price_max, page = 1 } = params;
+  const { page = 1 } = params;
+  const data = buildSearchRequestData(params);
 
-  // 构建内层 params
+  const response = await mtopRequest<Record<string, unknown>>(
+    'mtop.relationrecommend.WirelessRecommend.recommend',
+    '2.0',
+    data,
+  );
+
+  return parseSearchResponse(response?.data ?? {}, page);
+}
+
+/**
+ * 构建搜索 mtop 请求的 data 字段。供 Node 直连 / CDP backend 共用。
+ */
+export function buildSearchRequestData(params: SearchParams): { appId: string; params: string } {
+  const { keyword, sort = 'default', price_min, price_max, page = 1 } = params;
   const sortValue = SORT_MAP[sort] ?? '';
   const innerParams: Record<string, unknown> = {
     device: 'HMA-AL00',
@@ -53,26 +67,23 @@ export async function searchItems(params: SearchParams): Promise<SearchResult> {
       ...(price_max !== undefined ? { end_price: String(price_max) } : {}),
     }),
   };
-
-  // 外层 data
-  const data = {
+  return {
     appId: SEARCH_APP_ID,
     params: JSON.stringify(innerParams),
   };
+}
 
-  const response = await mtopRequest<Record<string, unknown>>(
-    'mtop.relationrecommend.WirelessRecommend.recommend',
-    '2.0',
-    data,
-  );
-
-  const resultData = response?.data ?? {};
-
-  // 解析商品列表
+/**
+ * 从 mtop 响应的 data 字段解析出标准 SearchResult。
+ * 输入已经是 ret=SUCCESS 的 data，不再做 ret 分类。
+ */
+export function parseSearchResponse(
+  resultData: Record<string, unknown>,
+  page: number,
+): SearchResult {
   const rawItems = extractItemList(resultData);
   const totalResults = extractTotalResults(resultData);
 
-  // 过滤掉广告和空条目
   const validItems = rawItems.filter((raw: Record<string, unknown>) => {
     const id = raw.item_id || raw.nid || raw.itemId;
     return id && String(id) !== '' && String(id) !== '0';

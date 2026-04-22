@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { getItemReviews } from '../taobao/api/reviews.js';
+import type { ReviewsParams, ReviewsResult } from '../taobao/api/reviews.js';
+import { TAOBAO_BACKEND } from '../taobao/backend.js';
 
 export const tbItemReviewsSchema = {
   item_id: z.string().describe('商品 ID'),
@@ -11,12 +12,18 @@ export const tbItemReviewsSchema = {
   page: z.number().optional().describe('起始页码，默认 1'),
 };
 
+const getItemReviewsPromise: Promise<(p: ReviewsParams) => Promise<ReviewsResult>> =
+  TAOBAO_BACKEND === 'cdp'
+    ? import('../taobao-cdp/index.js').then((m) => m.getItemReviews)
+    : import('../taobao/api/reviews.js').then((m) => m.getItemReviews);
+
 export async function tbItemReviewsTool(params: {
   item_id: string;
   max_count?: number;
   filter?: string;
   page?: number;
 }) {
+  const getItemReviews = await getItemReviewsPromise;
   return await getItemReviews({
     item_id: params.item_id,
     max_count: params.max_count,

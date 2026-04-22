@@ -57,10 +57,85 @@ export interface QaResult {
   has_next: boolean;
 }
 
-const PAGE_SIZE = 10;
-const MAX_HARD_LIMIT = 50;
+export const QA_PAGE_SIZE = 10;
+export const MAX_QA_HARD_LIMIT = 50;
+const PAGE_SIZE = QA_PAGE_SIZE;
+const MAX_HARD_LIMIT = MAX_QA_HARD_LIMIT;
 const REQUEST_DELAY_MIN = 1000;
 const REQUEST_DELAY_MAX = 2000;
+
+/** 构造 QA mtop 请求的 data（供 Node 直连 / CDP backend 共用） */
+export function buildQaRequestData(itemId: string, page: number): Record<string, unknown> {
+  return {
+    itemId,
+    pageSize: PAGE_SIZE,
+    page,
+    type: 'mix_group',
+    tagId: '',
+    extraInfo: JSON.stringify({ searchText: '' }),
+    ecode: 0,
+    biz: 'pc',
+  };
+}
+
+/** 构造"某个问题的全部回答" mtop 请求的 data */
+export function buildQaAnswersRequestData(
+  questionId: string,
+  firstAnswerId: string,
+  userId: string,
+  pageNum: number,
+  pageSize: number = 20,
+): Record<string, unknown> {
+  return {
+    id: questionId,
+    userId: Number(userId),
+    params: JSON.stringify({
+      pageNum,
+      pageSize,
+      firstAnswerId,
+      from: 'answer',
+      searchFoldingList: false,
+      pageVersion: 'v2',
+      channel: 0,
+    }),
+    ecode: 0,
+    biz: 'pc',
+  };
+}
+
+/**
+ * 从 wdj.list.merge.search 响应的 data 字段解析出标准化 QA 结构。
+ * 输入已是 SUCCESS。
+ */
+export function parseQaPageData(data: Record<string, unknown>): {
+  questions: QaItem[];
+  total: number;
+  hasNext: boolean;
+} {
+  const rawList = Array.isArray(data.questionList) ? data.questionList : [];
+  const total = Number(data.total) || Number(data.questionTotal) || 0;
+  const hasNext = data.hasNext === 'true' || data.hasNext === true;
+
+  const questions: QaItem[] = rawList.map((raw: Record<string, unknown>) => {
+    const topAnswers = Array.isArray(raw.topAnswerList) ? raw.topAnswerList : [];
+    return {
+      question_id: String(raw.questionId || ''),
+      question: String(raw.questionTitle || ''),
+      question_date: String(raw.gmtCreate || ''),
+      answers: topAnswers.map((a: Record<string, unknown>) => ({
+        answer_id: String(a.answerId || ''),
+        content: String(a.answerTitle || ''),
+        user_nick: String((a.answerUserInfo as Record<string, unknown>)?.userNick || ''),
+        user_logo: String((a.answerUserInfo as Record<string, unknown>)?.userLogo || ''),
+        sku: String(a.sku || ''),
+        publish_time: String(a.gmtCreateStr || ''),
+      })),
+      answer_count: Number(raw.answerCount) || topAnswers.length,
+    };
+  });
+
+  return { questions, total, hasNext };
+}
 
 export async function getItemQa(params: QaParams): Promise<QaResult> {
   const { item_id, max_count = 20, page = 1, include_all_answers = false } = params;
@@ -155,43 +230,9 @@ async function fetchQaPage(
   const response = await mtopRequest<Record<string, unknown>>(
     'mtop.taobao.wdj.list.merge.search',
     '1.0',
-    {
-      itemId,
-      pageSize: PAGE_SIZE,
-      page,
-      type: 'mix_group',
-      tagId: '',
-      extraInfo: JSON.stringify({ searchText: '' }),
-      ecode: 0,
-      biz: 'pc',
-    },
+    buildQaRequestData(itemId, page),
   );
-
-  const data = response?.data ?? {};
-  const rawList = Array.isArray(data.questionList) ? data.questionList : [];
-  const total = Number(data.total) || Number(data.questionTotal) || 0;
-  const hasNext = data.hasNext === 'true' || data.hasNext === true;
-
-  const questions: QaItem[] = rawList.map((raw: Record<string, unknown>) => {
-    const topAnswers = Array.isArray(raw.topAnswerList) ? raw.topAnswerList : [];
-
-    return {
-      question_id: String(raw.questionId || ''),
-      question: String(raw.questionTitle || ''),
-      question_date: String(raw.gmtCreate || ''),
-      answers: topAnswers.map((a: Record<string, unknown>) => ({
-        answer_id: String(a.answerId || ''),
-        content: String(a.answerTitle || ''),
-        user_nick: String((a.answerUserInfo as Record<string, unknown>)?.userNick || ''),
-        user_logo: String((a.answerUserInfo as Record<string, unknown>)?.userLogo || ''),
-        sku: String(a.sku || ''),
-        publish_time: String(a.gmtCreateStr || ''),
-      })),
-      answer_count: Number(raw.answerCount) || topAnswers.length,
-    };
-  });
-
-  return { questions, total, hasNext };
+  return parseQaPageData(response?.data ?? {});
 }
 
 /**
@@ -211,21 +252,7 @@ async function fetchQuestionAnswers(
     const response = await mtopRequest<Record<string, unknown>>(
       'mtop.taobao.social.ugc.post.detail',
       '2.0',
-      {
-        id: questionId,
-        userId: Number(userId),
-        params: JSON.stringify({
-          pageNum,
-          pageSize,
-          firstAnswerId,
-          from: 'answer',
-          searchFoldingList: false,
-          pageVersion: 'v2',
-          channel: 0,
-        }),
-        ecode: 0,
-        biz: 'pc',
-      },
+      buildQaAnswersRequestData(questionId, firstAnswerId, userId, pageNum, pageSize),
     );
 
     const data = response?.data ?? {};
@@ -251,7 +278,7 @@ async function fetchQuestionAnswers(
  * 解析 social.ugc.post.detail 返回的回答列表
  * 响应结构: data.list.list[{ id, title, userNick, userLogo, sku, gmtCreateStr, interact, ... }]
  */
-function parseAnswerList(rawList: unknown[]): QaAnswer[] {
+export function parseAnswerList(rawList: unknown[]): QaAnswer[] {
   return rawList.map((raw: unknown) => {
     const a = raw as Record<string, unknown>;
     const interact = (a.interact || {}) as Record<string, unknown>;
