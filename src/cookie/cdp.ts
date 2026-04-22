@@ -87,12 +87,26 @@ export async function extractCookies(platform: PlatformDef): Promise<{
   return extractCookiesForPlatform(platform);
 }
 
-/** 打开指定 URL 的新标签页 */
+/**
+ * 通过 CDP Page.bringToFront 把指定 tab 激活并将 Chrome 窗口推到操作系统前台。
+ * 纯 CDP 协议实现，跨平台无需 osascript/powershell。
+ */
+export async function activateAndFocus(targetId: string): Promise<void> {
+  const pageClient = await CDP({ port: CDP_PORT, target: targetId });
+  try {
+    await pageClient.Page.bringToFront();
+  } finally {
+    await pageClient.close();
+  }
+}
+
+/** 打开指定 URL 的新标签页，并激活该 tab + Chrome 窗口前台 */
 export async function openPage(url: string): Promise<void> {
   const client = await CDP({ port: CDP_PORT });
   try {
     const { Target } = client;
-    await Target.createTarget({ url });
+    const { targetId } = await Target.createTarget({ url });
+    await activateAndFocus(targetId);
   } finally {
     await client.close();
   }
@@ -131,8 +145,9 @@ export async function taobaoIsolatedLogin(
     // 2. 清除所有 cookie
     await (Network as any).clearBrowserCookies();
 
-    // 3. 打开淘宝首页
-    await Target.createTarget({ url: platform.seedUrl || 'https://www.taobao.com' });
+    // 3. 打开淘宝首页并激活到前台
+    const { targetId } = await Target.createTarget({ url: platform.seedUrl || 'https://www.taobao.com' });
+    await activateAndFocus(targetId);
 
     // 4. 等待用户登录（可能因浏览器关闭而中断）
     let loginError: Error | null = null;

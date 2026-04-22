@@ -7,6 +7,8 @@
 
 import { REQUEST_TIMEOUT } from '../../config.js';
 import { getValidCookie } from '../../cookie/manager.js';
+import { TaobaoError } from './errors.js';
+import { verifyItemId } from './detail.js';
 
 /** 筛选类型到 rateType 参数值映射 */
 const FILTER_MAP: Record<string, string> = {
@@ -76,29 +78,33 @@ export async function getItemReviews(params: ReviewsParams): Promise<ReviewsResu
   let maxPage = 1;
   let currentPage = page;
 
-  // 用第一页探测：先试淘宝端点，无数据则切天猫端点
+  // 用第一页探测：先试淘宝端点（错误冒泡给 LLM），total=0 则切天猫端点
   let useTmall = false;
-  let firstPageData = await fetchReviewPageSafe(item_id, page, filter, cookie.cookieString, false);
-  if (!firstPageData || firstPageData.total === 0) {
-    const tmallFirst = await fetchReviewPageSafe(item_id, page, filter, cookie.cookieString, true);
-    if (tmallFirst && tmallFirst.total > 0) {
+  let firstPageData = await fetchReviewPage(item_id, page, filter, cookie.cookieString);
+  if (firstPageData.total === 0) {
+    const tmallFirst = await fetchTmallReviewPage(item_id, page, filter, cookie.cookieString);
+    if (tmallFirst.total > 0) {
       useTmall = true;
       firstPageData = tmallFirst;
+    } else {
+      // 两端点都 total=0：feedRateList 对无效 ID 返回合法的空 JSON，
+      // 无法从响应区分"无效商品" vs "真实无评论"。走一次 getdetail 做存在性校验：
+      // - 商品不存在 → mtop 抛 TaobaoError('ITEM_NOT_FOUND') 冒泡
+      // - 商品存在但无评论 → 继续返回空数组
+      await verifyItemId(item_id);
     }
   }
 
-  // 处理第一页（已获取，不重复请求）
-  if (firstPageData) {
-    total = firstPageData.total;
-    totalFuzzy = firstPageData.totalFuzzy;
-    maxPage = firstPageData.maxPage;
+  // 处理第一页
+  total = firstPageData.total;
+  totalFuzzy = firstPageData.totalFuzzy;
+  maxPage = firstPageData.maxPage;
 
-    for (const comment of firstPageData.comments) {
-      if (allReviews.length >= effectiveMax) break;
-      allReviews.push(useTmall ? parseTmallComment(comment) : parseComment(comment));
-    }
-    currentPage++;
+  for (const comment of firstPageData.comments) {
+    if (allReviews.length >= effectiveMax) break;
+    allReviews.push(useTmall ? parseTmallComment(comment) : parseComment(comment));
   }
+  currentPage++;
 
   // 后续翻页
   while (allReviews.length < effectiveMax && currentPage <= maxPage) {
@@ -170,7 +176,7 @@ async function fetchReviewPage(
       signal: controller.signal,
     });
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new TaobaoError('NETWORK', `HTTP ${res.status}`);
 
     const text = await res.text();
     return parseJsonpResponse(text);
@@ -184,12 +190,12 @@ function parseJsonpResponse(text: string): { total: number; totalFuzzy: string; 
 
   // 检测非 JSON 响应
   if (trimmed.startsWith('<!') || trimmed.startsWith('<html') || trimmed === 'url') {
-    throw new Error('评论接口返回非 JSON 响应，可能需要重新登录');
+    throw new TaobaoError('AUTH_EXPIRED', '评论接口返回非 JSON 响应，可能需要重新登录');
   }
 
   // 检测反爬拦截
   if (trimmed.includes('rgv587_flag')) {
-    throw new Error('评论接口触发反爬验证，请稍后再试');
+    throw new TaobaoError('RATE_LIMITED', '评论接口触发反爬验证，请稍后再试');
   }
 
   let json: Record<string, unknown>;
@@ -202,13 +208,13 @@ function parseJsonpResponse(text: string): { total: number; totalFuzzy: string; 
       const startIdx = trimmed.indexOf('(');
       const endIdx = trimmed.lastIndexOf(')');
       if (startIdx < 0 || endIdx <= startIdx) {
-        throw new Error('无法解析评论响应');
+        throw new TaobaoError('API_ERROR', '无法解析评论响应');
       }
       json = JSON.parse(trimmed.substring(startIdx + 1, endIdx));
     }
   } catch (e) {
     if (e instanceof SyntaxError) {
-      throw new Error(`评论接口返回无效数据: ${trimmed.substring(0, 100)}`);
+      throw new TaobaoError('API_ERROR', `评论接口返回无效数据: ${trimmed.substring(0, 100)}`);
     }
     throw e;
   }
@@ -317,7 +323,7 @@ async function fetchTmallReviewPage(
       signal: controller.signal,
     });
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new TaobaoError('NETWORK', `HTTP ${res.status}`);
 
     const text = await res.text();
     return parseTmallResponse(text);
@@ -330,11 +336,11 @@ function parseTmallResponse(text: string): { total: number; totalFuzzy: string; 
   const trimmed = text.trim();
 
   if (trimmed.startsWith('<!') || trimmed.startsWith('<html')) {
-    throw new Error('天猫评论接口返回非 JSON 响应');
+    throw new TaobaoError('AUTH_EXPIRED', '天猫评论接口返回非 JSON 响应，可能需要重新登录');
   }
 
   if (trimmed.includes('rgv587_flag')) {
-    throw new Error('天猫评论接口触发反爬验证，请稍后再试');
+    throw new TaobaoError('RATE_LIMITED', '天猫评论接口触发反爬验证，请稍后再试');
   }
 
   let json: Record<string, unknown>;
@@ -344,11 +350,11 @@ function parseTmallResponse(text: string): { total: number; totalFuzzy: string; 
     } else {
       const startIdx = trimmed.indexOf('(');
       const endIdx = trimmed.lastIndexOf(')');
-      if (startIdx < 0 || endIdx <= startIdx) throw new Error('无法解析');
+      if (startIdx < 0 || endIdx <= startIdx) throw new TaobaoError('API_ERROR', '无法解析天猫评论响应');
       json = JSON.parse(trimmed.substring(startIdx + 1, endIdx));
     }
   } catch (e) {
-    if (e instanceof SyntaxError) throw new Error(`天猫评论返回无效数据: ${trimmed.substring(0, 100)}`);
+    if (e instanceof SyntaxError) throw new TaobaoError('API_ERROR', `天猫评论返回无效数据: ${trimmed.substring(0, 100)}`);
     throw e;
   }
 
@@ -394,22 +400,6 @@ function parseTmallComment(raw: unknown): ReviewItem {
     append_photos: appendPhotos,
     days_after_confirm: 0,
   };
-}
-
-async function fetchReviewPageSafe(
-  itemId: string,
-  pageNum: number,
-  filter: string,
-  cookieString: string,
-  tmall: boolean,
-): Promise<{ total: number; totalFuzzy: string; maxPage: number; comments: unknown[] } | null> {
-  try {
-    return tmall
-      ? await fetchTmallReviewPage(itemId, pageNum, filter, cookieString)
-      : await fetchReviewPage(itemId, pageNum, filter, cookieString);
-  } catch {
-    return null;
-  }
 }
 
 function randomDelay(): Promise<void> {

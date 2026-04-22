@@ -37,9 +37,32 @@ export interface ItemDetail {
   detail_url: string;
 }
 
+/**
+ * 轻量校验 item_id 是否合法。
+ *
+ * 用于 qa / reviews 等接口遇到"空结果"时做兜底判别：这些接口对无效 ID
+ * 往往返回合法的空响应（`total: 0`），无法从响应特征区分"ID 非法"还是
+ * "真实无内容"。本函数走 mtop.taobao.detail.getdetail，无效 ID 会被
+ * mtop.ts 的 classifyMtopResult 抛为 TaobaoError('ITEM_NOT_FOUND')。
+ *
+ * - 商品存在 → 正常返回（调用方继续返回空数组）
+ * - 商品不存在 → 抛 TaobaoError('ITEM_NOT_FOUND') 给 LLM
+ * - cookie 失效 → 抛 TaobaoError('AUTH_EXPIRED')
+ *
+ * 注意：此函数要求已登录（走 mtop 需要 _m_h5_tk）。无登录态场景不要调用。
+ */
+export async function verifyItemId(itemId: string): Promise<void> {
+  await mtopRequest<Record<string, unknown>>(
+    'mtop.taobao.detail.getdetail',
+    '6.0',
+    { itemNumId: itemId, exParams: JSON.stringify({ id: itemId }) },
+  );
+}
+
 export async function getItemDetail(itemId: string): Promise<ItemDetail> {
-  // 并行请求基础信息和描述
-  const [detailRes, descRes] = await Promise.all([
+  // 并行请求：getdetail 失败直接冒泡（ITEM_NOT_FOUND 等），
+  // getdesc 失败降级为空（属性/详情图为空，保持原有静默行为）。
+  const [detailRes, descSettled] = await Promise.all([
     mtopRequest<Record<string, unknown>>(
       'mtop.taobao.detail.getdetail',
       '6.0',
@@ -49,17 +72,11 @@ export async function getItemDetail(itemId: string): Promise<ItemDetail> {
       'mtop.taobao.detail.getdesc',
       '6.0',
       { id: itemId, type: '1' },
-    ),
+    ).catch(() => null),
   ]);
 
-  // 检查响应
-  const detailRet = detailRes?.ret?.[0] ?? '';
-  if (!detailRet.startsWith('SUCCESS')) {
-    throw new Error(`获取详情失败: ${detailRet || '未知错误'}`);
-  }
-
   const item = (detailRes?.data?.item ?? {}) as Record<string, unknown>;
-  const desc = (descRes?.data ?? {}) as Record<string, unknown>;
+  const desc = (descSettled?.data ?? {}) as Record<string, unknown>;
 
   // 解析价格（从 apiStack 中获取，结构: { price: { price: { priceText: "148" } } }）
   let price = '';

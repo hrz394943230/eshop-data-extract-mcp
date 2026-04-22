@@ -95,14 +95,20 @@ export function withOutputFormat<TParams>(
     try {
       result = await handler(params);
     } catch (err) {
+      const errObj: Record<string, unknown> = {
+        error: err instanceof Error ? err.message : String(err),
+      };
+      // 鸭子类型检测 TaobaoError，输出结构化 { error, code, ret }
+      // 避免 output-format.ts 跨模块依赖 taobao 类型。
+      if (err instanceof Error && err.name === 'TaobaoError' && 'code' in err) {
+        const code = (err as Error & { code?: unknown }).code;
+        if (typeof code === 'string') errObj.code = code;
+        const retCode = (err as Error & { retCode?: unknown }).retCode;
+        if (typeof retCode === 'string' && retCode) errObj.ret = retCode;
+      }
       return {
         content: [
-          {
-            type: 'text' as const,
-            text: JSON.stringify({
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          },
+          { type: 'text' as const, text: JSON.stringify(errObj) },
         ],
         isError: true,
       };

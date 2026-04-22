@@ -22,6 +22,7 @@ vi.mock('./config.js', async () => {
       // tmpDir is set in beforeEach
       return tmpDir;
     },
+    TRUNCATE_OUTPUT: true,
   };
 });
 
@@ -56,6 +57,63 @@ describe('withOutputFormat — 错误捕获', () => {
     const res = await wrapped({});
     expect(res.isError).toBe(true);
     expect(JSON.parse(text(res)).error).toBe('string error');
+  });
+});
+
+describe('withOutputFormat — TaobaoError 结构化输出', () => {
+  // 复现 TaobaoError 的形状，避免 test 文件跨 src/ 导入 taobao 模块。
+  class FakeTaobaoError extends Error {
+    constructor(
+      public code: string,
+      message: string,
+      public retCode?: string,
+    ) {
+      super(message);
+      this.name = 'TaobaoError';
+    }
+  }
+
+  it('TaobaoError 输出 { error, code, ret } 三字段', async () => {
+    const wrapped = withOutputFormat(
+      async () => {
+        throw new FakeTaobaoError('ITEM_NOT_FOUND', '商品不存在', 'FAIL_BIZ_ITEM_NOT_FOUND');
+      },
+      { module: 'test' },
+    );
+
+    const res = await wrapped({});
+    expect(res.isError).toBe(true);
+    expect(JSON.parse(text(res))).toEqual({
+      error: '商品不存在',
+      code: 'ITEM_NOT_FOUND',
+      ret: 'FAIL_BIZ_ITEM_NOT_FOUND',
+    });
+  });
+
+  it('TaobaoError 无 retCode 时不输出 ret 字段', async () => {
+    const wrapped = withOutputFormat(
+      async () => {
+        throw new FakeTaobaoError('NETWORK', 'HTTP 500');
+      },
+      { module: 'test' },
+    );
+
+    const res = await wrapped({});
+    const parsed = JSON.parse(text(res));
+    expect(parsed).toEqual({ error: 'HTTP 500', code: 'NETWORK' });
+    expect('ret' in parsed).toBe(false);
+  });
+
+  it('普通 Error 不增加 code/ret 字段（向后兼容）', async () => {
+    const wrapped = withOutputFormat(
+      async () => { throw new Error('plain'); },
+      { module: 'test' },
+    );
+
+    const res = await wrapped({});
+    const parsed = JSON.parse(text(res));
+    expect(parsed).toEqual({ error: 'plain' });
+    expect('code' in parsed).toBe(false);
   });
 });
 

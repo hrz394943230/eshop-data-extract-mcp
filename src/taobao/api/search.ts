@@ -66,12 +66,6 @@ export async function searchItems(params: SearchParams): Promise<SearchResult> {
     data,
   );
 
-  // 检查响应
-  const retValue = response?.ret?.[0] ?? '';
-  if (!retValue.startsWith('SUCCESS')) {
-    throw new Error(`搜索失败: ${retValue || '未知错误'}`);
-  }
-
   const resultData = response?.data ?? {};
 
   // 解析商品列表

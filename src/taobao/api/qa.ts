@@ -7,6 +7,7 @@
  */
 
 import { mtopRequest } from './mtop.js';
+import { verifyItemId } from './detail.js';
 import { getValidCookie } from '../../cookie/manager.js';
 
 export interface QaParams {
@@ -74,7 +75,10 @@ export async function getItemQa(params: QaParams): Promise<QaResult> {
     let pageData;
     try {
       pageData = await fetchQaPage(item_id, currentPage);
-    } catch {
+    } catch (e) {
+      // 首页失败冒泡（ITEM_NOT_FOUND / AUTH_EXPIRED 等），
+      // 后续页失败保留已获取的数据并停止翻页。
+      if (allQuestions.length === 0) throw e;
       break;
     }
 
@@ -94,6 +98,13 @@ export async function getItemQa(params: QaParams): Promise<QaResult> {
     currentPage++;
 
     await randomDelay();
+  }
+
+  // 兜底：mtop 可能对无效 ID 返回 SUCCESS + 空 questionList（而非 FAIL_BIZ_*），
+  // 此时无法从响应区分"ID 非法"vs"商品无问答"。走一次 getdetail 做存在性校验。
+  // 商品不存在 → 抛 ITEM_NOT_FOUND；商品存在 → 继续返回空数组。
+  if (allQuestions.length === 0) {
+    await verifyItemId(item_id);
   }
 
   // 获取每个问题的全部回答
@@ -156,11 +167,6 @@ async function fetchQaPage(
     },
   );
 
-  const retValue = response?.ret?.[0] ?? '';
-  if (!retValue.startsWith('SUCCESS')) {
-    throw new Error(`问大家请求失败: ${retValue || '未知错误'}`);
-  }
-
   const data = response?.data ?? {};
   const rawList = Array.isArray(data.questionList) ? data.questionList : [];
   const total = Number(data.total) || Number(data.questionTotal) || 0;
@@ -221,9 +227,6 @@ async function fetchQuestionAnswers(
         biz: 'pc',
       },
     );
-
-    const retValue = response?.ret?.[0] ?? '';
-    if (!retValue.startsWith('SUCCESS')) break;
 
     const data = response?.data ?? {};
     const listWrapper = (data as Record<string, unknown>).list as Record<string, unknown> | undefined;
