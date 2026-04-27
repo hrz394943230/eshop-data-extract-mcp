@@ -14,7 +14,7 @@ function extractH5Token(m_h5_tk: string): string {
 }
 
 /**
- * 单次 mtop GET 请求。返回 ret + Set-Cookie 中刷新出的新 _m_h5_tk / _m_h5_tk_enc。
+ * 单次 mtop GET 请求。返回 ret + data + Set-Cookie 中刷新出的新 _m_h5_tk / _m_h5_tk_enc。
  * 内联实现避免与 taobao/api/mtop.ts 形成循环依赖（mtop.ts → getValidCookie → checkAccess）。
  */
 async function callMtop(
@@ -23,7 +23,7 @@ async function callMtop(
   data: Record<string, unknown>,
   cookieString: string,
   signToken: string,
-): Promise<{ ret: string; h5tk: string; h5tkEnc: string }> {
+): Promise<{ ret: string; h5tk: string; h5tkEnc: string; fullData?: Record<string, unknown> }> {
   const t = String(Date.now());
   const dataStr = JSON.stringify(data);
   const sign = md5(`${signToken}&${t}&${APP_KEY}&${dataStr}`);
@@ -45,9 +45,11 @@ async function callMtop(
   });
 
   let ret = '';
+  let fullData: Record<string, unknown> | undefined;
   if (res.ok) {
-    const json = (await res.json()) as { ret?: string[] };
+    const json = (await res.json()) as { ret?: string[]; data?: Record<string, unknown> };
     ret = json?.ret?.[0] ?? '';
+    fullData = json.data;
   }
 
   let h5tk = '';
@@ -59,7 +61,7 @@ async function callMtop(
     if (m) h5tkEnc = m[1];
   }
 
-  return { ret, h5tk, h5tkEnc };
+  return { ret, h5tk, h5tkEnc, fullData };
 }
 
 /** 用新的 _m_h5_tk / _m_h5_tk_enc 替换 cookie 串中对应字段。两个必须同时更新，否则服务端报 FAIL_SYS_TOKEN_ILLEGAL。 */
@@ -78,7 +80,7 @@ function replaceTokensInCookie(cookieString: string, h5tk: string, h5tkEnc: stri
 export const taobaoPlatform: PlatformDef = {
   id: 'taobao',
   cookieUrls: ['https://www.taobao.com'],
-  seedUrl: 'https://www.taobao.com',
+  seedUrl: 'https://login.taobao.com/member/login.jhtml',
 
   extractCsrf(_cookies) {
     return '';
@@ -92,14 +94,10 @@ export const taobaoPlatform: PlatformDef = {
   },
 
   /**
-   * 验证登录会话是否真的有效。
+   * 验证登录会话是否真的有效，并获取用户昵称。
    *
-   * 探针 API：mtop.taobao.wdj.list.merge.search v1.0（即 tb_item_qa 用的接口），
-   * 用空 data 调用——sys 层先校验 token + session，缺少 itemId 触发的 BIZPARAM_MISSED
-   * 是 sys 校验通过后的业务层错误，不消耗 QA 配额。
-   *
-   * 不用「我的淘宝」类接口（mlapp.usercenter.* / mclt.* 等）：实测在 h5api.m.taobao.com
-   * 上全部返回 FAIL_SYS_API_NOT_FOUNDED；也不用商品详情接口避免占用配额。
+   * 探针 API：mtop.user.getUserSimple v1.0（用户基础信息接口），
+   * 返回用户昵称同时验证登录态。
    *
    * Token 处理：_m_h5_tk 仅是签名 token，过期不代表 session 失效。遇到 TOKEN_EXOIRED 时
    * 必须**同时**用 Set-Cookie 中的新 _m_h5_tk 和 _m_h5_tk_enc 重试一次（只换其中一个会
@@ -109,7 +107,11 @@ export const taobaoPlatform: PlatformDef = {
     const hasUnb = cookieString.split('; ').some((c) => c.startsWith('unb='));
     if (!hasUnb) return { valid: false };
 
-    const API = 'mtop.taobao.wdj.list.merge.search';
+    // 提取 unb token 作为备用 accountId
+    const unbMatch = cookieString.match(/unb=([^;]+)/);
+    const unbToken = unbMatch ? unbMatch[1] : null;
+
+    const API = 'mtop.user.getUserSimple';
     const VERSION = '1.0';
     const DATA = {};
 
@@ -117,24 +119,45 @@ export const taobaoPlatform: PlatformDef = {
       let signToken = extractH5Token(tokens._m_h5_tk ?? '');
       let cookieStr = cookieString;
 
-      let { ret, h5tk, h5tkEnc } = await callMtop(API, VERSION, DATA, cookieStr, signToken);
+      let { ret, h5tk, h5tkEnc, fullData } = await callMtop(API, VERSION, DATA, cookieStr, signToken);
 
       if (TOKEN_FAIL_RE.test(ret) && h5tk) {
         signToken = extractH5Token(h5tk);
         cookieStr = replaceTokensInCookie(cookieString, h5tk, h5tkEnc);
-        ({ ret } = await callMtop(API, VERSION, DATA, cookieStr, signToken));
+        ({ ret, h5tk, h5tkEnc, fullData } = await callMtop(API, VERSION, DATA, cookieStr, signToken));
       }
 
-      if (ret.startsWith('SUCCESS')) return { valid: true };
+      if (ret.startsWith('SUCCESS')) {
+        // 从 fullData 中提取用户昵称
+        if (fullData && typeof fullData === 'object') {
+          const nick = (fullData as Record<string, unknown>).nick;
+          if (nick && typeof nick === 'string') {
+            return { valid: true, accountId: nick };
+          }
+        }
+
+        // API 成功但没返回昵称，使用 unb 作为备用
+        if (unbToken) {
+          return { valid: true, accountId: `user_${unbToken.substring(0, 8)}` };
+        }
+        return { valid: true };
+      }
       if (SESSION_INVALID_RE.test(ret)) return { valid: false };
       // 重试后仍 TOKEN_*：签名 token 已是最新，仍失败说明 session 已失效
       if (TOKEN_FAIL_RE.test(ret)) return { valid: false };
 
       // 其他 ret（FAIL_SYS_BIZPARAM_MISSED / FAIL_BIZ_* 等业务层错误）：
       // 能走到业务层说明 sys 鉴权通过 → 视为 valid
+      if (unbToken) {
+        return { valid: true, accountId: `user_${unbToken.substring(0, 8)}` };
+      }
       return { valid: true };
-    } catch {
+    } catch (err) {
       // 网络异常时保守返回 valid（避免因网络抖动误判为过期）
+      // 但仍然尝试使用 unb 作为 accountId
+      if (unbToken) {
+        return { valid: true, accountId: `user_${unbToken.substring(0, 8)}` };
+      }
       return { valid: true };
     }
   },
