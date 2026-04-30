@@ -8,3 +8,6 @@ integration-test-output.json
 .env
 .env.local
 .env.*.local
+
+# Plan documentation (internal use only)
+plan/
