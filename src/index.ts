@@ -135,7 +135,7 @@ server.tool(
 
 server.tool(
   "get_wxt_plans",
-  "拉取万相台各场景的计划明细（/campaign/horizontal/findPage.json），支持按 scene/date/status 筛选。数据自动保存到 ~/.eshop-mcp/wxt/，超长输出自动截断并附完整数据文件路径。",
+  "拉取万相台各场景的计划明细（/campaign/horizontal/findPage.json），支持按 scene/date/status/item_id 列表筛选。数据自动保存到 ~/.eshop-mcp/wxt/，超长输出自动截断并附完整数据文件路径。",
   getWxtPlansSchema,
   withOutputFormat(getWxtPlansTool, {
     module: 'wxt',

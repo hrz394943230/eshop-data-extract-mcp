@@ -27,9 +27,17 @@ const mockedFetchPlans = fetchPlans as unknown as ReturnType<typeof vi.fn>;
 const TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
 function mkItem(id: number, name: string, overrides: Record<string, any> = {}): CampaignItem {
+  const { itemId, ...metricOverrides } = overrides;
   return {
     campaignId: id,
     campaignName: name,
+    adgroupList: [
+      {
+        material: {
+          materialId: itemId ?? `item-${id}`,
+        },
+      },
+    ],
     reportInfoList: [
       {
         charge: 120.5,
@@ -42,7 +50,7 @@ function mkItem(id: number, name: string, overrides: Record<string, any> = {}): 
         ecpc: 1.37,
         cartInshopNum: 5,
         alipayInshopNum: 2,
-        ...overrides,
+        ...metricOverrides,
       },
     ],
   };
@@ -127,6 +135,104 @@ describe('getPlans — 正常路径', () => {
     mockedFetchPlans.mockResolvedValue({ items: [mkItem(1, 'x')], totalCount: 1 });
     const res = await getPlans({ scenes: ['onesite'], startDate: '2026-04-12' });
     expect(res.meta.fetchedAt).toMatch(TS_RE);
+  });
+
+  it('itemIds 未传时返回所有 rows', async () => {
+    mockedFetchPlans.mockResolvedValue({
+      items: [
+        mkItem(1, '计划：商品A', { itemId: 'item-a' }),
+        mkItem(2, '计划：商品B', { itemId: 'item-b' }),
+      ],
+      totalCount: 2,
+    });
+
+    const res = await getPlans({ scenes: ['onesite'], startDate: '2026-04-12' });
+
+    expect(res.rows.map((r) => r.item_id)).toEqual(['item-a', 'item-b']);
+    expect(res.meta.filters.itemIds).toBeUndefined();
+  });
+
+  it('itemIds 为空数组时按未传处理', async () => {
+    mockedFetchPlans.mockResolvedValue({
+      items: [mkItem(1, '计划：商品A', { itemId: 'item-a' })],
+      totalCount: 1,
+    });
+
+    const res = await getPlans({
+      scenes: ['onesite'],
+      startDate: '2026-04-12',
+      itemIds: [],
+    });
+
+    expect(res.rows).toHaveLength(1);
+    expect(res.meta.filters.itemIds).toBeUndefined();
+  });
+
+  it('按 itemIds 精确过滤，不把商品过滤下推给 fetchPlans', async () => {
+    mockedFetchPlans.mockResolvedValue({
+      items: [
+        mkItem(1, '计划：商品A', { itemId: 'item-a' }),
+        mkItem(2, '计划：商品B', { itemId: 'item-b' }),
+        mkItem(3, '计划：商品C', { itemId: 'item-c' }),
+      ],
+      totalCount: 3,
+    });
+
+    const res = await getPlans({
+      scenes: ['onesite'],
+      startDate: '2026-04-12',
+      itemIds: ['item-a', 'item-c'],
+    });
+
+    expect(res.rows.map((r) => r.item_id)).toEqual(['item-a', 'item-c']);
+    expect(res.meta.filters.itemIds).toEqual(['item-a', 'item-c']);
+    expect(res.meta.byScene.onesite).toEqual({ totalCount: 3, fetchedCount: 2 });
+    expect(mockedFetchPlans).toHaveBeenCalledWith(
+      'onesite',
+      'cookie=1',
+      'csrf',
+      '2026-04-12',
+      '2026-04-12',
+      ['start'],
+    );
+  });
+
+  it('多场景分别按 itemIds 过滤后合并返回', async () => {
+    mockedFetchPlans.mockImplementation(async (scene: string) => ({
+      items: [
+        mkItem(1, `${scene}-A`, { itemId: 'item-a' }),
+        mkItem(2, `${scene}-B`, { itemId: 'item-b' }),
+      ],
+      totalCount: 2,
+    }));
+
+    const res = await getPlans({
+      scenes: ['onesite', 'search'],
+      startDate: '2026-04-12',
+      itemIds: ['item-b'],
+    });
+
+    expect(res.rows).toHaveLength(2);
+    expect(res.rows.every((r) => r.item_id === 'item-b')).toBe(true);
+    expect(new Set(res.rows.map((r) => r.scene))).toEqual(new Set(['onesite', 'search']));
+    expect(res.meta.byScene.onesite).toEqual({ totalCount: 2, fetchedCount: 1 });
+    expect(res.meta.byScene.search).toEqual({ totalCount: 2, fetchedCount: 1 });
+  });
+
+  it('itemIds 无命中时返回空 rows 但不报错', async () => {
+    mockedFetchPlans.mockResolvedValue({
+      items: [mkItem(1, '计划：商品A', { itemId: 'item-a' })],
+      totalCount: 1,
+    });
+
+    const res = await getPlans({
+      scenes: ['onesite'],
+      startDate: '2026-04-12',
+      itemIds: ['missing-item'],
+    });
+
+    expect(res.rows).toEqual([]);
+    expect(res.meta.byScene.onesite).toEqual({ totalCount: 1, fetchedCount: 0 });
   });
 });
 

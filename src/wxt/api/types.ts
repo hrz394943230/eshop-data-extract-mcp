@@ -153,6 +153,7 @@ export interface CommonMeta {
     startDate: string;
     endDate: string;
     statusList?: string[];
+    itemIds?: string[];
   };
   byScene: Record<string, ScenePlansMeta | SceneOverviewMeta>;
   columns?: ColumnMeta[];

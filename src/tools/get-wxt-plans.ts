@@ -27,6 +27,10 @@ export const getWxtPlansSchema = {
       `默认 ['start']。不传或传空数组 [] 表示全部状态。` +
       `有效推广 = ['start','pause','wait_pay']`,
     ),
+  itemIds: z
+    .array(z.string())
+    .optional()
+    .describe('商品 ID 列表过滤。传入后仅返回 item_id 在该列表内的计划明细'),
 };
 
 export async function getWxtPlansTool(params: {
@@ -34,6 +38,7 @@ export async function getWxtPlansTool(params: {
   startDate?: string;
   endDate?: string;
   statusList?: string[];
+  itemIds?: string[];
 }) {
   return await getPlans(params);
 }

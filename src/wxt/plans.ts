@@ -22,6 +22,7 @@ export interface GetPlansParams {
   startDate?: string;
   endDate?: string;
   statusList?: string[];
+  itemIds?: string[];
 }
 
 export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult> {
@@ -29,6 +30,8 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
   const startDate = params.startDate ?? todayLocal();
   const endDate = params.endDate ?? startDate;
   const statusList = params.statusList ?? ['start'];
+  const itemIds = params.itemIds?.filter(Boolean);
+  const itemIdSet = itemIds?.length ? new Set(itemIds) : undefined;
 
   if (startDate > endDate) {
     throw new Error(
@@ -59,7 +62,9 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
           endDate,
           statusList,
         );
-        const rows = items.map((c) => campaignToPlanRow(c, key));
+        const rows = items
+          .map((c) => campaignToPlanRow(c, key))
+          .filter((row) => !itemIdSet || itemIdSet.has(row.item_id));
         allRows.push(...rows);
         byScene[key] = { totalCount, fetchedCount: rows.length };
       } catch (err) {
@@ -84,7 +89,13 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
       source: SOURCE,
       storeName,
       accountId: cookie.accountId,
-      filters: { scenes, startDate, endDate, statusList },
+      filters: {
+        scenes,
+        startDate,
+        endDate,
+        statusList,
+        ...(itemIds?.length ? { itemIds } : {}),
+      },
       byScene,
       columns: PLAN_COLUMNS,
       loadSnippet: "df = pd.DataFrame(json.load(open('保存路径见 [TRUNCATED] 提示'))['rows'])",
