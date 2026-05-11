@@ -3,12 +3,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 
+let mockAccessValid = false;
+let mockAccountId = 'test-user';
+
 // 在 import 被测模块前，先 mock 依赖
 vi.mock('./cdp.js', () => ({
   isCdpAvailable: vi.fn().mockResolvedValue(false),
   extractCookies: vi.fn(),
   openPage: vi.fn(),
   waitForLogin: vi.fn(),
+  launchChrome: vi.fn(),
+  taobaoIsolatedLogin: vi.fn(),
 }));
 
 vi.mock('./platform-registry.js', async () => {
@@ -22,9 +27,33 @@ vi.mock('./platform-registry.js', async () => {
           id: 'wxt',
           cookieUrls: ['https://one.alimama.com'],
           seedUrl: null,
+          interactiveRefreshUrl: null,
+          silentRefreshAllowed: true,
           extractCsrf: () => '',
           extractTokens: () => ({}),
-          checkAccess: vi.fn().mockResolvedValue({ valid: false }),
+          checkAccess: vi.fn().mockImplementation(() =>
+            Promise.resolve({
+              valid: mockAccessValid,
+              accountId: mockAccessValid ? mockAccountId : undefined,
+            }),
+          ),
+        };
+      }
+      if (id === 'dmp') {
+        return {
+          id: 'dmp',
+          cookieUrls: ['https://dmp.taobao.com'],
+          seedUrl: 'https://dmp.taobao.com',
+          interactiveRefreshUrl: 'https://dmp.taobao.com',
+          silentRefreshAllowed: true,
+          extractCsrf: () => '',
+          extractTokens: () => ({}),
+          checkAccess: vi.fn().mockImplementation(() =>
+            Promise.resolve({
+              valid: mockAccessValid,
+              accountId: mockAccessValid ? mockAccountId : undefined,
+            }),
+          ),
         };
       }
       throw new Error(`Unknown platform: ${id}`);
@@ -35,6 +64,8 @@ vi.mock('./platform-registry.js', async () => {
 let tmpDir: string;
 
 beforeEach(async () => {
+  mockAccessValid = false;
+  mockAccountId = 'test-user';
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-cookie-test-'));
   // 动态 mock 顶层 config 的 DATA_DIR（src/config.ts）
   vi.doMock('../config.js', () => ({
@@ -110,6 +141,79 @@ describe('cookie 过期场景', () => {
     expect(result!.csrfId).toBe('expired_csrf_123');
     expect(result!.platformId).toBe('wxt');
     expect(result!.tokens).toEqual({});
+  });
+
+  it('loadCookieSnapshot 只读取本地快照，不校验也不刷新', async () => {
+    await writeExpiredCookie();
+
+    const { isCdpAvailable } = await import('./cdp.js');
+    const { loadCookieSnapshot } = await import('./manager.js');
+
+    const result = await loadCookieSnapshot('wxt');
+    expect(result).not.toBeNull();
+    expect(result!.accountId).toBe('test-user');
+    expect(isCdpAvailable).not.toHaveBeenCalled();
+  });
+
+  it('getValidCookie 默认不触发 CDP 刷新', async () => {
+    await writeExpiredCookie();
+
+    const { isCdpAvailable } = await import('./cdp.js');
+    (isCdpAvailable as any).mockResolvedValue(true);
+
+    const { getValidCookie } = await import('./manager.js');
+    await expect(getValidCookie('wxt')).rejects.toThrow('COOKIE_EXPIRED');
+    expect(isCdpAvailable).not.toHaveBeenCalled();
+  });
+
+  it('silent 刷新只提取 cookie，不打开页面', async () => {
+    await writeExpiredCookie();
+    mockAccessValid = true;
+    mockAccountId = 'refreshed-user';
+
+    const { isCdpAvailable, extractCookies, openPage } = await import('./cdp.js');
+    (isCdpAvailable as any).mockResolvedValue(true);
+    (extractCookies as any).mockResolvedValue({
+      cookies: [],
+      cookieString: 'valid=yes',
+      csrfId: 'csrf_valid',
+      tokens: {},
+    });
+
+    const { refreshCookieViaCdp } = await import('./manager.js');
+    const result = await refreshCookieViaCdp('wxt', {
+      mode: 'silent',
+      existingAccountId: 'test-user',
+    });
+
+    expect(result).not.toBeNull();
+    expect(result!.accountId).toBe('test-user');
+    expect(result!.cookieString).toBe('valid=yes');
+    expect(extractCookies).toHaveBeenCalled();
+    expect(openPage).not.toHaveBeenCalled();
+  });
+
+  it('interactive 刷新允许打开交互式刷新页面', async () => {
+    mockAccessValid = true;
+
+    const { isCdpAvailable, extractCookies, openPage } = await import('./cdp.js');
+    (isCdpAvailable as any).mockResolvedValue(true);
+    (extractCookies as any).mockResolvedValue({
+      cookies: [],
+      cookieString: 'valid=yes',
+      csrfId: 'csrf_valid',
+      tokens: {},
+    });
+
+    const { refreshCookieViaCdp } = await import('./manager.js');
+    const result = await refreshCookieViaCdp('dmp', {
+      mode: 'interactive',
+      existingAccountId: 'test-user',
+    });
+
+    expect(result).not.toBeNull();
+    expect(openPage).toHaveBeenCalledWith('https://dmp.taobao.com');
+    expect(extractCookies).toHaveBeenCalled();
   });
 });
 

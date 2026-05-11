@@ -26,7 +26,7 @@ async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatu
     };
   }
 
-  // 复用 getValidCookie：checkAccess → CDP 自动恢复 → throw
+  // 状态检查只校验本地 cookie，不触发 CDP 交互式刷新。
   try {
     const valid = await getValidCookie(platformId);
     return {

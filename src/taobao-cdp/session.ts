@@ -82,6 +82,7 @@ async function createSession(): Promise<WorkerSession> {
 
     // 导航到 taobao 域并等 lib.mtop 就绪
     await waitForLibMtop(client);
+    await markWorkerTab(client);
 
     return { client, targetId };
   } catch (err) {
@@ -163,6 +164,12 @@ async function waitForLibMtop(client: CDP.Client): Promise<void> {
     'API_ERROR',
     'window.lib.mtop 未就绪，阿里可能已调整 mtopjs 入口',
   );
+}
+
+async function markWorkerTab(client: CDP.Client): Promise<void> {
+  await client.Runtime.evaluate({
+    expression: `document.title = 'eshop MCP 淘宝数据工作页 - 请勿关闭'`,
+  }).catch(() => {});
 }
 
 async function isHealthy(s: WorkerSession): Promise<boolean> {

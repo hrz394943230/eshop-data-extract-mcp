@@ -18,6 +18,9 @@ export function launchChrome(): void {
     [
       `--remote-debugging-port=${CDP_PORT}`,
       `--user-data-dir=${CHROME_USER_DATA_DIR}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-default-apps',
     ],
     { detached: true, stdio: 'ignore' },
   );

@@ -13,6 +13,15 @@ export interface PlatformDef {
    */
   seedUrl: string | null;
 
+  /**
+   * 交互式刷新时允许打开的页面。
+   * 不设置时沿用 seedUrl；null 表示刷新时不打开额外页面。
+   */
+  interactiveRefreshUrl?: string | null;
+
+  /** 是否允许在不打开页面的情况下，从现有 CDP cookie jar 静默刷新。 */
+  silentRefreshAllowed?: boolean;
+
   /** 从提取到的 cookie Map 中解析 CSRF token */
   extractCsrf(cookies: Map<string, CookieEntry>): string;
 

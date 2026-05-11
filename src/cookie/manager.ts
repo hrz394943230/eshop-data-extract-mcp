@@ -49,9 +49,30 @@ export async function loadLatestCookie(platformId: string): Promise<StoredCookie
   }
 }
 
+/**
+ * 只读取本地最新 cookie 快照；不校验、不刷新、不打开浏览器。
+ * 适合商品采集链路中的弱依赖数据读取（例如淘宝 unb）。
+ */
+export async function loadCookieSnapshot(platformId: string): Promise<StoredCookie | null> {
+  return loadLatestCookie(platformId);
+}
+
 // --- 校验与刷新 ---
 
-export async function getValidCookie(platformId: string): Promise<StoredCookie> {
+export interface GetValidCookieOptions {
+  refresh?: 'none' | 'silent' | 'interactive';
+}
+
+export interface RefreshCookieViaCdpOptions {
+  mode: 'silent' | 'interactive';
+  existingAccountId?: string;
+}
+
+export async function getValidCookie(
+  platformId: string,
+  options: GetValidCookieOptions = {},
+): Promise<StoredCookie> {
+  const refreshMode = options.refresh ?? 'none';
   const platform = getPlatform(platformId);
   const stored = await loadLatestCookie(platformId);
 
@@ -63,8 +84,11 @@ export async function getValidCookie(platformId: string): Promise<StoredCookie> 
       // cookie invalid, try refresh
     }
 
-    if (await isCdpAvailable()) {
-      const refreshed = await refreshCookieViaCdp(platformId, stored.accountId);
+    if (refreshMode !== 'none' && await isCdpAvailable()) {
+      const refreshed = await refreshCookieViaCdp(platformId, {
+        mode: refreshMode,
+        existingAccountId: stored.accountId,
+      });
       if (refreshed) return refreshed;
     }
   }
@@ -75,16 +99,23 @@ export async function getValidCookie(platformId: string): Promise<StoredCookie> 
 
 export async function refreshCookieViaCdp(
   platformId: string,
-  existingAccountId?: string,
+  options: RefreshCookieViaCdpOptions,
 ): Promise<StoredCookie | null> {
   if (!(await isCdpAvailable())) return null;
 
   const platform = getPlatform(platformId);
 
   try {
-    // 如果平台需要 seedUrl，先访问触发 cookie 种植
-    if (platform.seedUrl) {
-      await openPage(platform.seedUrl);
+    if (options.mode === 'silent' && platform.silentRefreshAllowed === false) {
+      return null;
+    }
+
+    // 只有显式交互式刷新允许打开页面；商品采集链路不得走到这里。
+    if (options.mode === 'interactive') {
+      const refreshUrl = platform.interactiveRefreshUrl ?? platform.seedUrl;
+      if (refreshUrl) {
+        await openPage(refreshUrl);
+      }
       await new Promise((r) => setTimeout(r, 3000));
     }
 
@@ -94,7 +125,7 @@ export async function refreshCookieViaCdp(
     const res = await platform.checkAccess(cookieString, csrfId, tokens);
     if (!res.valid) return null;
 
-    const accountId = existingAccountId || res.accountId || 'default';
+    const accountId = options.existingAccountId || res.accountId || 'default';
 
     const stored: StoredCookie = {
       platformId,
@@ -340,7 +371,10 @@ export async function refreshCookie(): Promise<RefreshResult> {
 
   for (const platform of PLATFORMS) {
     const existing = await loadLatestCookie(platform.id);
-    const refreshed = await refreshCookieViaCdp(platform.id, existing?.accountId);
+    const refreshed = await refreshCookieViaCdp(platform.id, {
+      mode: 'interactive',
+      existingAccountId: existing?.accountId,
+    });
 
     if (refreshed) {
       platformStatuses.push({

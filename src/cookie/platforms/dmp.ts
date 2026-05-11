@@ -5,6 +5,8 @@ export const dmpPlatform: PlatformDef = {
   id: 'dmp',
   cookieUrls: ['https://dmp.taobao.com'],
   seedUrl: 'https://dmp.taobao.com',
+  interactiveRefreshUrl: 'https://dmp.taobao.com',
+  silentRefreshAllowed: true,
 
   extractCsrf(cookies) {
     return cookies.get('XSRF-TOKEN')?.value ?? '';

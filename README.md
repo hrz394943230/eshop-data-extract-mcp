@@ -81,6 +81,10 @@ CDP_PORT=9222
 # Chrome 用户数据目录
 CHROME_USER_DATA_DIR=~/ChromeDebug
 
+# 淘宝 C 端后端：mtop（默认）或 cdp
+# CDP 模式会打开/复用一个淘宝数据工作页，不会在商品采集工具中主动打开登录页
+# TAOBAO_BACKEND=cdp
+
 # 数据存储目录
 # ESHOP_MCP_DATA_DIR=~/.eshop-mcp
 
@@ -169,6 +173,7 @@ eshop-data-extract-mcp/
    - 买家/卖家账号分离管理
    - Cookie 通常可持续数天
    - 过期后重新调用对应登录工具即可
+   - `TAOBAO_BACKEND=cdp` 时，商品采集工具只复用淘宝数据工作页；登录页或淘宝自身跳转只应出现在显式登录/刷新工具中
 
 ### DMP 工具使用顺序
 

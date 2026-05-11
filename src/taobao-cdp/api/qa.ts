@@ -3,7 +3,7 @@
  * - wdj.list.merge.search 走 callMtop（页面内 lib.mtop）
  * - include_all_answers 时从 StoredCookie 取 unb 作为 userId，
  *   再调 social.ugc.post.detail 拉全量回答。unb 与 Node 直连版一样走
- *   getValidCookie('taobao')——浏览器 cookie 已由 tb_login 同步到磁盘。
+ *   本地 cookie 快照；缺失时静默降级，不触发 CDP 交互式刷新。
  */
 
 import {
@@ -19,7 +19,7 @@ import {
 } from '../../taobao/api/qa.js';
 import { callMtop } from '../evaluate.js';
 import { verifyItemId } from './detail.js';
-import { getValidCookie } from '../../cookie/manager.js';
+import { loadCookieSnapshot } from '../../cookie/manager.js';
 
 const REQUEST_DELAY_MIN = 1000;
 const REQUEST_DELAY_MAX = 2000;
@@ -66,8 +66,8 @@ export async function getItemQa(params: QaParams): Promise<QaResult> {
   if (include_all_answers) {
     let userId = '';
     try {
-      const cookie = await getValidCookie('taobao');
-      const unbMatch = cookie.cookieString.match(/(?:^|;\s*)unb=(\d+)/);
+      const cookie = await loadCookieSnapshot('taobao');
+      const unbMatch = cookie?.cookieString.match(/(?:^|;\s*)unb=(\d+)/);
       userId = unbMatch?.[1] ?? '';
     } catch {
       /* 无 cookie，跳过全量回答 */

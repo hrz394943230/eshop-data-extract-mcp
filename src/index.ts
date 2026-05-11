@@ -45,11 +45,16 @@ import {
 } from './tools/dmp-compare.js';
 
 import { withOutputFormat } from './output-format.js';
+import { TAOBAO_BACKEND } from './taobao/backend.js';
 
 const server = new McpServer({
   name: "eshop-data-extract",
   version: "0.2.0",
 });
+
+const taobaoCdpNote = TAOBAO_BACKEND === 'cdp'
+  ? '当前为 CDP 后端：会打开或复用一个淘宝数据工作标签页；商品采集工具不会主动打开登录页。'
+  : '';
 
 // ═══════════════════════════════════════════════════════
 // 通用工具
@@ -200,7 +205,7 @@ server.tool(
 
 server.tool(
   "tb_search",
-  "淘宝关键词搜索商品列表（消费者视角），返回商品ID/标题/价格/销量/店铺/发货地等，支持排序和价格筛选。每次返回单页约44条，由 LLM 决定是否翻页。数据自动保存到 ~/.eshop-mcp/taobao/",
+  `淘宝关键词搜索商品列表（消费者视角），返回商品ID/标题/价格/销量/店铺/发货地等，支持排序和价格筛选。每次返回单页约44条，由 LLM 决定是否翻页。数据自动保存到 ~/.eshop-mcp/taobao/ ${taobaoCdpNote}`.trim(),
   tbSearchSchema,
   withOutputFormat(tbSearchTool, {
     module: 'taobao',
@@ -212,7 +217,7 @@ server.tool(
 
 server.tool(
   "tb_item_detail",
-  "获取淘宝商品详情（消费者视角）：标题、价格、主图列表、SKU文本、商品属性、详情描述图片URL。需要先用 tb_search 获取 item_id",
+  `获取淘宝商品详情（消费者视角）：标题、价格、主图列表、SKU文本、商品属性、详情描述图片URL。需要先用 tb_search 获取 item_id。${taobaoCdpNote}`.trim(),
   tbItemDetailSchema,
   withOutputFormat(tbItemDetailTool, {
     module: 'taobao',
@@ -223,7 +228,7 @@ server.tool(
 
 server.tool(
   "tb_item_reviews",
-  "获取淘宝商品评论（消费者视角），支持好/中/差评和有图筛选，自动翻页。返回评论内容、时间、图片URL、SKU、追评。默认50条，硬上限100条。数据自动保存到 ~/.eshop-mcp/taobao/",
+  `获取淘宝商品评论（消费者视角），支持好/中/差评和有图筛选，自动翻页。返回评论内容、时间、图片URL、SKU、追评。默认50条，硬上限100条。数据自动保存到 ~/.eshop-mcp/taobao/ ${taobaoCdpNote}`.trim(),
   tbItemReviewsSchema,
   withOutputFormat(tbItemReviewsTool, {
     module: 'taobao',
@@ -235,7 +240,7 @@ server.tool(
 
 server.tool(
   "tb_item_qa",
-  "获取淘宝商品「问大家」数据，自动翻页。返回问题内容、提问时间、回答列表。默认20条，硬上限50条。注意：部分商品未开启问大家功能",
+  `获取淘宝商品「问大家」数据，自动翻页。返回问题内容、提问时间、回答列表。默认20条，硬上限50条。注意：部分商品未开启问大家功能。${taobaoCdpNote}`.trim(),
   tbItemQaSchema,
   withOutputFormat(tbItemQaTool, {
     module: 'taobao',
@@ -385,7 +390,6 @@ server.tool(
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  const { TAOBAO_BACKEND } = await import('./taobao/backend.js');
   console.error(`eshop-data-extract MCP server running on stdio (taobao backend: ${TAOBAO_BACKEND})`);
 }
 

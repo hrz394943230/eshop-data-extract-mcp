@@ -81,6 +81,8 @@ export const taobaoPlatform: PlatformDef = {
   id: 'taobao',
   cookieUrls: ['https://www.taobao.com'],
   seedUrl: 'https://login.taobao.com/member/login.jhtml',
+  interactiveRefreshUrl: 'https://login.taobao.com/member/login.jhtml',
+  silentRefreshAllowed: true,
 
   extractCsrf(_cookies) {
     return '';
