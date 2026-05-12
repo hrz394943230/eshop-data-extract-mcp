@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { REQUEST_TIMEOUT, MAX_CONCURRENCY } from '../../config.js';
 import { MTOP_BASE, APP_KEY, MTOP_HEADERS } from '../config.js';
 import { RateLimiter } from '../../wxt/api/rate-limiter.js';
-import { getValidCookie, saveCookie, loadLatestCookie } from '../../cookie/manager.js';
+import { saveCookie, loadLatestTaobaoBuyerCookie } from '../../cookie/manager.js';
 import { TaobaoError } from './errors.js';
 import type { MtopResponse } from './types.js';
 
@@ -72,7 +72,10 @@ async function getAuth(): Promise<{ token: string; cookieString: string }> {
     return { token: cachedToken, cookieString: cachedCookieString };
   }
 
-  const cookie = await getValidCookie('taobao');
+  const cookie = await loadLatestTaobaoBuyerCookie();
+  if (!cookie) {
+    throw new Error('TAOBAO_NO_BUYER_COOKIE: 请使用 tb_login 登录个人淘宝账号');
+  }
   const m_h5_tk = cookie.tokens?._m_h5_tk ?? '';
   if (!m_h5_tk) {
     throw new Error('TAOBAO_NO_TOKEN: _m_h5_tk 不存在，请使用 tb_login 登录');
@@ -99,7 +102,7 @@ function replaceTokensInCookieString(cookieString: string, h5tk: string, h5tkEnc
 /** 把响应下发的新 token 持久化到本地 cookie 文件，下次进程启动可直接复用。 */
 async function persistRefreshedTokens(h5tk: string, h5tkEnc: string): Promise<void> {
   try {
-    const cookie = await loadLatestCookie('taobao');
+    const cookie = await loadLatestTaobaoBuyerCookie();
     if (!cookie) return;
 
     const updatedCookies = cookie.cookies.map((c) => {

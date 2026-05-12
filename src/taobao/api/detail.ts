@@ -7,6 +7,7 @@
  */
 
 import { mtopRequest } from './mtop.js';
+import { TaobaoError } from './errors.js';
 
 export interface ItemDetail {
   /** 商品 ID */
@@ -97,7 +98,9 @@ export async function getItemDetail(itemId: string): Promise<ItemDetail> {
     ).catch(() => null),
   ]);
 
-  return parseItemDetail(detailRes, descSettled, pcDetailSettled, itemId);
+  const detail = parseItemDetail(detailRes, descSettled, pcDetailSettled, itemId);
+  assertUsableItemDetail(detail);
+  return detail;
 }
 
 /**
@@ -113,6 +116,8 @@ export function parseItemDetail(
 ): ItemDetail {
   const item = (detailRes?.data?.item ?? {}) as Record<string, unknown>;
   const desc = (descRes?.data ?? {}) as Record<string, unknown>;
+  const pcData = (pcDetailRes?.data ?? {}) as Record<string, unknown>;
+  const pcItem = (pcData.item ?? {}) as Record<string, unknown>;
 
   // 解析价格（从 apiStack 中获取，结构: { price: { price: { priceText: "148" } } }）
   let price = '';
@@ -128,10 +133,18 @@ export function parseItemDetail(
       }
     }
   }
+  if (!price) {
+    const skuCore = (pcData.skuCore ?? {}) as Record<string, unknown>;
+    const sku2info = (skuCore.sku2info ?? {}) as Record<string, Record<string, unknown>>;
+    const defaultInfo = sku2info['0'] ?? Object.values(sku2info)[0];
+    const priceObj = (defaultInfo?.price ?? {}) as Record<string, unknown>;
+    price = String(priceObj.priceText || '');
+  }
 
   // 解析图片列表
   const rawImages = Array.isArray(item.images) ? item.images as string[] : [];
-  const images = rawImages.map((url) => {
+  const fallbackImages = Array.isArray(pcItem.images) ? pcItem.images as string[] : [];
+  const images = (rawImages.length ? rawImages : fallbackImages).map((url) => {
     if (url.startsWith('//')) return `https:${url}`;
     return url;
   });
@@ -154,13 +167,13 @@ export function parseItemDetail(
   const skus = parseSkusFromPcDetail(pcDetailRes);
 
   return {
-    item_id: String(item.itemId || itemId),
-    title: String(item.title || ''),
+    item_id: String(item.itemId || pcItem.itemId || pcItem.item_id || itemId),
+    title: String(item.title || pcItem.title || ''),
     subtitle: String(item.subtitle || ''),
     price,
     favcount: Number(item.favcount) || 0,
     comment_count: Number(item.commentCount) || 0,
-    category_id: String(item.categoryId || ''),
+    category_id: String(item.categoryId || pcItem.categoryId || ''),
     sku_text: String(item.skuText || ''),
     images,
     seller_id: String(desc.sellerId || ''),
@@ -169,6 +182,21 @@ export function parseItemDetail(
     detail_url: `https://item.taobao.com/item.htm?id=${itemId}`,
     skus,
   };
+}
+
+export function assertUsableItemDetail(detail: ItemDetail): void {
+  const hasUsefulData =
+    detail.title ||
+    detail.images.length > 0 ||
+    detail.skus.length > 0 ||
+    detail.properties.length > 0;
+
+  if (!hasUsefulData) {
+    throw new TaobaoError(
+      'API_ERROR',
+      '淘宝详情接口返回空数据。请确认已通过 tb_login 登录个人买家账号；如果浏览器显示“商家账号不支持访问其他店铺商品详情”，需要重新执行 tb_login，并确保 CDP 后端使用买家 cookie。',
+    );
+  }
 }
 
 /**

@@ -14,10 +14,11 @@ import CDP from 'chrome-remote-interface';
 import { CDP_PORT } from '../config.js';
 import { isCdpAvailable } from '../cookie/cdp.js';
 import { launchChrome } from '../cookie/chrome-launcher.js';
+import { getPlatform } from '../cookie/platform-registry.js';
+import { loadLatestTaobaoBuyerCookie } from '../cookie/manager.js';
 import { TaobaoError } from '../taobao/api/errors.js';
 
 export const WORKER_TAB_URL = 'https://www.taobao.com/#eshop-mcp-taobao-worker';
-const WORKER_TAB_MARKER = '#eshop-mcp-taobao-worker';
 
 /** 页面加载 + lib.mtop 就绪超时 */
 const READY_TIMEOUT_MS = 20_000;
@@ -28,6 +29,7 @@ const CDP_POLL_INTERVAL_MS = 500;
 export interface WorkerSession {
   client: CDP.Client;
   targetId: string;
+  browserContextId?: string;
 }
 
 let sessionPromise: Promise<WorkerSession> | null = null;
@@ -69,9 +71,7 @@ export async function disposeWorkerTab(): Promise<void> {
 async function createSession(): Promise<WorkerSession> {
   await ensureChromeUp();
 
-  // 先查有没有旧的 worker tab 可以复用（例如 MCP server 重启但 Chrome 没关）
-  const existingId = await findExistingWorkerTargetId();
-  const targetId = existingId ?? (await createWorkerTarget());
+  const { browserContextId, targetId } = await createIsolatedWorkerTarget();
 
   const client = await CDP({ port: CDP_PORT, target: targetId });
 
@@ -79,14 +79,16 @@ async function createSession(): Promise<WorkerSession> {
     await client.Runtime.enable();
     await client.Network.enable();
     await client.Page.enable();
+    await injectTaobaoCookies(client);
 
     // 导航到 taobao 域并等 lib.mtop 就绪
     await waitForLibMtop(client);
     await markWorkerTab(client);
 
-    return { client, targetId };
+    return { client, targetId, browserContextId };
   } catch (err) {
     await client.close().catch(() => {});
+    await disposeBrowserContext(browserContextId).catch(() => {});
     throw err;
   }
 }
@@ -104,26 +106,77 @@ async function ensureChromeUp(): Promise<void> {
   throw new TaobaoError('NETWORK', `CDP 端口 ${CDP_PORT} 启动超时，请手动启动 Chrome`);
 }
 
-async function findExistingWorkerTargetId(): Promise<string | null> {
-  const targets = (await CDP.List({ port: CDP_PORT })) as Array<{
-    id: string;
-    type: string;
-    url: string;
-  }>;
-  const hit = targets.find(
-    (t) => t.type === 'page' && t.url.includes(WORKER_TAB_MARKER),
-  );
-  return hit?.id ?? null;
-}
-
-async function createWorkerTarget(): Promise<string> {
-  const client = await CDP({ port: CDP_PORT });
+async function createIsolatedWorkerTarget(): Promise<{
+  browserContextId?: string;
+  targetId: string;
+}> {
+  const client = await connectBrowserClient();
   try {
-    const { targetId } = await client.Target.createTarget({ url: WORKER_TAB_URL });
-    return targetId;
+    const target = client.Target as any;
+    const context = await target.createBrowserContext?.();
+    const browserContextId = context?.browserContextId as string | undefined;
+    const { targetId } = await client.Target.createTarget({
+      url: 'about:blank',
+      ...(browserContextId ? { browserContextId } : {}),
+    });
+    return { browserContextId, targetId };
   } finally {
     await client.close().catch(() => {});
   }
+}
+
+async function injectTaobaoCookies(client: CDP.Client): Promise<void> {
+  const cookie = await loadLatestTaobaoBuyerCookie();
+  if (!cookie) {
+    throw new TaobaoError(
+      'AUTH_EXPIRED',
+      '淘宝买家 cookie 不可用或来源不明确，请先调用 tb_login 登录个人淘宝账号。alimama_login 保存的商家账号不会用于淘宝 C 端详情采集。',
+    );
+  }
+
+  const platform = getPlatform('taobao');
+  const access = await platform.checkAccess(cookie.cookieString, '', cookie.tokens);
+  if (!access.valid) {
+    throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 已失效，请重新调用 tb_login 登录个人淘宝账号');
+  }
+
+  const cookies = cookie.cookies
+    .filter((c) => c.name && c.value && c.domain)
+    .map((c) => ({
+      name: c.name,
+      value: c.value,
+      domain: c.domain,
+      path: c.path || '/',
+      ...(c.expires > 0 ? { expires: c.expires } : {}),
+    }));
+
+  if (cookies.length === 0) {
+    throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 为空，请先调用 tb_login 登录个人淘宝账号');
+  }
+
+  await (client.Network as any).setCookies({ cookies });
+}
+
+async function disposeBrowserContext(browserContextId?: string): Promise<void> {
+  if (!browserContextId) return;
+  const client = await connectBrowserClient();
+  try {
+    await (client.Target as any).disposeBrowserContext?.({ browserContextId });
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
+async function connectBrowserClient(): Promise<CDP.Client> {
+  try {
+    const version = await (CDP as any).Version({ port: CDP_PORT });
+    if (version?.webSocketDebuggerUrl) {
+      return await CDP({ target: version.webSocketDebuggerUrl });
+    }
+  } catch {
+    // Fall back for test doubles and older chrome-remote-interface versions.
+  }
+  return await CDP({ port: CDP_PORT });
 }
 
 /**
@@ -188,6 +241,7 @@ async function closeSessionQuiet(p: Promise<WorkerSession>): Promise<void> {
   try {
     const s = await p;
     await s.client.close().catch(() => {});
+    await disposeBrowserContext(s.browserContextId).catch(() => {});
   } catch {
     /* noop */
   }

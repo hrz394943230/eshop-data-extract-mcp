@@ -56,6 +56,23 @@ vi.mock('./platform-registry.js', async () => {
           ),
         };
       }
+      if (id === 'taobao') {
+        return {
+          id: 'taobao',
+          cookieUrls: ['https://www.taobao.com'],
+          seedUrl: 'https://login.taobao.com/member/login.jhtml',
+          interactiveRefreshUrl: 'https://login.taobao.com/member/login.jhtml',
+          silentRefreshAllowed: true,
+          extractCsrf: () => '',
+          extractTokens: () => ({ _m_h5_tk: 'tk' }),
+          checkAccess: vi.fn().mockImplementation(() =>
+            Promise.resolve({
+              valid: mockAccessValid,
+              accountId: mockAccessValid ? mockAccountId : undefined,
+            }),
+          ),
+        };
+      }
       throw new Error(`Unknown platform: ${id}`);
     }),
   };
@@ -258,6 +275,56 @@ describe('saveCookie', () => {
     // WXT 目录应该没有 DMP 的数据
     const wxtLoaded = await loadLatestCookie('wxt');
     expect(wxtLoaded).toBeNull();
+  });
+});
+
+describe('淘宝买家 cookie 来源', () => {
+  it('loadLatestTaobaoBuyerCookie 只返回 tb_login 来源的 cookie', async () => {
+    const { saveCookie, loadLatestTaobaoBuyerCookie } = await import('./manager.js');
+
+    await saveCookie({
+      platformId: 'taobao',
+      accountId: 'seller',
+      authSource: 'alimama_login',
+      cookieString: 'unb=seller',
+      csrfId: '',
+      tokens: {},
+      cookies: [],
+      updatedAt: '2026-05-12T01:00:00.000Z',
+    });
+    await saveCookie({
+      platformId: 'taobao',
+      accountId: 'buyer',
+      authSource: 'tb_login',
+      cookieString: 'unb=buyer',
+      csrfId: '',
+      tokens: {},
+      cookies: [],
+      updatedAt: '2026-05-11T01:00:00.000Z',
+    });
+
+    const loaded = await loadLatestTaobaoBuyerCookie();
+    expect(loaded?.accountId).toBe('buyer');
+    expect(loaded?.authSource).toBe('tb_login');
+  });
+
+  it('taobaoLogin 保存的 cookie 标记为 tb_login 来源', async () => {
+    mockAccessValid = true;
+    mockAccountId = 'buyer';
+    const { isCdpAvailable, taobaoIsolatedLogin } = await import('./cdp.js');
+    (isCdpAvailable as any).mockResolvedValue(true);
+    (taobaoIsolatedLogin as any).mockResolvedValue({
+      cookies: [{ name: 'unb', value: 'buyer', domain: '.taobao.com', path: '/', expires: 0 }],
+      cookieString: 'unb=buyer',
+      tokens: { _m_h5_tk: 'tk' },
+    });
+
+    const { taobaoLogin, loadLatestCookie } = await import('./manager.js');
+    const result = await taobaoLogin();
+
+    expect(result.success).toBe(true);
+    const loaded = await loadLatestCookie('taobao');
+    expect(loaded?.authSource).toBe('tb_login');
   });
 });
 

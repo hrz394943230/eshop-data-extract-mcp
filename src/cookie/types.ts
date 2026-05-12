@@ -11,6 +11,7 @@ export interface CookieEntry {
 export interface StoredCookie {
   platformId: string;
   accountId: string;
+  authSource?: 'alimama_login' | 'tb_login';
   cookieString: string;
   csrfId: string;
   tokens: Record<string, string>;
@@ -26,6 +27,7 @@ export function hydrateLegacyCookie(raw: Record<string, unknown>): StoredCookie 
   return {
     platformId: (raw.platformId as string) ?? 'wxt',
     accountId: raw.accountId as string,
+    authSource: raw.authSource as 'alimama_login' | 'tb_login' | undefined,
     cookieString: raw.cookieString as string,
     csrfId: raw.csrfId as string,
     tokens: (raw.tokens as Record<string, string>) ?? {},

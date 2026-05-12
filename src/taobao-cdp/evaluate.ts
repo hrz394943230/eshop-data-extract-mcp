@@ -39,8 +39,14 @@ export async function callMtop<T = unknown>(
   // 注意：不要传 type: 'json'——type 是 HTTP 方法字段，默认 'get' 正确
   const expression = `
     (function() {
+      var timeoutId;
+      var timeout = new Promise(function(resolve) {
+        timeoutId = setTimeout(function() {
+          resolve({ ok: false, timeout: true });
+        }, ${timeoutMs});
+      });
       try {
-        return window.lib.mtop.request({
+        var request = window.lib.mtop.request({
           api: ${JSON.stringify(api)},
           v: ${JSON.stringify(version)},
           data: ${JSON.stringify(data)},
@@ -49,7 +55,12 @@ export async function callMtop<T = unknown>(
           function(raw) { return { ok: true, raw: raw }; },
           function(err) { return { ok: false, raw: err }; }
         );
+        return Promise.race([request, timeout]).then(function(result) {
+          clearTimeout(timeoutId);
+          return result;
+        });
       } catch (e) {
+        clearTimeout(timeoutId);
         return Promise.resolve({ ok: false, raw: { ret: ['API_ERROR::' + (e && e.message || String(e))] } });
       }
     })()
@@ -78,9 +89,15 @@ export async function callMtop<T = unknown>(
   }
 
   const payload = evalResult.result?.value as
-    | { ok: boolean; raw: MtopResponse<T> }
+    | { ok: boolean; raw?: MtopResponse<T>; timeout?: boolean }
     | undefined;
   if (!payload) {
+    throw new TaobaoError('API_ERROR', 'lib.mtop 返回为空');
+  }
+  if (payload.timeout) {
+    throw new TaobaoError('NETWORK', `lib.mtop 请求超时: ${api}`);
+  }
+  if (!payload.raw) {
     throw new TaobaoError('API_ERROR', 'lib.mtop 返回为空');
   }
 

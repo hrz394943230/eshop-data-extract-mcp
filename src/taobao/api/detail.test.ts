@@ -8,7 +8,7 @@ vi.mock('./mtop.js', () => ({
 }));
 
 // 导入被测函数（在 mock 之后）
-const { verifyItemId } = await import('./detail.js');
+const { verifyItemId, parseItemDetail, assertUsableItemDetail } = await import('./detail.js');
 
 beforeEach(() => {
   mtopRequestMock.mockReset();
@@ -49,5 +49,46 @@ describe('verifyItemId', () => {
     await expect(verifyItemId('123')).rejects.toMatchObject({
       code: 'AUTH_EXPIRED',
     });
+  });
+});
+
+describe('parseItemDetail', () => {
+  it('getdetail 老字段为空时，从 pcdetail 补标题、价格、图片和类目', () => {
+    const detail = parseItemDetail(
+      { data: {} },
+      null,
+      {
+        data: {
+          item: {
+            itemId: '1037963340271',
+            title: '灰色直筒男士工装裤',
+            categoryId: '50011123',
+            images: ['//img.alicdn.com/a.jpg'],
+          },
+          skuCore: {
+            sku2info: {
+              0: {
+                price: { priceText: '39.9' },
+              },
+            },
+          },
+        },
+      },
+      '1037963340271',
+    );
+
+    expect(detail.item_id).toBe('1037963340271');
+    expect(detail.title).toBe('灰色直筒男士工装裤');
+    expect(detail.price).toBe('39.9');
+    expect(detail.images).toEqual(['https://img.alicdn.com/a.jpg']);
+    expect(detail.category_id).toBe('50011123');
+  });
+});
+
+describe('assertUsableItemDetail', () => {
+  it('详情接口均为空时抛出明确错误，而不是返回空详情', () => {
+    const detail = parseItemDetail({ data: {} }, null, null, '1037963340271');
+
+    expect(() => assertUsableItemDetail(detail)).toThrow(/淘宝详情接口返回空数据/);
   });
 });

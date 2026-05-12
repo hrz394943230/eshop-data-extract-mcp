@@ -3,7 +3,7 @@
  * 响应已由 callMtop 走过 classifyMtopResult 分类；getdesc / pcdetail 失败静默降级为空。
  */
 
-import { parseItemDetail, type ItemDetail } from '../../taobao/api/detail.js';
+import { assertUsableItemDetail, parseItemDetail, type ItemDetail } from '../../taobao/api/detail.js';
 import { callMtop } from '../evaluate.js';
 
 export async function getItemDetail(itemId: string): Promise<ItemDetail> {
@@ -25,7 +25,9 @@ export async function getItemDetail(itemId: string): Promise<ItemDetail> {
     ).catch(() => null),
   ]);
 
-  return parseItemDetail(detailRes, descSettled, pcDetailSettled, itemId);
+  const detail = parseItemDetail(detailRes, descSettled, pcDetailSettled, itemId);
+  assertUsableItemDetail(detail);
+  return detail;
 }
 
 /** 轻量存在性校验（供 reviews/qa CDP 实现兜底用） */

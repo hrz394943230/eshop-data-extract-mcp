@@ -121,71 +121,46 @@ export interface IsolatedLoginResult {
 }
 
 /**
- * 淘宝 C 端登录（全量 Cookie 临时替换法）：
- * 1. 保存浏览器中 **所有** cookie（确保完整恢复）
- * 2. 清除所有 cookie，让浏览器处于干净状态
- * 3. 打开淘宝首页，等待用户用买家号登录
- * 4. 提取买家的 cookie
- * 5. 再次清除所有 cookie（包括 SSO 在各子域种的 cookie）
- * 6. 恢复步骤 1 保存的所有 cookie，DMP/WXT 不受影响
+ * 淘宝 C 端登录（Chrome BrowserContext 隔离法）：
+ * 1. 创建独立 browser context，避免复用商家中心/阿里妈妈 SSO 状态
+ * 2. 在该 context 中打开淘宝登录页，等待用户用买家号登录
+ * 3. 只从该 context 提取买家 cookie
+ * 4. 关闭该 context，不影响主 profile 中的 DMP/WXT 卖家登录态
  */
 export async function taobaoIsolatedLogin(
   platform: PlatformDef,
   timeoutMs = 300_000,
 ): Promise<IsolatedLoginResult> {
-  const client = await CDP({ port: CDP_PORT });
+  const browser = await connectBrowserTarget();
+  let browserContextId: string | undefined;
+  let targetId = '';
+  let pageClient: CDP.Client | null = null;
 
   try {
-    const { Network, Target } = client;
-    await Network.enable();
-
-    // 1. 保存浏览器中所有 cookie（全量快照）
-    const { cookies: allSavedCookies } = await (Network as any).getAllCookies();
-
-    // 2. 清除所有 cookie
-    await (Network as any).clearBrowserCookies();
-
-    // 3. 打开淘宝首页并激活到前台
-    const { targetId } = await Target.createTarget({ url: platform.seedUrl || 'https://www.taobao.com' });
+    const target = browser.Target as any;
+    const context = await target.createBrowserContext?.();
+    browserContextId = context?.browserContextId as string | undefined;
+    ({ targetId } = await browser.Target.createTarget({
+      url: platform.seedUrl || 'https://login.taobao.com/member/login.jhtml',
+      ...(browserContextId ? { browserContextId } : {}),
+    }));
     await activateAndFocus(targetId);
 
-    // 4. 等待用户登录（可能因浏览器关闭而中断）
-    let loginError: Error | null = null;
-    try {
-      await waitForTaobaoLogin(client, timeoutMs);
-    } catch (err) {
-      loginError = err instanceof Error ? err : new Error(String(err));
-    }
+    pageClient = await CDP({ port: CDP_PORT, target: targetId });
+    await pageClient.Network.enable();
 
-    // 5. 无论登录成功与否，都尝试恢复原有 cookie（保护卖家登录态）
-    const restoreCookies = async () => {
-      try {
-        await (Network as any).clearBrowserCookies();
-        for (const c of allSavedCookies) {
-          await Network.setCookie({
-            name: c.name,
-            value: c.value,
-            domain: c.domain,
-            path: c.path,
-            expires: c.expires,
-            httpOnly: c.httpOnly,
-            secure: c.secure,
-            sameSite: c.sameSite as 'Strict' | 'Lax' | 'None' | undefined,
-          });
-        }
-      } catch {
-        // 浏览器已关闭，无法恢复 — 但原有 cookie 已持久化到磁盘，下次启动 Chrome 后不影响
-      }
-    };
+    await waitForTaobaoLogin(pageClient, timeoutMs);
 
-    // 登录失败（用户取消或超时），恢复 cookie 后抛出
-    if (loginError) {
-      await restoreCookies();
-      throw loginError;
-    }
-
-    // 6. 提取买家全量 cookie（SSO 登录会在 .taobao.com/.tmall.com/.alibaba.com 等域种 cookie）
-    const { cookies: buyerAllCookies } = await (Network as any).getAllCookies();
+    // 提取隔离 context 内的买家全量 cookie（SSO 登录会在 .taobao.com/.tmall.com/.alibaba.com 等域种 cookie）
+    const { cookies: buyerAllCookies } = await pageClient.Network.getCookies({
+      urls: [
+        'https://www.taobao.com',
+        'https://login.taobao.com',
+        'https://item.taobao.com',
+        'https://detail.tmall.com',
+        'https://www.tmall.com',
+      ],
+    });
 
     // 全量保存（供 QA 等需要页面级认证的场景使用）
     const cookies: CookieEntry[] = buyerAllCookies.map((c: any) => ({
@@ -208,13 +183,28 @@ export async function taobaoIsolatedLogin(
     }
     const tokens = platform.extractTokens(byName);
 
-    // 7. 清除所有 cookie 并恢复原有 cookie
-    await restoreCookies();
-
     return { cookies, cookieString, tokens };
   } finally {
-    await client.close();
+    await pageClient?.close().catch(() => {});
+    if (browserContextId) {
+      await (browser.Target as any).disposeBrowserContext?.({ browserContextId }).catch(() => {});
+    } else if (targetId) {
+      await (browser.Target as any).closeTarget?.({ targetId }).catch(() => {});
+    }
+    await browser.close();
   }
+}
+
+async function connectBrowserTarget(): Promise<CDP.Client> {
+  try {
+    const version = await (CDP as any).Version({ port: CDP_PORT });
+    if (version?.webSocketDebuggerUrl) {
+      return await CDP({ target: version.webSocketDebuggerUrl });
+    }
+  } catch {
+    // Fall back for test doubles and older chrome-remote-interface versions.
+  }
+  return await CDP({ port: CDP_PORT });
 }
 
 /**

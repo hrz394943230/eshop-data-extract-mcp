@@ -50,6 +50,8 @@ describe('callMtop', () => {
     expect(call.expression).toContain('"mtop.any"');
     expect(call.expression).toContain('"1.0"');
     expect(call.expression).toContain('"foo":"bar"');
+    expect(call.expression).toContain('Promise.race');
+    expect(call.expression).toContain('setTimeout');
     // 关键：不能注入 type: 'json'（那是 HTTP 方法字段，会触发 UNEXCEPT_REQUEST）
     expect(call.expression).not.toMatch(/type:\s*['"]json['"]/);
   });
@@ -122,6 +124,20 @@ describe('callMtop', () => {
       expect.fail('should throw');
     } catch (e) {
       expect((e as TaobaoError).code).toBe('API_ERROR');
+    }
+  });
+
+  it('页面内 mtop 超时 → 抛 NETWORK，避免 Inspector 一直等待', async () => {
+    runtimeEvaluate.mockResolvedValue({
+      result: { value: { ok: false, timeout: true } },
+    });
+
+    try {
+      await callMtop('mtop.any', '1.0', {});
+      expect.fail('should throw');
+    } catch (e) {
+      expect((e as TaobaoError).code).toBe('NETWORK');
+      expect((e as TaobaoError).message).toContain('lib.mtop 请求超时');
     }
   });
 });

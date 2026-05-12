@@ -57,6 +57,34 @@ export async function loadCookieSnapshot(platformId: string): Promise<StoredCook
   return loadLatestCookie(platformId);
 }
 
+export async function loadLatestTaobaoBuyerCookie(): Promise<StoredCookie | null> {
+  try {
+    const dir = cookieDir('taobao');
+    const files = await fs.readdir(dir);
+    const jsonFiles = files.filter((f) => f.endsWith('.json'));
+    if (jsonFiles.length === 0) return null;
+
+    let latest: StoredCookie | null = null;
+    let latestTime = 0;
+
+    for (const file of jsonFiles) {
+      const content = await fs.readFile(`${dir}/${file}`, 'utf-8');
+      const raw = JSON.parse(content) as Record<string, unknown>;
+      const data = hydrateLegacyCookie(raw);
+      if (data.authSource !== 'tb_login') continue;
+      const time = new Date(data.updatedAt).getTime();
+      if (time > latestTime) {
+        latestTime = time;
+        latest = data;
+      }
+    }
+
+    return latest;
+  } catch {
+    return null;
+  }
+}
+
 // --- 校验与刷新 ---
 
 export interface GetValidCookieOptions {
@@ -198,11 +226,12 @@ export async function loginAndExtract(): Promise<LoginResult> {
     };
   }
 
-  // 遍历所有已注册平台，逐个提取 cookie
+  // 阿里妈妈登录只负责商家侧平台。淘宝 C 端必须通过 tb_login
+  // 单独保存买家 cookie，避免商家账号 cookie 覆盖淘宝买家态。
   const platformStatuses: PlatformLoginStatus[] = [];
   let primaryAccountId = '';
 
-  for (const platform of PLATFORMS) {
+  for (const platform of PLATFORMS.filter((p) => p.id !== 'taobao')) {
     const status = await extractForPlatform(platform);
     platformStatuses.push(status);
     if (status.success && !primaryAccountId) {
@@ -256,6 +285,7 @@ async function extractForPlatform(platform: import('./platform.js').PlatformDef)
     await saveCookie({
       platformId: platform.id,
       accountId,
+      authSource: 'alimama_login',
       cookieString,
       csrfId,
       tokens,
@@ -329,6 +359,7 @@ export async function taobaoLogin(): Promise<LoginResult> {
     await saveCookie({
       platformId: 'taobao',
       accountId,
+      authSource: 'tb_login',
       cookieString,
       csrfId: '',
       tokens,
