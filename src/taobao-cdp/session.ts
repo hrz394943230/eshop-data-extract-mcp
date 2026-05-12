@@ -12,8 +12,7 @@
 
 import CDP from 'chrome-remote-interface';
 import { CDP_PORT } from '../config.js';
-import { isCdpAvailable } from '../cookie/cdp.js';
-import { launchChrome } from '../cookie/chrome-launcher.js';
+import { connectBrowserTarget, ensureCdpAvailable } from '../cookie/cdp.js';
 import { getPlatform } from '../cookie/platform-registry.js';
 import { loadLatestTaobaoBuyerCookie } from '../cookie/manager.js';
 import { TaobaoError } from '../taobao/api/errors.js';
@@ -22,10 +21,6 @@ export const WORKER_TAB_URL = 'https://www.taobao.com/#eshop-mcp-taobao-worker';
 
 /** 页面加载 + lib.mtop 就绪超时 */
 const READY_TIMEOUT_MS = 20_000;
-/** Chrome 启动后首次 CDP 可用轮询 */
-const CDP_BOOT_TIMEOUT_MS = 15_000;
-const CDP_POLL_INTERVAL_MS = 500;
-
 export interface WorkerSession {
   client: CDP.Client;
   targetId: string;
@@ -71,7 +66,7 @@ export async function disposeWorkerTab(): Promise<void> {
 async function createSession(): Promise<WorkerSession> {
   await ensureChromeUp();
 
-  const { browserContextId, targetId } = await createIsolatedWorkerTarget();
+  const { browserContextId, targetId } = await createIsolatedWorkerTargetWithCookies();
 
   const client = await CDP({ port: CDP_PORT, target: targetId });
 
@@ -79,9 +74,8 @@ async function createSession(): Promise<WorkerSession> {
     await client.Runtime.enable();
     await client.Network.enable();
     await client.Page.enable();
-    await injectTaobaoCookies(client);
 
-    // 导航到 taobao 域并等 lib.mtop 就绪
+    // target 创建时已直接落到 taobao 域；这里只等待 lib.mtop 就绪。
     await waitForLibMtop(client);
     await markWorkerTab(client);
 
@@ -94,38 +88,42 @@ async function createSession(): Promise<WorkerSession> {
 }
 
 async function ensureChromeUp(): Promise<void> {
-  if (await isCdpAvailable()) return;
-
-  launchChrome();
-
-  const deadline = Date.now() + CDP_BOOT_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (await isCdpAvailable()) return;
-    await sleep(CDP_POLL_INTERVAL_MS);
-  }
+  if (await ensureCdpAvailable()) return;
   throw new TaobaoError('NETWORK', `CDP 端口 ${CDP_PORT} 启动超时，请手动启动 Chrome`);
 }
 
-async function createIsolatedWorkerTarget(): Promise<{
+async function createIsolatedWorkerTargetWithCookies(): Promise<{
   browserContextId?: string;
   targetId: string;
 }> {
-  const client = await connectBrowserClient();
+  const client = await connectBrowserTarget();
   try {
     const target = client.Target as any;
     const context = await target.createBrowserContext?.();
     const browserContextId = context?.browserContextId as string | undefined;
-    const { targetId } = await client.Target.createTarget({
-      url: 'about:blank',
-      ...(browserContextId ? { browserContextId } : {}),
-    });
-    return { browserContextId, targetId };
+    try {
+      await injectTaobaoCookies(client, browserContextId);
+
+      const { targetId } = await client.Target.createTarget({
+        url: WORKER_TAB_URL,
+        ...(browserContextId ? { browserContextId } : {}),
+      });
+      return { browserContextId, targetId };
+    } catch (err) {
+      if (browserContextId) {
+        await target.disposeBrowserContext?.({ browserContextId }).catch(() => {});
+      }
+      throw err;
+    }
   } finally {
     await client.close().catch(() => {});
   }
 }
 
-async function injectTaobaoCookies(client: CDP.Client): Promise<void> {
+async function injectTaobaoCookies(
+  client: CDP.Client,
+  browserContextId?: string,
+): Promise<void> {
   const cookie = await loadLatestTaobaoBuyerCookie();
   if (!cookie) {
     throw new TaobaoError(
@@ -154,12 +152,15 @@ async function injectTaobaoCookies(client: CDP.Client): Promise<void> {
     throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 为空，请先调用 tb_login 登录个人淘宝账号');
   }
 
-  await (client.Network as any).setCookies({ cookies });
+  await (client.Storage as any).setCookies({
+    cookies,
+    ...(browserContextId ? { browserContextId } : {}),
+  });
 }
 
 async function disposeBrowserContext(browserContextId?: string): Promise<void> {
   if (!browserContextId) return;
-  const client = await connectBrowserClient();
+  const client = await connectBrowserTarget();
   try {
     await (client.Target as any).disposeBrowserContext?.({ browserContextId });
   } finally {
@@ -167,20 +168,10 @@ async function disposeBrowserContext(browserContextId?: string): Promise<void> {
   }
 }
 
-async function connectBrowserClient(): Promise<CDP.Client> {
-  try {
-    const version = await (CDP as any).Version({ port: CDP_PORT });
-    if (version?.webSocketDebuggerUrl) {
-      return await CDP({ target: version.webSocketDebuggerUrl });
-    }
-  } catch {
-    // Fall back for test doubles and older chrome-remote-interface versions.
-  }
-  return await CDP({ port: CDP_PORT });
-}
-
 /**
- * 等到 window.lib.mtop 就绪。若当前不在 taobao 域（例如被用户改过），主动导航一次。
+ * 等到 window.lib.mtop 就绪。
+ * worker target 创建时已经直接落到 WORKER_TAB_URL；这里不再二次 navigate，
+ * 避免用户看到多余的空白页/刷新过程。
  */
 async function waitForLibMtop(client: CDP.Client): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
@@ -199,16 +190,6 @@ async function waitForLibMtop(client: CDP.Client): Promise<void> {
 
   if (await probe()) return;
 
-  // 主动导航 + 等 load
-  await client.Page.navigate({ url: WORKER_TAB_URL });
-  await Promise.race([
-    client.Page.loadEventFired(),
-    sleep(READY_TIMEOUT_MS).then(() => {
-      throw new TaobaoError('API_ERROR', 'worker tab 加载超时');
-    }),
-  ]);
-
-  // load 后阿里的 mtopjs 可能还要几百 ms 才挂到 window.lib
   while (Date.now() < deadline) {
     if (await probe()) return;
     await sleep(200);

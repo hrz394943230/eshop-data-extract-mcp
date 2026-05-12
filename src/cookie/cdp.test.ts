@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // ── mock chrome-remote-interface ──
 
 const mockPageBringToFront = vi.fn().mockResolvedValue(undefined);
+const mockLaunchChrome = vi.fn();
 
 /** 浏览器级连接（无 target 参数） */
 function createMockBrowserClient() {
@@ -59,6 +60,10 @@ vi.mock('./cdp-wxt-csrf.js', () => ({
   extractWxtCsrfFromPage: vi.fn().mockResolvedValue(''),
 }));
 
+vi.mock('./chrome-launcher.js', () => ({
+  launchChrome: mockLaunchChrome,
+}));
+
 // ── helpers ──
 
 function makePlatformDef(overrides: Partial<import('./platform.js').PlatformDef> = {}) {
@@ -78,6 +83,7 @@ beforeEach(() => {
   mockBrowserClient = createMockBrowserClient();
   mockPageClient = createMockPageClient();
   mockPageBringToFront.mockReset().mockResolvedValue(undefined);
+  mockLaunchChrome.mockReset();
   cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
     if (opts?.target) return Promise.resolve(mockPageClient);
     return Promise.resolve(mockBrowserClient);
@@ -104,6 +110,25 @@ describe('isCdpAvailable', () => {
     cdpConnectFn = vi.fn().mockRejectedValue(new Error('Connection refused'));
     const { isCdpAvailable } = await import('./cdp.js');
     expect(await isCdpAvailable()).toBe(false);
+  });
+});
+
+describe('ensureCdpAvailable', () => {
+  it('CDP 已可用时不启动 Chrome', async () => {
+    const { ensureCdpAvailable } = await import('./cdp.js');
+
+    await expect(ensureCdpAvailable()).resolves.toBe(true);
+    expect(mockLaunchChrome).not.toHaveBeenCalled();
+  });
+
+  it('CDP 不可用时启动 Chrome 并等待端口恢复', async () => {
+    cdpConnectFn = vi.fn()
+      .mockRejectedValueOnce(new Error('Connection refused'))
+      .mockResolvedValueOnce(mockBrowserClient);
+    const { ensureCdpAvailable } = await import('./cdp.js');
+
+    await expect(ensureCdpAvailable()).resolves.toBe(true);
+    expect(mockLaunchChrome).toHaveBeenCalledOnce();
   });
 });
 

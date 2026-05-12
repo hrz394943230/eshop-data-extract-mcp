@@ -9,10 +9,10 @@ let mockAccountId = 'test-user';
 // 在 import 被测模块前，先 mock 依赖
 vi.mock('./cdp.js', () => ({
   isCdpAvailable: vi.fn().mockResolvedValue(false),
+  ensureCdpAvailable: vi.fn().mockResolvedValue(false),
   extractCookies: vi.fn(),
   openPage: vi.fn(),
   waitForLogin: vi.fn(),
-  launchChrome: vi.fn(),
   taobaoIsolatedLogin: vi.fn(),
 }));
 
@@ -311,8 +311,8 @@ describe('淘宝买家 cookie 来源', () => {
   it('taobaoLogin 保存的 cookie 标记为 tb_login 来源', async () => {
     mockAccessValid = true;
     mockAccountId = 'buyer';
-    const { isCdpAvailable, taobaoIsolatedLogin } = await import('./cdp.js');
-    (isCdpAvailable as any).mockResolvedValue(true);
+    const { ensureCdpAvailable, taobaoIsolatedLogin } = await import('./cdp.js');
+    (ensureCdpAvailable as any).mockResolvedValue(true);
     (taobaoIsolatedLogin as any).mockResolvedValue({
       cookies: [{ name: 'unb', value: 'buyer', domain: '.taobao.com', path: '/', expires: 0 }],
       cookieString: 'unb=buyer',

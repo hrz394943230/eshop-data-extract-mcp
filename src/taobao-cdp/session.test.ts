@@ -14,11 +14,18 @@ const loadLatestTaobaoBuyerCookie = vi.fn();
 const checkAccess = vi.fn();
 
 vi.mock('../cookie/cdp.js', () => ({
-  isCdpAvailable: vi.fn().mockResolvedValue(true),
-}));
-
-vi.mock('../cookie/chrome-launcher.js', () => ({
-  launchChrome: vi.fn(),
+  ensureCdpAvailable: vi.fn().mockResolvedValue(true),
+  connectBrowserTarget: vi.fn(async () => ({
+    Target: {
+      createBrowserContext,
+      disposeBrowserContext,
+      createTarget,
+    },
+    Storage: {
+      setCookies,
+    },
+    close: rootClose,
+  })),
 }));
 
 vi.mock('../cookie/manager.js', () => ({
@@ -41,7 +48,6 @@ vi.mock('chrome-remote-interface', () => {
         },
         Network: {
           enable: vi.fn(),
-          setCookies,
         },
         Page: {
           enable: vi.fn(),
@@ -57,6 +63,9 @@ vi.mock('chrome-remote-interface', () => {
         createBrowserContext,
         disposeBrowserContext,
         createTarget,
+      },
+      Storage: {
+        setCookies,
       },
       close: rootClose,
     };
@@ -120,7 +129,7 @@ describe('ensureWorkerTab', () => {
 
     expect(createBrowserContext).toHaveBeenCalledOnce();
     expect(createTarget).toHaveBeenCalledWith({
-      url: 'about:blank',
+      url: 'https://www.taobao.com/#eshop-mcp-taobao-worker',
       browserContextId: 'ctx-1',
     });
     expect(loadLatestTaobaoBuyerCookie).toHaveBeenCalledOnce();
@@ -141,10 +150,9 @@ describe('ensureWorkerTab', () => {
           expires: 1999999999,
         },
       ],
+      browserContextId: 'ctx-1',
     });
-    expect(pageNavigate).toHaveBeenCalledWith({
-      url: 'https://www.taobao.com/#eshop-mcp-taobao-worker',
-    });
+    expect(pageNavigate).not.toHaveBeenCalled();
     expect(session.browserContextId).toBe('ctx-1');
   });
 
@@ -154,6 +162,7 @@ describe('ensureWorkerTab', () => {
     await expect(ensureWorkerTab()).rejects.toMatchObject({
       code: 'AUTH_EXPIRED',
     } satisfies Partial<TaobaoError>);
+    expect(createTarget).not.toHaveBeenCalled();
     expect(pageNavigate).not.toHaveBeenCalled();
     expect(disposeBrowserContext).toHaveBeenCalledWith({ browserContextId: 'ctx-1' });
   });

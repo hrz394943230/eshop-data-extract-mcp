@@ -3,12 +3,12 @@ import { cookieDir, cookiePath, ensureDir } from '../storage/paths.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
 import {
   isCdpAvailable,
+  ensureCdpAvailable,
   extractCookies,
   openPage,
   waitForLogin,
   taobaoIsolatedLogin,
 } from './cdp.js';
-import { launchChrome } from './chrome-launcher.js';
 import type { StoredCookie } from './types.js';
 import { hydrateLegacyCookie } from './types.js';
 
@@ -200,17 +200,13 @@ export interface RefreshResult {
  * 阿里妈妈生态统一登录：拉起 Chrome → 用户完成 SSO → 遍历所有平台提取 cookie。
  */
 export async function loginAndExtract(): Promise<LoginResult> {
-  if (!(await isCdpAvailable())) {
-    launchChrome();
-    await new Promise((r) => setTimeout(r, 3000));
-    if (!(await isCdpAvailable())) {
-      return {
-        success: false,
-        accountId: '',
-        message: 'CDP_UNAVAILABLE: 无法启动 Chrome，请手动启动带调试端口的 Chrome',
-        platforms: [],
-      };
-    }
+  if (!(await ensureCdpAvailable())) {
+    return {
+      success: false,
+      accountId: '',
+      message: 'CDP_UNAVAILABLE: 无法启动 Chrome，请手动启动带调试端口的 Chrome',
+      platforms: [],
+    };
   }
 
   await openPage('https://one.alimama.com');
@@ -315,17 +311,13 @@ async function extractForPlatform(platform: import('./platform.js').PlatformDef)
  * 不影响主上下文中的 DMP/WXT 卖家登录态。
  */
 export async function taobaoLogin(): Promise<LoginResult> {
-  if (!(await isCdpAvailable())) {
-    launchChrome();
-    await new Promise((r) => setTimeout(r, 3000));
-    if (!(await isCdpAvailable())) {
-      return {
-        success: false,
-        accountId: '',
-        message: 'CDP_UNAVAILABLE: 无法启动 Chrome，请手动启动带调试端口的 Chrome',
-        platforms: [],
-      };
-    }
+  if (!(await ensureCdpAvailable())) {
+    return {
+      success: false,
+      accountId: '',
+      message: 'CDP_UNAVAILABLE: 无法启动 Chrome，请手动启动带调试端口的 Chrome',
+      platforms: [],
+    };
   }
 
   const platform = getPlatform('taobao');

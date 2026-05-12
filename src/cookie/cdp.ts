@@ -3,6 +3,10 @@ import { CDP_PORT } from '../config.js';
 import type { PlatformDef } from './platform.js';
 import type { CookieEntry } from './types.js';
 import { extractWxtCsrfFromPage } from './cdp-wxt-csrf.js';
+import { launchChrome } from './chrome-launcher.js';
+
+const CDP_BOOT_TIMEOUT_MS = 15_000;
+const CDP_POLL_INTERVAL_MS = 500;
 
 export async function isCdpAvailable(): Promise<boolean> {
   try {
@@ -12,6 +16,33 @@ export async function isCdpAvailable(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function ensureCdpAvailable(
+  timeoutMs = CDP_BOOT_TIMEOUT_MS,
+): Promise<boolean> {
+  if (await isCdpAvailable()) return true;
+
+  launchChrome();
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await isCdpAvailable()) return true;
+    await sleep(CDP_POLL_INTERVAL_MS);
+  }
+  return false;
+}
+
+export async function connectBrowserTarget(): Promise<CDP.Client> {
+  try {
+    const version = await (CDP as any).Version({ port: CDP_PORT });
+    if (version?.webSocketDebuggerUrl) {
+      return await CDP({ target: version.webSocketDebuggerUrl });
+    }
+  } catch {
+    // Fall back for test doubles and older chrome-remote-interface versions.
+  }
+  return await CDP({ port: CDP_PORT });
 }
 
 /**
@@ -195,18 +226,6 @@ export async function taobaoIsolatedLogin(
   }
 }
 
-async function connectBrowserTarget(): Promise<CDP.Client> {
-  try {
-    const version = await (CDP as any).Version({ port: CDP_PORT });
-    if (version?.webSocketDebuggerUrl) {
-      return await CDP({ target: version.webSocketDebuggerUrl });
-    }
-  } catch {
-    // Fall back for test doubles and older chrome-remote-interface versions.
-  }
-  return await CDP({ port: CDP_PORT });
-}
-
 /**
  * 等待用户完成淘宝登录。
  * 使用已有的 CDP client 轮询检测 unb cookie。
@@ -306,4 +325,8 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
   }
 
   throw new Error('Login timeout: 5 minutes elapsed without detecting login');
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
 }
