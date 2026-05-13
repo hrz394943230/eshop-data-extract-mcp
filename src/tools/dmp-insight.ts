@@ -35,7 +35,7 @@ export const dmpGetGrowDiagnoseSchema = {
   item_id: z.string().describe('商品ID（必填）'),
   benchmark_id: z
     .number()
-    .describe('对标ID（必填，从 dmp_get_benchmark_list 获取）'),
+    .describe('对标ID（必填，从 dmp_get_benchmark_list 获取）。返回 tips 成长诊断文本'),
 };
 
 export async function dmpGetGrowDiagnoseTool(params: {
@@ -48,7 +48,11 @@ export async function dmpGetGrowDiagnoseTool(params: {
 // ─── dmp_get_strategy_diagnose ───
 
 export const dmpGetStrategyDiagnoseSchema = {
-  item_id: z.string().describe('商品ID（必填）'),
+  item_id: z
+    .string()
+    .describe(
+      '商品ID（必填）。返回策略诊断原始数据，含 deliverId, moduleId, strategyCenterId。嵌套 JSON（actionData.moduleValues）已可通过 parseStrategyDiagnose 解析为结构化 bidType, promoScene, suggestions, strategyText',
+    ),
   deliver_ids: z
     .array(z.number())
     .optional()
@@ -74,7 +78,7 @@ export const dmpGetLatestDateSchema = {
   scene_code: z
     .string()
     .optional()
-    .describe('场景码，默认 "goodsSpuCompete"'),
+    .describe('场景码，默认 "goodsSpuCompete"。返回 latestDate'),
 };
 
 export async function dmpGetLatestDateTool(params: {

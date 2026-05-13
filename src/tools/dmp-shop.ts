@@ -19,9 +19,19 @@ export const dmpListShopItemsSchema = {
   life_stage_codes: z
     .string()
     .optional()
-    .describe('生命周期阶段代码，逗号分隔'),
+    .describe('生命周期阶段代码，逗号分隔（2=新品,4=成熟,5=稳定）'),
   page: z.number().optional().describe('页码，默认 1'),
   page_size: z.number().optional().describe('每页数量，默认 20'),
+  sort: z.string().optional().describe('排序字段，如 gmv30d, onlineDays'),
+  order: z.enum(['asc', 'desc']).optional().describe('排序方向，默认 desc'),
+  begin_date: z
+    .string()
+    .optional()
+    .describe('开始日期 YYYY-MM-DD，不传则自动计算（endDate - 180天）'),
+  end_date: z
+    .string()
+    .optional()
+    .describe('结束日期 YYYY-MM-DD，不传则自动获取最新可用日期（T+1）'),
 };
 
 export async function dmpListShopItemsTool(params: {
@@ -32,6 +42,10 @@ export async function dmpListShopItemsTool(params: {
   life_stage_codes?: string;
   page?: number;
   page_size?: number;
+  sort?: string;
+  order?: 'asc' | 'desc';
+  begin_date?: string;
+  end_date?: string;
 }) {
   return await listShopItems({
     cate1Id: params.cate1_id,
@@ -41,5 +55,9 @@ export async function dmpListShopItemsTool(params: {
     lifeStageCodes: params.life_stage_codes,
     page: params.page,
     pageSize: params.page_size,
+    sort: params.sort,
+    order: params.order,
+    beginDate: params.begin_date,
+    endDate: params.end_date,
   });
 }

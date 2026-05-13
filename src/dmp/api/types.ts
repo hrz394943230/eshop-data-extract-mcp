@@ -39,13 +39,43 @@ export interface ShopCategory1 {
 }
 
 export interface ShopItem {
-  itemId: number;
-  itemName: string;
+  id: number;
+  name: string;
+  pictUrl?: string;
+  // 类目
+  cateId?: number;
   cateName?: string;
-  lifeStage?: string;
+  cateLevel1Id?: number;
+  cateLevel2Id?: number;
+  leafCateId?: number;
+  // 价格
   price?: number;
+  reservePrice?: number;
+  // 核心指标
   gmv30d?: number;
-  picUrl?: string;
+  paidIpv30d?: number;
+  amt30day?: number;
+  charge?: number;
+  // 生命周期
+  onlineDays?: number;
+  curStageDays?: number;
+  curStage?: string;
+  curStatge?: number;
+  lifeStage?: string;
+  lifeStageCode?: number;
+  // 排名
+  isNew?: number;
+  potenLevel?: number;
+  itemLevel?: number;
+  amtRank?: number;
+  rankPercent?: number;
+  // 其他
+  uv30d?: number;
+  cartNum30d?: number;
+  collectNum30d?: number;
+  payBuyerCnt30d?: number;
+  payByrCntIndex?: number;
+  onlineDaysBucket?: string;
 }
 
 export interface ShopItemsPage {
@@ -58,19 +88,80 @@ export interface ShopItemsPage {
 export interface ItemInfo {
   id: number;
   name: string;
+  picUrl?: string;
+  // 类目
+  cateId?: number;
   cateName?: string;
-  curStage?: string;
-  curStageDays?: number;
+  cateLevel1Id?: number;
+  cateLevel2Id?: number;
+  leafCateId?: number;
+  // 价格
+  price?: number;
+  reservePrice?: number;
+  // 核心指标
   gmv30d?: number;
-  rankPercent?: number;
+  paidIpv30d?: number;
+  amt30day?: number;
+  charge?: number;
+  // 生命周期
   onlineDays?: number;
+  curStageDays?: number;
+  curStage?: string;
+  curStatge?: number;
+  lifeStage?: string;
+  lifeStageCode?: number;
+  // 排名
+  isNew?: number;
+  potenLevel?: number;
+  itemLevel?: number;
+  amtRank?: number;
+  rankPercent?: number;
+  // 其他
+  updateDate?: string;
+  uv30d?: number;
+  cartNum30d?: number;
+  collectNum30d?: number;
+  payBuyerCnt30d?: number;
+  payByrCntIndex?: number;
+  [key: string]: unknown;
+}
+
+export interface LabelInsight {
+  id?: number;
+  score?: number;
+  shortName?: string;
+  longName?: string;
+  name?: string;
+  value?: string;
+  valueDesc?: string;
+  directionFlag?: number;
+  actionDTO?: {
+    promotionScene?: string;
+    promotionSceneName?: string;
+    sceneLevel1Name?: string;
+    bidType?: number;
+    bidTypeName?: string;
+    optimizeTarget?: string;
+    crowdIds?: number[];
+    crowdNames?: string[];
+    audienceTag?: string;
+    audienceTagName?: string;
+    shortName?: string;
+    longName?: string;
+    targetUrl?: string;
+    actionType?: string;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 }
 
 export interface ItemLabel {
+  id?: number;
   name?: string;
   desc?: string;
-  insightList?: Array<{ shortName?: string; [key: string]: unknown }>;
+  score?: number;
+  directionFlag?: number;
+  insightList?: LabelInsight[];
   [key: string]: unknown;
 }
 
@@ -126,7 +217,97 @@ export interface GrowDiagnoseData {
   [key: string]: unknown;
 }
 
+export interface StrategySuggestion {
+  title?: string;
+  suggestion?: string;
+  [key: string]: unknown;
+}
+
 export interface StrategyDiagnoseData {
+  deliverId?: number;
+  moduleId?: string;
+  strategyCenterId?: string;
+  suggestions?: StrategySuggestion[];
+  text?: string;
+  [key: string]: unknown;
+}
+
+// ─── 策略诊断 — 原始 API 响应嵌套结构 ───
+
+export interface StrategyDiagnoseRaw {
+  traceId?: string;
+  result?: StrategyDiagnoseResult[];
+  pager?: unknown;
+}
+
+export interface StrategyDiagnoseResult {
+  deliverId?: number;
+  moduleId?: number;
+  sortNum?: number;
+  strategyCenterId?: number;
+  businessCode?: string | null;
+  clickRate?: string | null;
+  actionData?: {
+    strategyCenterId?: number;
+    moduleValues?: string;
+  };
+  pidLogDTO?: {
+    deliverId?: number;
+    type?: string;
+    pid?: string;
+    strategyId?: string;
+    valueMap?: {
+      newContent?: string;
+      moduleValues?: string;
+    };
+  };
+}
+
+export interface StrategyModuleData {
+  view?: string;
+  data?: {
+    strategys?: StrategyGroup[];
+  };
+}
+
+export interface StrategyGroup {
+  list?: StrategyItem[];
+  suggestions?: StrategySuggestion[];
+}
+
+export interface StrategyItem {
+  mark?: string;
+  text?: string;
+  buttons?: Array<{
+    type?: string;
+    buttonText?: string;
+    buttonUrl?: string;
+  }>;
+}
+
+export interface StrategyDiagnoseParsed {
+  deliverId: number;
+  moduleId: number;
+  strategyCenterId: number;
+  bidType: string;
+  promoScene: string;
+  suggestions: StrategySuggestion[];
+  strategyText: string;
+}
+
+// ─── 打爆路径：成功品 ───
+
+export interface GrowSuccessItem {
+  itemId?: number;
+  itemTitle?: string;
+  picUrl?: string;
+  shopName?: string;
+  price?: string;
+  [key: string]: unknown;
+}
+
+export interface GrowSuccessItemsData {
+  list?: GrowSuccessItem[];
   [key: string]: unknown;
 }
 
@@ -162,7 +343,13 @@ export interface CompeteDiagnoseData {
 // ─── 报表查询 ───
 
 export interface ReportField {
+  id: number;
   name: string;
+  description?: string;
+  type?: string;
+  format?: string;
+  fuzzy?: string;
+  tempOrder?: number | null;
   [key: string]: unknown;
 }
 
@@ -206,6 +393,90 @@ export interface TableCompareResult {
   rowNames: string[];
   data: Array<Record<string, string | number>>;
 }
+
+/** 推广场景对比增强结果（含派生字段） */
+export interface PromoSceneCompareResult extends TableCompareResult {
+  spend?: { my: number | null; comp: number | null };
+  avg_daily_spend?: { my: number | null; comp: number | null };
+  cvr?: { my: number | null; comp: number | null };
+  stat_days?: number;
+  confidence?: Record<string, 'exact' | 'range' | 'fuzzy' | 'hidden'>;
+}
+
+/** 关键指标字段 ID → 英文名映射 (datasetId=156) */
+export const KEY_METRICS_FIELD_MAP: Record<number, string> = {
+  6813: 'ipv',
+  6894: 'promo_ipv',
+  6893: 'organic_ipv',
+  6986: 'pay_cnt',
+  6896: 'pay_cvr',
+  6895: 'avg_order_value',
+  6897: 'cart_rate',
+};
+
+/** 关键指标英文名 → 中文显示名 */
+export const KEY_METRICS_DISPLAY_NAMES: Record<string, string> = {
+  ipv: 'IPV',
+  promo_ipv: '推广IPV',
+  organic_ipv: '非推广IPV',
+  pay_cnt: '成交笔数',
+  pay_cvr: '支付转化率',
+  avg_order_value: '笔单价',
+  cart_rate: '加购率',
+};
+
+/** 推广场景字段 ID → 英文名映射 (datasetId=160) */
+export const PROMO_SCENE_FIELD_MAP: Record<number, string> = {
+  6911: 'impressions',
+  6985: 'clicks',
+  6910: 'ctr',
+  6909: 'cpc',
+  6984: 'direct_gmv',
+  6908: 'direct_roi',
+};
+
+/** 推广场景英文名 → 中文显示名 */
+export const PROMO_SCENE_DISPLAY_NAMES: Record<string, string> = {
+  impressions: '展现量',
+  clicks: '点击量',
+  ctr: '点击率',
+  cpc: '点击成本',
+  direct_gmv: '直接引导成交金额',
+  direct_roi: '直接ROI',
+};
+
+/** 人群对比字段 ID → 英文名映射 (datasetId=175) */
+export const CROWD_FIELD_MAP: Record<number, string> = {
+  7469: 'crowd_size',
+  7468: 'pay_cnt',
+  7465: 'pay_cvr',
+  7464: 'cart_collect_rate',
+};
+
+/** 人群对比英文名 → 中文显示名 */
+export const CROWD_DISPLAY_NAMES: Record<string, string> = {
+  crowd_size: '人群数',
+  pay_cnt: '成交笔数',
+  pay_cvr: '支付转化率',
+  cart_collect_rate: '收加率',
+};
+
+/** 三周期分桶类型 */
+export type OnlineDaysBucket = 'new_30d' | 'growth_30_60d' | 'mature_60d_plus';
+
+/** 根据 onlineDays 返回分桶 */
+export function bucketByOnlineDays(onlineDays: number): OnlineDaysBucket {
+  if (onlineDays <= 30) return 'new_30d';
+  if (onlineDays <= 60) return 'growth_30_60d';
+  return 'mature_60d_plus';
+}
+
+/** 分桶中文显示名 */
+export const BUCKET_DISPLAY_NAMES: Record<OnlineDaysBucket, string> = {
+  new_30d: '新品期(0-30天)',
+  growth_30_60d: '成长期(30-60天)',
+  mature_60d_plus: '成熟期(60天+)',
+};
 
 // ─── 落盘结构 ───
 

@@ -42,6 +42,7 @@ import {
   dmpCompareKeyMetricsSchema, dmpCompareKeyMetricsTool,
   dmpComparePromoSceneSchema, dmpComparePromoSceneTool,
   dmpCompareCrowdSchema, dmpCompareCrowdTool,
+  dmpGetPromoSceneDetailSchema, dmpGetPromoSceneDetailTool,
 } from './tools/dmp-compare.js';
 
 import { withOutputFormat } from './output-format.js';
@@ -336,7 +337,7 @@ server.tool(
 
 server.tool(
   "dmp_get_compete_subjects",
-  "获取与当前商品存在人群资产争夺的竞品列表及排名。transfer_type=1 查谁在抢你的用户，=2 查用户流向谁。自动保存到 ~/.eshop-mcp/dmp/",
+  "获取与当前商品同品类的成功品列表（打爆路径），返回成功品 ID/标题/店铺/价格，可作为竞品分析对象。自动保存到 ~/.eshop-mcp/dmp/",
   dmpGetCompeteSubjectsSchema,
   withOutputFormat(dmpGetCompeteSubjectsTool, {
     module: 'dmp',
@@ -384,6 +385,17 @@ server.tool(
     module: 'dmp',
     save: true,
     fileNameFn: (p) => `dmp_compare_crowd_${p.my_item_id}_vs_${p.comp_item_id}`,
+  }),
+);
+
+server.tool(
+  "dmp_get_promo_scene_detail",
+  "按推广场景+解决方案（手动出价/智能出价等）拆分的本品 vs 竞品推广效果对比，可指定具体场景（370=人群推广,371=关键词推广,372=全站推广,373=推荐推广）。竞品数据为脱敏范围值。自动保存到 ~/.eshop-mcp/dmp/",
+  dmpGetPromoSceneDetailSchema,
+  withOutputFormat(dmpGetPromoSceneDetailTool, {
+    module: 'dmp',
+    save: true,
+    fileNameFn: (p) => `dmp_promo_detail_${p.my_item_id}_vs_${p.comp_item_id}`,
   }),
 );
 

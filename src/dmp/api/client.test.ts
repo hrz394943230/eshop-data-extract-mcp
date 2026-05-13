@@ -199,7 +199,9 @@ describe('店铺 API', () => {
 
   it('listShopItems 传参正确', async () => {
     setupAuth();
-    const page = { list: [{ itemId: 123, itemName: '连衣裙' }], pager: { total: 1, page: 1 } };
+    // resolveEndDate calls getLatestDate
+    mockFetch.mockResolvedValueOnce(dmpOk('2026-04-14'));
+    const page = { list: [{ id: 123, name: '连衣裙' }], pager: { total: 1, page: 1 } };
     mockFetch.mockResolvedValueOnce(dmpOk(page));
 
     const res = await listShopItems({
@@ -210,20 +212,24 @@ describe('店铺 API', () => {
     });
     expect(res.list).toHaveLength(1);
 
-    const url = mockFetch.mock.calls[1][0] as string;
-    expect(url).toContain('/api/goods/analysis/item/list');
+    const url = mockFetch.mock.calls[2][0] as string;
+    expect(url).toContain('/api/goods/shop/item/list');
     expect(url).toContain('leafCateId=99');
     expect(url).toContain('keyword=');
     expect(url).toContain('page=2');
     expect(url).toContain('pageSize=10');
+    expect(url).toContain('beginDate=');
+    expect(url).toContain('endDate=');
   });
 
   it('listShopItems 无参数时使用默认值', async () => {
     setupAuth();
+    // resolveEndDate calls getLatestDate
+    mockFetch.mockResolvedValueOnce(dmpOk('2026-04-14'));
     mockFetch.mockResolvedValueOnce(dmpOk({ list: [], pager: { total: 0, page: 1 } }));
 
     await listShopItems();
-    const url = mockFetch.mock.calls[1][0] as string;
+    const url = mockFetch.mock.calls[2][0] as string;
     expect(url).toContain('page=1');
     expect(url).toContain('pageSize=20');
     // 不应包含可选参数
@@ -300,7 +306,7 @@ describe('元数据 API', () => {
     expect(res.latestDate).toBe('2026-04-14');
 
     const url = mockFetch.mock.calls[1][0] as string;
-    expect(url).toContain('/api_2/latestDay/dateRange');
+    expect(url).toContain('/api_2/latestDay');
     expect(url).toContain('sceneCode=goodsSpuCompete');
   });
 
@@ -337,7 +343,7 @@ describe('单品洞察 API', () => {
     expect(res.list).toHaveLength(1);
 
     const url = mockFetch.mock.calls[1][0] as string;
-    expect(url).toContain('/api_2/goods/view/overview/v2');
+    expect(url).toContain('/api/goods/analysis/overview/v2');
     expect(url).toContain('subjectType=1');
     expect(url).toContain('subjectId=123');
     expect(url).toContain('endDate=2026-04-14');

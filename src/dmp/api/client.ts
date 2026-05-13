@@ -29,6 +29,10 @@ import type {
   AssetOverviewData,
   GrowDiagnoseData,
   StrategyDiagnoseData,
+  StrategyDiagnoseRaw,
+  StrategyDiagnoseParsed,
+  StrategyModuleData,
+  GrowSuccessItemsData,
   CompeteSubjectsData,
   CompeteDiagnoseData,
 } from './types.js';
@@ -47,9 +51,11 @@ export async function getDmpAuth(): Promise<{
   cookieString: string;
   tbToken: string;
   csrfId: string;
+  xsrfToken: string;
 }> {
   const cookie = await getValidCookie('dmp');
   const tbToken = cookie.tokens?.tbToken ?? '';
+  const xsrfToken = cookie.csrfId ?? '';
 
   if (!cachedCsrfId) {
     // 首次请求：从 loginuserinfo 获取 csrfId
@@ -58,7 +64,11 @@ export async function getDmpAuth(): Promise<{
     const url = `${DMP_API_BASE}/api_2/login/loginuserinfo?${params}`;
 
     const res = await fetch(url, {
-      headers: { ...DMP_HEADERS_BASE, Cookie: cookie.cookieString },
+      headers: {
+        ...DMP_HEADERS_BASE,
+        'X-XSRF-TOKEN': xsrfToken,
+        Cookie: cookie.cookieString,
+      },
     });
     if (!res.ok) throw new Error(`DMP loginuserinfo HTTP ${res.status}`);
     const json = (await res.json()) as DmpResponse<DmpUserInfo>;
@@ -72,6 +82,7 @@ export async function getDmpAuth(): Promise<{
     cookieString: cookie.cookieString,
     tbToken,
     csrfId: cachedCsrfId,
+    xsrfToken,
   };
 }
 
@@ -98,7 +109,7 @@ export async function apiGet<T>(
   path: string,
   extraParams: Record<string, string | number> = {},
 ): Promise<T> {
-  const { cookieString, tbToken, csrfId } = await getDmpAuth();
+  const { cookieString, tbToken, csrfId, xsrfToken } = await getDmpAuth();
   const authParams = buildAuthParams(tbToken, csrfId);
   const params = new URLSearchParams(
     Object.fromEntries(
@@ -113,7 +124,11 @@ export async function apiGet<T>(
   try {
     const res = await limiter.run(() =>
       fetch(url, {
-        headers: { ...DMP_HEADERS_BASE, Cookie: cookieString },
+        headers: {
+          ...DMP_HEADERS_BASE,
+          'X-XSRF-TOKEN': xsrfToken,
+          Cookie: cookieString,
+        },
         signal: controller.signal,
       }),
     );
@@ -136,7 +151,7 @@ export async function apiPost<T>(
   body: Record<string, unknown>,
   extraParams: Record<string, string | number> = {},
 ): Promise<T> {
-  const { cookieString, tbToken, csrfId } = await getDmpAuth();
+  const { cookieString, tbToken, csrfId, xsrfToken } = await getDmpAuth();
   const authParams = buildAuthParams(tbToken, csrfId);
   const params = new URLSearchParams(
     Object.fromEntries(
@@ -155,6 +170,7 @@ export async function apiPost<T>(
         headers: {
           ...DMP_HEADERS_BASE,
           'Content-Type': 'application/json',
+          'X-XSRF-TOKEN': xsrfToken,
           Cookie: cookieString,
         },
         body: JSON.stringify(body),
@@ -191,17 +207,33 @@ export async function listShopItems(opts: {
   lifeStageCodes?: string;
   page?: number;
   pageSize?: number;
+  sort?: string;
+  order?: 'asc' | 'desc';
+  beginDate?: string;
+  endDate?: string;
 } = {}): Promise<ShopItemsPage> {
+  const endDate = opts.endDate || await resolveEndDate();
+  const beginDate = opts.beginDate || (() => {
+    const d = new Date(endDate);
+    d.setDate(d.getDate() - 180);
+    return d.toISOString().split('T')[0];
+  })();
+
   const params: Record<string, string | number> = {
     page: opts.page ?? 1,
     pageSize: opts.pageSize ?? 20,
+    type: 1,
+    beginDate,
+    endDate,
   };
   if (opts.cate1Id) params.cate1Id = opts.cate1Id;
   if (opts.cate2Id) params.cate2Id = opts.cate2Id;
   if (opts.leafCateId) params.leafCateId = opts.leafCateId;
   if (opts.keyword) params.keyword = opts.keyword;
   if (opts.lifeStageCodes) params.lifeStageCodes = opts.lifeStageCodes;
-  return apiGet<ShopItemsPage>(DMP_GW_BASE, '/api/goods/analysis/item/list', params);
+  if (opts.sort) params.sort = opts.sort;
+  if (opts.order) params.order = opts.order;
+  return apiGet<ShopItemsPage>(DMP_GW_BASE, '/api/goods/shop/item/list', params);
 }
 
 // ─── 商品 API ───
@@ -223,7 +255,7 @@ export async function getBenchmarkList(itemId: string): Promise<BenchmarkListDat
 // ─── 元数据 API ───
 
 export async function getLatestDate(sceneCode = 'goodsSpuCompete'): Promise<LatestDateData> {
-  return apiGet<LatestDateData>(DMP_API_BASE, '/api_2/latestDay/dateRange', { sceneCode });
+  return apiGet<LatestDateData>(DMP_API_BASE, '/api_2/latestDay', { sceneCode });
 }
 
 /** 缓存最新可用日期（避免每次 API 调用都请求一次） */
@@ -267,7 +299,7 @@ export async function getAssetOverview(
     endDate,
   };
   if (benchmarkId) params.benchmarkId = benchmarkId;
-  return apiGet<AssetOverviewData>(DMP_API_BASE, '/api_2/goods/view/overview/v2', params);
+  return apiGet<AssetOverviewData>(DMP_GW_BASE, '/api/goods/analysis/overview/v2', params);
 }
 
 export async function getGrowDiagnose(
@@ -290,6 +322,59 @@ export async function getStrategyDiagnose(
     moduleId,
     contextParams: { itemId },
   });
+}
+
+// ─── 策略诊断解析 ───
+
+function safeJsonParse<T>(str: string | undefined | null): T | null {
+  if (!str) return null;
+  try {
+    return JSON.parse(str) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function parseStrategyDiagnose(raw: StrategyDiagnoseRaw): StrategyDiagnoseParsed | null {
+  const first = raw.result?.[0];
+  if (!first) return null;
+
+  const moduleValuesStr =
+    first.actionData?.moduleValues ||
+    first.pidLogDTO?.valueMap?.moduleValues;
+
+  const mod = safeJsonParse<StrategyModuleData>(moduleValuesStr);
+  if (!mod?.data?.strategys?.[0]) return null;
+
+  const group = mod.data.strategys[0];
+  const firstItem = group.list?.[0];
+
+  let bidType = '';
+  let promoScene = '';
+  for (const s of group.suggestions ?? []) {
+    if (s.title?.includes('出价方式') || s.title?.includes('优化目标')) {
+      bidType = s.suggestion ?? '';
+    }
+    if (s.title?.includes('投放场景')) {
+      promoScene = s.suggestion ?? '';
+    }
+  }
+
+  return {
+    deliverId: first.deliverId ?? 0,
+    moduleId: first.moduleId ?? 0,
+    strategyCenterId: first.strategyCenterId ?? 0,
+    bidType,
+    promoScene,
+    suggestions: group.suggestions ?? [],
+    strategyText: firstItem?.text ?? '',
+  };
+}
+
+// ─── 打爆路径：成功品 API ───
+
+export async function getGrowSuccessItems(itemId: string): Promise<GrowSuccessItemsData> {
+  return apiGet<GrowSuccessItemsData>(DMP_GW_BASE, '/api/goods/grow/define/success/load', { itemId });
 }
 
 // ─── 竞争分析 API ───

@@ -19,6 +19,12 @@ import type {
   ReportCell,
   KeyMetricsCompareResult,
   TableCompareResult,
+  PromoSceneCompareResult,
+} from './types.js';
+import {
+  KEY_METRICS_FIELD_MAP,
+  PROMO_SCENE_FIELD_MAP,
+  CROWD_FIELD_MAP,
 } from './types.js';
 
 // ─── Filter Builders ───
@@ -90,18 +96,32 @@ async function queryReport(opts: {
   );
 }
 
+// ─── 数值解析 ───
+
+function parseNumeric(val: string | number | undefined): string | number {
+  if (val === undefined || val === null || val === '-') return '-';
+  const s = String(val);
+  if (s.startsWith('<') || s.startsWith('>') || s.includes('-') || s.includes('~')) return s;
+  const n = parseFloat(s);
+  return isNaN(n) ? s : n;
+}
+
 // ─── TABLE 解析 ───
 
 function parseTableResult(
   result: ReportQueryResult,
-  defaultColNames: string[],
-): TableCompareResult | null {
+  fieldMap: Record<number, string>,
+): TableCompareResult & { _rawValues?: ReportCell[][] } | null {
   if (!result?.TABLE) return null;
   const { columns, rows, values } = result.TABLE;
 
   const colNames = columns?.length
-    ? columns.map((c) => c.cells?.[0]?.field?.name || '')
-    : defaultColNames;
+    ? columns.map((c) => {
+        const field = c.cells?.[0]?.field;
+        if (!field) return '';
+        return fieldMap[field.id] || field.name;
+      })
+    : Object.values(fieldMap);
 
   const rowNames =
     rows?.map((r) => r.cells?.map((c) => c.value).join(' | ') || '') || [];
@@ -113,14 +133,14 @@ function parseTableResult(
       };
       row.forEach((cell: ReportCell, ci: number) => {
         const name = colNames[ci] || `col${ci}`;
-        entry[name] = cell.value ?? '-';
-        if (cell.c_value !== undefined) entry[name + '_comp'] = cell.c_value;
+        entry[name] = parseNumeric(cell.value);
+        if (cell.c_value !== undefined) entry[name + '_comp'] = parseNumeric(cell.c_value);
         if (cell.trend) entry[name + '_trend'] = cell.trend;
       });
       return entry;
     }) || [];
 
-  return { colNames, rowNames, data };
+  return { colNames, rowNames, data, _rawValues: values };
 }
 
 // ─── 公开接口 ───
@@ -168,11 +188,17 @@ export async function queryKeyMetricsCompare(
   if (!result?.INDEX_CARD) return null;
   const my: Record<string, string | number> = {};
   const comp: Record<string, string | number> = {};
-  result.INDEX_CARD.fields?.forEach((f, i) => {
-    const v = result.INDEX_CARD!.values?.[i];
-    my[f.name] = v?.value ?? '-';
-    comp[f.name] = v?.c_value ?? '-';
-  });
+  const fields = result.INDEX_CARD.fields || [];
+  const values = result.INDEX_CARD.values || [];
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    const v = values[i];
+    const key = KEY_METRICS_FIELD_MAP[f.id] || f.name;
+    const myRaw = v?.value ?? '-';
+    const compRaw = v?.c_value ?? '-';
+    my[key] = parseNumeric(myRaw);
+    comp[key] = parseNumeric(compRaw);
+  }
   return { my, comp };
 }
 
@@ -186,7 +212,7 @@ export async function queryPromoSceneCompare(
   compItemId: string,
   startDate: string,
   endDate: string,
-): Promise<TableCompareResult | null> {
+): Promise<PromoSceneCompareResult | null> {
   const result = await queryReport({
     datasetId: 160,
     type: 'TABLE',
@@ -216,7 +242,74 @@ export async function queryPromoSceneCompare(
     filterCompareCondition: JSON.stringify(buildFilter160(startDate, endDate, myItemId)),
   });
 
-  return parseTableResult(result, ['展现量', '点击量', '点击率', '点击成本', '直接引导成交金额', '直接ROI']);
+  const base = parseTableResult(result, PROMO_SCENE_FIELD_MAP);
+  if (!base) return null;
+
+  // 派生计算
+  const { colNames, rowNames, data, _rawValues } = base;
+  const enhanced: PromoSceneCompareResult = { colNames, rowNames, data };
+
+  // stat_days
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  const statDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000) + 1);
+  enhanced.stat_days = statDays;
+
+  // confidence — 根据 c_value 内容判断精度
+  const clicksIdx = colNames.indexOf('clicks');
+  const cpcIdx = colNames.indexOf('cpc');
+  if (_rawValues) {
+    const confidence: Record<string, 'exact' | 'range' | 'fuzzy' | 'hidden'> = {};
+    for (let ci = 0; ci < colNames.length; ci++) {
+      for (const row of _rawValues) {
+        const cv = String(row[ci]?.c_value ?? '');
+        if (cv === '-' || cv === '<10') {
+          confidence[colNames[ci]] = 'hidden';
+        } else if (cv.includes('<') || cv.includes('>') || cv.includes('~')) {
+          confidence[colNames[ci]] = 'range';
+        } else {
+          confidence[colNames[ci]] = 'exact';
+        }
+        break;
+      }
+    }
+    enhanced.confidence = confidence;
+  }
+
+  // spend = clicks × cpc（汇总所有行）
+  let myClicks = 0, myCpc = 0, compClicks = 0, compCpc = 0;
+  if (clicksIdx >= 0 && cpcIdx >= 0) {
+    for (const row of data) {
+      const c = Number(row.clicks) || 0;
+      const p = Number(row.cpc) || 0;
+      const cc = Number(row.clicks_comp) || 0;
+      const cp = Number(row.cpc_comp) || 0;
+      if (!isNaN(c) && !isNaN(p)) { myClicks += c; myCpc += c * p; }
+      if (!isNaN(cc) && !isNaN(cp)) { compClicks += cc; compCpc += cc * cp; }
+    }
+    const mySpend = myClicks > 0 ? myCpc : null;
+    const compSpend = compClicks > 0 ? compCpc : null;
+    enhanced.spend = { my: mySpend, comp: compSpend };
+    enhanced.avg_daily_spend = {
+      my: mySpend !== null ? mySpend / statDays : null,
+      comp: compSpend !== null ? compSpend / statDays : null,
+    };
+  }
+
+  // cvr — 自动调 key_metrics 取 pay_cvr
+  try {
+    const metrics = await queryKeyMetricsCompare(myItemId, compItemId, startDate, endDate);
+    if (metrics) {
+      enhanced.cvr = {
+        my: metrics.my.pay_cvr != null ? Number(metrics.my.pay_cvr) || null : null,
+        comp: metrics.comp.pay_cvr != null ? Number(metrics.comp.pay_cvr) || null : null,
+      };
+    }
+  } catch {
+    // key_metrics 不可用时跳过
+  }
+
+  return enhanced;
 }
 
 /**
@@ -257,5 +350,89 @@ export async function queryCrowdCompare(
     filterCompareCondition: JSON.stringify(buildFilter175(startDate, endDate, String(compItemId))),
   });
 
-  return parseTableResult(result, ['人群数', '成交笔数', '支付转化率', '收加率']);
+  return parseTableResult(result, CROWD_FIELD_MAP);
+}
+
+// ─── 推广场景策略明细（按解决方案拆分） ───
+
+/** 场景ID → 场景名称映射 */
+export const SCENE_ID_MAP: Record<string, string> = {
+  '370': '人群推广',
+  '371': '关键词推广',
+  '372': '全站推广',
+  '373': '推荐推广',
+};
+
+/** 解决方案名称字段 (fieldId=6900) → 英文名映射 */
+const PROMO_DETAIL_FIELD_MAP: Record<number, string> = {
+  ...PROMO_SCENE_FIELD_MAP,
+  6912: 'spend',
+};
+
+/**
+ * 推广场景策略明细（按解决方案拆分）
+ * datasetId=160, type=TABLE
+ * 与 queryPromoSceneCompare 的区别：
+ *   - rowList 增加 fieldId=6900（解决方案名称），按出价方式/解决方案分行
+ *   - filterCondition 增加 fieldId=6903（一级场景ID），可指定具体场景
+ */
+export async function queryPromoSceneDetail(
+  myItemId: string,
+  compItemId: string,
+  startDate: string,
+  endDate: string,
+  sceneId?: string,
+): Promise<TableCompareResult | null> {
+  // 构建 filter — 基础 filter 与 queryPromoSceneCompare 相同
+  const baseFilter = buildFilter160(startDate, endDate, String(compItemId));
+
+  // 如果指定了 sceneId，追加一级场景ID筛选
+  if (sceneId) {
+    baseFilter.push({
+      gmtModified: '2026-04-09', displayRules: null, description: '一级场景ID',
+      type: 'dim', shown: 'Y', conditionRequired: 0, datasetId: 160, alias: null,
+      expressionType: null, id: 6903, mainbody: null, hasAuth: null,
+      expression: 'scene_level1_id', dataFormat: 'yyyyMMdd', changeType: null,
+      dataType: 'number', format: null, check: null, gmtCreate: '2025-11-04',
+      displayType: 'MULTI_SELECTOR', checkTime: null,
+      aggrMethod: '["SUM","AVG","MAX","MIN","DISTINCT_COUNT","COUNT"]',
+      name: '一级场景ID', secLevel: null, categoryId: null, status: 1,
+      fieldId: 6903, values: [sceneId],
+    });
+  }
+
+  const result = await queryReport({
+    datasetId: 160,
+    type: 'TABLE',
+    chartConf: JSON.stringify({
+      alignType: 'left',
+      displayType: 'tile',
+      displayTotal: false,
+      mergeRowCell: false,
+      fuzzyConfig: { base: true },
+    }),
+    conf: JSON.stringify({
+      columnList: [],
+      conditionList: sceneId
+        ? [{ fieldId: 6902 }, { fieldId: 6903 }, { fieldId: 6914 }]
+        : [{ fieldId: 6902 }, { fieldId: 6914 }],
+      indexList: [
+        { aggr: 'SUM', fieldId: 6911, format: null, fuzzy: 'fineGrainedDataGeneralization' },
+        { aggr: 'SUM', fieldId: 6985, format: null, fuzzy: 'fineGrainedDataGeneralization' },
+        { aggr: 'SUM', fieldId: 6910, format: 'ROUND_OFF_1_PERCENT', fuzzy: 'percentageGeneralization' },
+        { aggr: 'SUM', fieldId: 6909, format: 'ROUND_OFF_1', fuzzy: 'smallScaleDataGeneralization' },
+        { aggr: 'SUM', fieldId: 6984, format: null, fuzzy: 'fineGrainedDataGeneralization' },
+        { aggr: 'SUM', fieldId: 6908, format: 'ROUND_OFF_2', fuzzy: 'smallScaleDataGeneralization' },
+      ],
+      rowList: [
+        { fieldId: 6907, format: null },
+        { fieldId: 6900, format: null },
+      ],
+      userPageSize: 50,
+    }),
+    filterCondition: JSON.stringify(baseFilter),
+    filterCompareCondition: JSON.stringify(buildFilter160(startDate, endDate, myItemId)),
+  });
+
+  return parseTableResult(result, PROMO_DETAIL_FIELD_MAP);
 }

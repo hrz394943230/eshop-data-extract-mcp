@@ -10,7 +10,7 @@ vi.mock('../dmp/index.js', () => ({
     { cate1Id: 1, cate1Name: '女装', children: [{ cate2Id: 10, cate2Name: '裙装' }] },
   ]),
   listShopItems: vi.fn().mockResolvedValue({
-    list: [{ itemId: 123, itemName: '连衣裙', lifeStage: '成长期' }],
+    list: [{ id: 123, name: '连衣裙', lifeStage: '成长期' }],
     pager: { total: 1, page: 1 },
   }),
   getItemInfo: vi.fn().mockResolvedValue({
@@ -34,26 +34,37 @@ vi.mock('../dmp/index.js', () => ({
   getStrategyDiagnose: vi.fn().mockResolvedValue({ diagnose: '策略合理' }),
   getCompeteSubjects: vi.fn().mockResolvedValue({
     list: [
-      { itemId: 888, itemTitle: '竞品A', shopName: '竞品店', rank: 1 },
-      { itemId: 999, itemTitle: '竞品B', shopName: '竞品店2', rank: 2 },
+      { itemId: 888, itemTitle: '成功品A', shopName: '成功店铺', price: '99.00' },
+      { itemId: 999, itemTitle: '成功品B', shopName: '成功店铺2', price: '199.00' },
+    ],
+  }),
+  getGrowSuccessItems: vi.fn().mockResolvedValue({
+    list: [
+      { itemId: 888, itemTitle: '成功品A', shopName: '成功店铺', price: '99.00' },
+      { itemId: 999, itemTitle: '成功品B', shopName: '成功店铺2', price: '199.00' },
     ],
   }),
   getCompeteDiagnose: vi.fn().mockResolvedValue({
     list: [{ name: '竞争力', desc: '偏弱' }],
   }),
   queryKeyMetricsCompare: vi.fn().mockResolvedValue({
-    my: { IPV: 5000, '支付转化率': '2.5%' },
-    comp: { IPV: '3000-8000', '支付转化率': '2%-3%' },
+    my: { ipv: 5000, pay_cvr: 0.025 },
+    comp: { ipv: '3000-8000', pay_cvr: '2%-3%' },
   }),
   queryPromoSceneCompare: vi.fn().mockResolvedValue({
-    colNames: ['展现量', '点击量'],
+    colNames: ['impressions', 'clicks'],
     rowNames: ['关键词推广'],
-    data: [{ _row: '关键词推广', '展现量': 5000, '展现量_comp': '3000-8000' }],
+    data: [{ _row: '关键词推广', impressions: 5000, impressions_comp: '3000-8000' }],
   }),
   queryCrowdCompare: vi.fn().mockResolvedValue({
-    colNames: ['人群数', '成交笔数'],
+    colNames: ['crowd_size', 'pay_cnt'],
     rowNames: ['宝贝新客'],
-    data: [{ _row: '宝贝新客', '人群数': 1200, '人群数_comp': '800-1500' }],
+    data: [{ _row: '宝贝新客', crowd_size: 1200, crowd_size_comp: '800-1500' }],
+  }),
+  queryPromoSceneDetail: vi.fn().mockResolvedValue({
+    colNames: ['impressions', 'clicks'],
+    rowNames: ['关键词推广 | 手动出价'],
+    data: [{ _row: '关键词推广 | 手动出价', impressions: 3000, impressions_comp: '1000-5000' }],
   }),
 }));
 
@@ -71,6 +82,7 @@ import {
   dmpCompareKeyMetricsTool,
   dmpComparePromoSceneTool,
   dmpCompareCrowdTool,
+  dmpGetPromoSceneDetailTool,
 } from './dmp-compare.js';
 
 // ═══════════════════════════════════════════════════════
@@ -91,7 +103,7 @@ describe('JSON 直接返回工具', () => {
       page: 1,
     });
     expect(res.list).toHaveLength(1);
-    expect(res.list[0].itemName).toBe('连衣裙');
+    expect(res.list[0].name).toBe('连衣裙');
   });
 
   it('dmp_get_item_info 返回商品信息', async () => {
@@ -153,11 +165,11 @@ describe('返回原始数据的工具', () => {
     expect(res.list[1].laminationName).toBe('兴趣');
   });
 
-  it('dmp_get_compete_subjects 返回原始 API 数据', async () => {
+  it('dmp_get_compete_subjects 返回成功品列表', async () => {
     const res = await dmpGetCompeteSubjectsTool({ item_id: '456' });
 
     expect(res.list).toHaveLength(2);
-    expect(res.list[0].shopName).toBe('竞品店');
+    expect(res.list[0].shopName).toBe('成功店铺');
   });
 
   it('dmp_compare_key_metrics 返回原始 API 数据', async () => {
@@ -168,8 +180,8 @@ describe('返回原始数据的工具', () => {
       end_date: '2026-04-07',
     });
 
-    expect(res.my.IPV).toBe(5000);
-    expect(res.comp.IPV).toBe('3000-8000');
+    expect(res.my.ipv).toBe(5000);
+    expect(res.comp.ipv).toBe('3000-8000');
   });
 
   it('dmp_compare_promo_scene 返回原始 API 数据', async () => {
@@ -191,6 +203,18 @@ describe('返回原始数据的工具', () => {
       end_date: '2026-04-07',
     });
 
-    expect(res.data[0]['人群数']).toBe(1200);
+    expect(res.data[0].crowd_size).toBe(1200);
+  });
+
+  it('dmp_get_promo_scene_detail 返回策略明细', async () => {
+    const res = await dmpGetPromoSceneDetailTool({
+      my_item_id: '111',
+      comp_item_id: '222',
+      start_date: '2026-04-01',
+      end_date: '2026-04-07',
+      scene_id: '371',
+    });
+
+    expect(res.data[0]._row).toBe('关键词推广 | 手动出价');
   });
 });

@@ -110,6 +110,37 @@ async function ensureDmpTab(): Promise<string> {
 }
 
 /**
+ * 通过 CDP 在浏览器中执行 GET fetch
+ */
+export async function cdpGet<T>(url: string): Promise<T> {
+  const wsUrl = await ensureDmpTab();
+  const client = await CDP({ target: wsUrl });
+
+  try {
+    const { Runtime } = client;
+
+    const { result } = await Runtime.evaluate({
+      expression: `(async()=>{try{const r=await fetch("${url}",{method:'GET',headers:{'X-Requested-With':'XMLHttpRequest'},credentials:'include'});const j=await r.json();return JSON.stringify(j)}catch(e){return JSON.stringify({error:e.message})}})()`,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+
+    const parsed = JSON.parse(result.value);
+    if (parsed.error) {
+      throw new Error(`CDP fetch error: ${parsed.error}`);
+    }
+    if (parsed.info?.ok === false) {
+      throw new Error(
+        `DMP API error: ${parsed.info.message || parsed.info.code || 'unknown'} (CDP proxy)`,
+      );
+    }
+    return parsed.data as T;
+  } finally {
+    await client.close();
+  }
+}
+
+/**
  * 通过 CDP 在浏览器中执行 POST fetch
  */
 export async function cdpPost<T>(url: string, body: Record<string, unknown>): Promise<T> {
