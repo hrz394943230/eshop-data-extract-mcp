@@ -327,14 +327,22 @@ export interface StrategyDiagnoseParsed {
 export interface GrowSuccessItem {
   itemId?: number;
   itemTitle?: string;
-  picUrl?: string;
-  shopName?: string;
-  price?: string;
+  itemPictUrl?: string;
+  desc?: string;
   [key: string]: unknown;
+}
+
+export interface GrowSuccessPager {
+  total?: number;
+  pageSize?: number;
+  currentPage?: number;
+  pageNum?: number;
+  position?: number;
 }
 
 export interface GrowSuccessItemsData {
   list?: GrowSuccessItem[];
+  pager?: GrowSuccessPager;
   [key: string]: unknown;
 }
 

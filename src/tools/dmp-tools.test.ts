@@ -15,6 +15,7 @@ vi.mock('../dmp/index.js', () => ({
   }),
   getItemInfo: vi.fn().mockResolvedValue({
     id: 123, name: '连衣裙', cateName: '裙装', curStage: '成长期', curStageDays: 15,
+    cateId: 50011872,
     sellerBcType: 'B', onlineDays: 100, lifeStageCode: 2, gmv30d: 50000,
     gmv30dGrowthRate: 0.05, gmv30dRank: 3, gmv30dRankIncr: 1,
     reservePrice: 199, priceLevel: 2, rankPercent: 0.03,
@@ -52,6 +53,7 @@ vi.mock('../dmp/index.js', () => ({
       { itemId: 888, itemTitle: '成功品A', shopName: '成功店铺', price: '99.00' },
       { itemId: 999, itemTitle: '成功品B', shopName: '成功店铺2', price: '199.00' },
     ],
+    pager: { total: 100, pageSize: 10, currentPage: 1 },
   }),
   getCompeteDiagnose: vi.fn().mockResolvedValue({
     list: [{ name: '竞争力', desc: '偏弱' }],

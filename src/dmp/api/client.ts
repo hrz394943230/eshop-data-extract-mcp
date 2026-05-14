@@ -373,8 +373,33 @@ export function parseStrategyDiagnose(raw: StrategyDiagnoseRaw): StrategyDiagnos
 
 // ─── 打爆路径：成功品 API ───
 
-export async function getGrowSuccessItems(itemId: string): Promise<GrowSuccessItemsData> {
-  return apiGet<GrowSuccessItemsData>(DMP_GW_BASE, '/api/goods/grow/define/success/load', { itemId });
+/** 单页请求 */
+async function fetchSuccessPage(itemId: string, page: number, cateId?: number): Promise<GrowSuccessItemsData> {
+  const params: Record<string, string | number> = {
+    itemId,
+    pageSize: 10,
+    page,
+  };
+  if (cateId) params.cateId = cateId;
+  return apiGet<GrowSuccessItemsData>(DMP_GW_BASE, '/api/goods/grow/define/success/item/list', params);
+}
+
+/** 自动翻页直到凑够 maxCount 条（默认 20） */
+export async function getGrowSuccessItems(itemId: string, maxCount = 20, cateId?: number): Promise<GrowSuccessItemsData> {
+  const first = await fetchSuccessPage(itemId, 1, cateId);
+  const list = first.list ?? [];
+  const total = first.pager?.total ?? list.length;
+
+  let page = 1;
+  while (list.length < maxCount && list.length < total) {
+    page++;
+    const next = await fetchSuccessPage(itemId, page, cateId);
+    const rows = next.list ?? [];
+    if (rows.length === 0) break;
+    list.push(...rows);
+  }
+
+  return { list: list.slice(0, maxCount), pager: { ...first.pager, total } };
 }
 
 // ─── 竞争分析 API ───

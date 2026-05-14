@@ -42,6 +42,8 @@ const TIMEOUT = 30_000;
 
 let hasCookie = false;
 
+const runDmpE2e = process.env.ESHOP_MCP_RUN_DMP_E2E !== 'false';
+
 try {
   const cookie = await getValidCookie('dmp');
   hasCookie = !!cookie?.cookieString;
@@ -49,7 +51,7 @@ try {
   hasCookie = false;
 }
 
-const describeIf = hasCookie ? describe : describe.skip;
+const describeIf = (runDmpE2e && hasCookie) ? describe : describe.skip;
 
 // ─── 测试上下文 ───
 

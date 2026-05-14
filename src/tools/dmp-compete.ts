@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   getGrowSuccessItems,
+  getItemInfo,
   getCompeteDiagnose,
 } from '../dmp/index.js';
 
@@ -8,12 +9,22 @@ import {
 
 export const dmpGetCompeteSubjectsSchema = {
   item_id: z.string().describe('商品ID（必填）。返回打爆路径中已成功的同品类商品列表，可作为竞品分析对象'),
+  max_count: z.number().optional().describe('最大返回数量，默认 20'),
+  cate_id: z.number().optional().describe('叶子类目ID（可选，不传则自动从商品信息获取）'),
 };
 
 export async function dmpGetCompeteSubjectsTool(params: {
   item_id: string;
+  max_count?: number;
+  cate_id?: number;
 }) {
-  return await getGrowSuccessItems(params.item_id);
+  let cateId = params.cate_id;
+  if (!cateId) {
+    const info = await getItemInfo(params.item_id);
+    cateId = info.cateId;
+    if (!cateId) throw new Error('无法获取商品类目ID，请手动传入 cate_id');
+  }
+  return await getGrowSuccessItems(params.item_id, params.max_count, cateId);
 }
 
 // ─── dmp_get_compete_diagnose ───

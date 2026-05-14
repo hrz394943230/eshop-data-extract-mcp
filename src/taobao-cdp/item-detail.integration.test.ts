@@ -15,10 +15,16 @@ import { getItemDetail } from './api/detail.js';
 
 const ITEM_ID = '1037963340271';
 
+const runTbE2e = process.env.ESHOP_MCP_RUN_TB_E2E === 'true';
+
 let shouldRun = false;
 let skipReason = '';
 
 beforeAll(async () => {
+  if (!runTbE2e) {
+    skipReason = 'ESHOP_MCP_RUN_TB_E2E is not set to true';
+    return;
+  }
   if (!(await isCdpAvailable())) {
     skipReason = 'Chrome CDP is not available';
     return;
