@@ -141,7 +141,7 @@ server.tool(
 
 server.tool(
   "get_wxt_plans",
-  "拉取万相台各场景的计划明细（/campaign/horizontal/findPage.json），支持按 scene/date/status/item_id 列表筛选。数据自动保存到 ~/.eshop-mcp/wxt/，超长输出自动截断并附完整数据文件路径。",
+  "拉取万相台各场景的计划明细（/campaign/horizontal/findPage.json），支持按 scene/date/status/item_id 列表筛选",
   getWxtPlansSchema,
   withOutputFormat(getWxtPlansTool, {
     module: 'wxt',
@@ -206,7 +206,7 @@ server.tool(
 
 server.tool(
   "tb_search",
-  `淘宝关键词搜索商品列表（消费者视角），返回商品ID/标题/价格/销量/店铺/发货地等，支持排序和价格筛选。每次返回单页约44条，由 LLM 决定是否翻页。数据自动保存到 ~/.eshop-mcp/taobao/ ${taobaoCdpNote}`.trim(),
+  `淘宝关键词搜索商品列表（消费者视角），返回商品ID/标题/价格/销量/店铺/发货地等，支持排序和价格筛选。每次返回单页约44条，由 LLM 决定是否翻页。${taobaoCdpNote}`.trim(),
   tbSearchSchema,
   withOutputFormat(tbSearchTool, {
     module: 'taobao',
@@ -229,7 +229,7 @@ server.tool(
 
 server.tool(
   "tb_item_reviews",
-  `获取淘宝商品评论（消费者视角），支持好/中/差评和有图筛选，自动翻页。返回评论内容、时间、图片URL、SKU、追评。默认50条，硬上限100条。数据自动保存到 ~/.eshop-mcp/taobao/ ${taobaoCdpNote}`.trim(),
+  `获取淘宝商品评论（消费者视角），支持好/中/差评和有图筛选，自动翻页。返回评论内容、时间、图片URL、SKU、追评。默认50条，硬上限100条。${taobaoCdpNote}`.trim(),
   tbItemReviewsSchema,
   withOutputFormat(tbItemReviewsTool, {
     module: 'taobao',
@@ -310,7 +310,7 @@ server.tool(
 
 server.tool(
   "dmp_get_asset_overview",
-  "获取商品 OVITRW 六层人群资产概览（认知→兴趣→行动→首购→复购→至爱），自动保存到 ~/.eshop-mcp/dmp/",
+  "获取商品 OVITRW 六层人群资产概览（认知→兴趣→行动→首购→复购→至爱）",
   dmpGetAssetOverviewSchema,
   withOutputFormat(dmpGetAssetOverviewTool, {
     module: 'dmp',
@@ -337,7 +337,7 @@ server.tool(
 
 server.tool(
   "dmp_get_compete_subjects",
-  "获取与当前商品同品类的成功品列表（打爆路径），返回成功品 ID/标题/店铺/价格，可作为竞品分析对象。自动保存到 ~/.eshop-mcp/dmp/",
+  "获取与当前商品同品类的成功品列表（打爆路径），返回成功品 ID/标题/店铺/价格，可作为竞品分析对象",
   dmpGetCompeteSubjectsSchema,
   withOutputFormat(dmpGetCompeteSubjectsTool, {
     module: 'dmp',
@@ -357,7 +357,7 @@ server.tool(
 
 server.tool(
   "dmp_compare_key_metrics",
-  "本品 vs 竞品关键经营指标对比（IPV、转化率、客单价、加购率等），竞品数据为脱敏范围值。自动保存到 ~/.eshop-mcp/dmp/",
+  "本品 vs 竞品关键经营指标对比（IPV、转化率、客单价、加购率等），竞品数据为脱敏范围值",
   dmpCompareKeyMetricsSchema,
   withOutputFormat(dmpCompareKeyMetricsTool, {
     module: 'dmp',
@@ -368,7 +368,7 @@ server.tool(
 
 server.tool(
   "dmp_compare_promo_scene",
-  "按推广场景（关键词/全站/人群等）对比本品与竞品的推广效果（展现/点击/ROI），竞品数据为脱敏范围值。自动保存到 ~/.eshop-mcp/dmp/",
+  "按推广场景（关键词/全站/人群等）对比本品与竞品的推广效果（展现/点击/ROI），竞品数据为脱敏范围值",
   dmpComparePromoSceneSchema,
   withOutputFormat(dmpComparePromoSceneTool, {
     module: 'dmp',
@@ -379,7 +379,7 @@ server.tool(
 
 server.tool(
   "dmp_compare_crowd",
-  "对比本品与竞品的人群结构（新老客占比、各人群转化率和加购率），竞品数据为脱敏范围值。自动保存到 ~/.eshop-mcp/dmp/",
+  "对比本品与竞品的人群结构（新老客占比、各人群转化率和加购率），竞品数据为脱敏范围值",
   dmpCompareCrowdSchema,
   withOutputFormat(dmpCompareCrowdTool, {
     module: 'dmp',
@@ -390,7 +390,7 @@ server.tool(
 
 server.tool(
   "dmp_get_promo_scene_detail",
-  "按推广场景+解决方案（手动出价/智能出价等）拆分的本品 vs 竞品推广效果对比，可指定具体场景（370=人群推广,371=关键词推广,372=全站推广,373=推荐推广）。竞品数据为脱敏范围值。自动保存到 ~/.eshop-mcp/dmp/",
+  "按推广场景+解决方案（手动出价/智能出价等）拆分的本品 vs 竞品推广效果对比，可指定具体场景（370=人群推广,371=关键词推广,372=全站推广,373=推荐推广）。竞品数据为脱敏范围值",
   dmpGetPromoSceneDetailSchema,
   withOutputFormat(dmpGetPromoSceneDetailTool, {
     module: 'dmp',
