@@ -3,17 +3,50 @@ import { getItemInfo, getItemLabels, getBenchmarkList } from '../dmp/index.js';
 
 // ─── dmp_get_item_info ───
 
+/** 始终输出的核心字段 */
+const ITEM_INFO_CORE_FIELDS = [
+  'id', 'name', 'detailUrl', 'pictUrl', 'reservePrice',
+  'cateId', 'cateName', 'cateLevel1Id', 'cateLevel2Id', 'sellerBcType',
+  'onlineDays', 'lifeStageCode', 'curStatge', 'curStageDays',
+  'gmv30d', 'gmv30dGrowthRate', 'gmv30dRank', 'gmv30dRankIncr',
+  'rankPercent', 'ipv30day', 'priceLevel', 'hotItemLabel', 'superTop',
+  'attribute', 'amtRank', 'amt30DayAvg',
+] as const;
+
+const CORE_FIELD_SET = new Set<string>(ITEM_INFO_CORE_FIELDS);
+
+/** 精简商品信息：核心字段始终输出，扩展字段仅输出非空值 */
+function compactItemInfo(raw: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+
+  for (const key of ITEM_INFO_CORE_FIELDS) {
+    if (key in raw) result[key] = raw[key];
+  }
+
+  for (const [key, value] of Object.entries(raw)) {
+    if (CORE_FIELD_SET.has(key)) continue;
+    if (value === null || value === undefined) continue;
+    if (typeof value === 'number' && value === 0) continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    if (typeof value === 'string' && value === '') continue;
+    result[key] = value;
+  }
+
+  return result;
+}
+
 export const dmpGetItemInfoSchema = {
   item_id: z
     .string()
     .optional()
     .describe(
-      '商品ID，不传则返回 DMP 当前选中的商品。返回字段：id, name, picUrl, cateId, cateName, cateLevel1Id, cateLevel2Id, leafCateId, price, reservePrice, gmv30d, paidIpv30d, amt30day, charge, onlineDays, curStage, curStageDays, lifeStage, lifeStageCode, isNew, potenLevel, itemLevel, amtRank, rankPercent, uv30d, cartNum30d, collectNum30d, payBuyerCnt30d, payByrCntIndex。部分字段可能为 null',
+      '商品ID，不传则返回 DMP 当前选中的商品。核心字段始终返回（id, name, detailUrl, pictUrl, reservePrice, cateId, cateName, onlineDays, lifeStageCode, gmv30d, gmv30dGrowthRate, gmv30dRank, rankPercent, ipv30day, priceLevel, hotItemLabel, superTop, attribute, amtRank 等），扩展字段仅在有值时返回',
     ),
 };
 
 export async function dmpGetItemInfoTool(params: { item_id?: string }) {
-  return await getItemInfo(params.item_id);
+  const raw = await getItemInfo(params.item_id);
+  return compactItemInfo(raw as Record<string, unknown>);
 }
 
 // ─── dmp_get_item_labels ───

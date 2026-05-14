@@ -88,7 +88,10 @@ export interface ShopItemsPage {
 export interface ItemInfo {
   id: number;
   name: string;
-  picUrl?: string;
+  detailUrl?: string;
+  pictUrl?: string;
+  attribute?: string;
+  sellerBcType?: string;
   // 类目
   cateId?: number;
   cateName?: string;
@@ -98,31 +101,55 @@ export interface ItemInfo {
   // 价格
   price?: number;
   reservePrice?: number;
-  // 核心指标
+  priceLevel?: number;
+  // 30天核心指标
   gmv30d?: number;
-  paidIpv30d?: number;
+  gmv30dGrowthRate?: number;
+  gmv30dRank?: number;
+  gmv30dRankIncr?: number;
   amt30day?: number;
+  amt30DayAvg?: number;
+  amtRank?: number;
+  maxAmtRank?: number;
+  ipv30day?: number;
+  paidIpv30d?: number;
+  freeIpv30d?: number;
   charge?: number;
   // 生命周期
   onlineDays?: number;
   curStageDays?: number;
+  lastStageDays?: number;
+  leafCateAvgStageDays?: number;
   curStage?: string;
   curStatge?: number;
+  lastStage?: number;
   lifeStage?: string;
   lifeStageCode?: number;
-  // 排名
+  // 排名/标签
+  rankPercent?: number;
   isNew?: number;
+  isBrandNew?: number;
+  hotItemLabel?: number;
+  growItemLabel?: number;
+  newItemLabel?: number;
   potenLevel?: number;
   itemLevel?: number;
-  amtRank?: number;
-  rankPercent?: number;
-  // 其他
+  sellerLevel?: number;
+  superTop?: boolean;
+  // 扩展
   updateDate?: string;
+  firstStartsTime?: string;
   uv30d?: number;
   cartNum30d?: number;
   collectNum30d?: number;
   payBuyerCnt30d?: number;
   payByrCntIndex?: number;
+  extension?: {
+    newProductPotentialLevel?: string;
+    newProductSupportRights?: string[];
+    [key: string]: unknown;
+  };
+  strategy?: unknown[];
   [key: string]: unknown;
 }
 

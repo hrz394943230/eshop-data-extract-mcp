@@ -15,6 +15,15 @@ vi.mock('../dmp/index.js', () => ({
   }),
   getItemInfo: vi.fn().mockResolvedValue({
     id: 123, name: '连衣裙', cateName: '裙装', curStage: '成长期', curStageDays: 15,
+    sellerBcType: 'B', onlineDays: 100, lifeStageCode: 2, gmv30d: 50000,
+    gmv30dGrowthRate: 0.05, gmv30dRank: 3, gmv30dRankIncr: 1,
+    reservePrice: 199, priceLevel: 2, rankPercent: 0.03,
+    ipv30day: 8000, hotItemLabel: 0, superTop: false, amtRank: 5,
+    amt30DayAvg: 1666.67, detailUrl: 'https://detail.tmall.com/item.htm?id=123',
+    pictUrl: 'https://img.alicdn.com/test.jpg', attribute: '颜色:白色',
+    leafCateAvgStageDays: 30, curStatge: 2,
+    // 这些应该被过滤掉
+    labels: null, ztcRoi: null, wxtPpc: null, emptyArr: [],
   }),
   getItemLabels: vi.fn().mockResolvedValue({
     labelList: [{ name: '高转化', desc: '转化率高于同行' }],
@@ -106,15 +115,26 @@ describe('JSON 直接返回工具', () => {
     expect(res.list[0].name).toBe('连衣裙');
   });
 
-  it('dmp_get_item_info 返回商品信息', async () => {
+  it('dmp_get_item_info 返回精简商品信息', async () => {
     const res = await dmpGetItemInfoTool({ item_id: '123' });
     expect(res.name).toBe('连衣裙');
     expect(res.curStage).toBe('成长期');
+    // 核心字段始终存在
+    expect(res.gmv30d).toBe(50000);
+    expect(res.sellerBcType).toBe('B');
+    expect(res.detailUrl).toContain('detail.tmall.com');
+    // null 字段应被过滤
+    expect(res).not.toHaveProperty('labels');
+    expect(res).not.toHaveProperty('ztcRoi');
+    expect(res).not.toHaveProperty('wxtPpc');
+    // 空数组应被过滤
+    expect(res).not.toHaveProperty('emptyArr');
   });
 
   it('dmp_get_item_info 不传 item_id', async () => {
     const res = await dmpGetItemInfoTool({});
     expect(res.id).toBe(123);
+    expect(res).not.toHaveProperty('labels');
   });
 
   it('dmp_get_item_labels 返回标签', async () => {
