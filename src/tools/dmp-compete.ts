@@ -5,7 +5,7 @@ import {
   getCompeteDiagnose,
 } from '../dmp/index.js';
 
-// ─── dmp_get_compete_subjects ───
+// ─── dmp_boom_list_success_items ───
 
 export const dmpGetCompeteSubjectsSchema = {
   item_id: z.string().describe('商品ID（必填）。返回打爆路径中已成功的同品类商品列表，可作为竞品分析对象'),
@@ -27,13 +27,13 @@ export async function dmpGetCompeteSubjectsTool(params: {
   return await getGrowSuccessItems(params.item_id, params.max_count, cateId);
 }
 
-// ─── dmp_get_compete_diagnose ───
+// ─── dmp_insight_get_compete_diagnose ───
 
 export const dmpGetCompeteDiagnoseSchema = {
   item_id: z.string().describe('商品ID（必填）'),
   benchmark_id: z
     .number()
-    .describe('对标ID（必填，从 dmp_get_benchmark_list 获取）。返回 list[] 诊断项'),
+    .describe('对标ID（必填，从 dmp_insight_get_benchmark_list 获取）。返回 list[] 诊断项'),
   period: z.number().optional().describe('分析周期（天），默认 30'),
   end_date: z.string().optional().describe('截止日期 YYYY-MM-DD，默认今天'),
 };

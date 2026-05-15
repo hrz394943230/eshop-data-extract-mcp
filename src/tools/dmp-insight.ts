@@ -6,7 +6,7 @@ import {
   getLatestDate,
 } from '../dmp/index.js';
 
-// ─── dmp_get_asset_overview ───
+// ─── dmp_insight_get_asset_overview ───
 
 export const dmpGetAssetOverviewSchema = {
   item_id: z.string().describe('商品ID（必填）'),
@@ -14,7 +14,7 @@ export const dmpGetAssetOverviewSchema = {
   benchmark_id: z
     .number()
     .optional()
-    .describe('对标ID（可选，不传=不对标，从 dmp_get_benchmark_list 获取）'),
+    .describe('对标ID（可选，不传=不对标，从 dmp_insight_get_benchmark_list 获取）'),
 };
 
 export async function dmpGetAssetOverviewTool(params: {
@@ -29,13 +29,13 @@ export async function dmpGetAssetOverviewTool(params: {
   );
 }
 
-// ─── dmp_get_grow_diagnose ───
+// ─── dmp_insight_get_grow_diagnose ───
 
 export const dmpGetGrowDiagnoseSchema = {
   item_id: z.string().describe('商品ID（必填）'),
   benchmark_id: z
     .number()
-    .describe('对标ID（必填，从 dmp_get_benchmark_list 获取）。返回 tips 成长诊断文本'),
+    .describe('对标ID（必填，从 dmp_insight_get_benchmark_list 获取）。返回 tips 成长诊断文本'),
 };
 
 export async function dmpGetGrowDiagnoseTool(params: {
@@ -45,7 +45,7 @@ export async function dmpGetGrowDiagnoseTool(params: {
   return await getGrowDiagnose(params.item_id, params.benchmark_id);
 }
 
-// ─── dmp_get_strategy_diagnose ───
+// ─── dmp_insight_get_strategy_diagnose ───
 
 export const dmpGetStrategyDiagnoseSchema = {
   item_id: z
@@ -72,7 +72,7 @@ export async function dmpGetStrategyDiagnoseTool(params: {
   );
 }
 
-// ─── dmp_get_latest_date ───
+// ─── dmp_boom_get_latest_date ───
 
 export const dmpGetLatestDateSchema = {
   scene_code: z

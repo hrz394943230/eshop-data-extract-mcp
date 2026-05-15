@@ -80,10 +80,10 @@ describeIf('DMP 需求覆盖集成测试', () => {
   }, TIMEOUT);
 
   // ═══════════════════════════════════════════════════════════
-  // 5.1 dmp_get_item_info — 需求字段验证
+  // 5.1 dmp_boom_get_item_info — 需求字段验证
   // ═══════════════════════════════════════════════════════════
 
-  describe('5.1 dmp_get_item_info — 需求字段覆盖', () => {
+  describe('5.1 dmp_boom_get_item_info — 需求字段覆盖', () => {
     it('获取商品列表，选定测试商品', async () => {
       const res = await listShopItems({ page: 1, pageSize: 5 });
       expect(res.list).toBeDefined();
@@ -139,10 +139,10 @@ describeIf('DMP 需求覆盖集成测试', () => {
   });
 
   // ═══════════════════════════════════════════════════════════
-  // 5.2 dmp_list_shop_items — 需求字段验证
+  // 5.2 dmp_boom_list_shop_items — 需求字段验证
   // ═══════════════════════════════════════════════════════════
 
-  describe('5.2 dmp_list_shop_items — 需求字段覆盖', () => {
+  describe('5.2 dmp_boom_list_shop_items — 需求字段覆盖', () => {
     it('按 leaf_cate_id 查询候选品', async () => {
       if (!leafCateId) {
         console.log('  ⚠ 跳过: 无 leafCateId');
@@ -259,10 +259,10 @@ describeIf('DMP 需求覆盖集成测试', () => {
   });
 
   // ═══════════════════════════════════════════════════════════
-  // 5.3 dmp_get_item_labels — 需求字段验证
+  // 5.3 dmp_boom_get_item_labels — 需求字段验证
   // ═══════════════════════════════════════════════════════════
 
-  describe('5.3 dmp_get_item_labels — 需求字段覆盖', () => {
+  describe('5.3 dmp_boom_get_item_labels — 需求字段覆盖', () => {
     it('返回结构化标签（非自然语言）', async () => {
       if (!itemId) {
         console.log('  ⚠ 跳过: 无 itemId');
@@ -327,10 +327,10 @@ describeIf('DMP 需求覆盖集成测试', () => {
   });
 
   // ═══════════════════════════════════════════════════════════
-  // 5.4 dmp_get_strategy_diagnose — 需求字段验证
+  // 5.4 dmp_insight_get_strategy_diagnose — 需求字段验证
   // ═══════════════════════════════════════════════════════════
 
-  describe('5.4 dmp_get_strategy_diagnose — 需求字段覆盖', () => {
+  describe('5.4 dmp_insight_get_strategy_diagnose — 需求字段覆盖', () => {
     it('返回可解析的策略诊断数据', async () => {
       if (!itemId) {
         console.log('  ⚠ 跳过: 无 itemId');
@@ -386,10 +386,10 @@ describeIf('DMP 需求覆盖集成测试', () => {
   });
 
   // ═══════════════════════════════════════════════════════════
-  // 5.5 dmp_compare_promo_scene — 需求字段验证
+  // 5.5 dmp_boom_compare_promo_scene — 需求字段验证
   // ═══════════════════════════════════════════════════════════
 
-  describe('5.5 dmp_compare_promo_scene — 需求字段覆盖', () => {
+  describe('5.5 dmp_boom_compare_promo_scene — 需求字段覆盖', () => {
     it('获取竞品 ID（需要 API 权限）', async () => {
       if (!itemId) {
         console.log('  ⚠ 跳过: 无 itemId');

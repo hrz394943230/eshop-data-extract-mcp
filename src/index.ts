@@ -251,152 +251,144 @@ server.tool(
 );
 
 // ═══════════════════════════════════════════════════════
-// 达摩盘 (DMP) 工具 — 场景A: 单品全面诊断 & 场景B: 竞品深度对比
+// 达摩盘 (DMP) 工具 — 打爆路径 & 单品洞察
 // ═══════════════════════════════════════════════════════
 
-// ── 店铺类 ──
+// ── 打爆路径 ──
 
 server.tool(
-  "dmp_list_shop_categories",
-  "列出店铺所有商品类目（一级→二级→叶子类目三级结构），用于找到目标商品所在类目",
+  "dmp_boom_list_shop_categories",
+  "【打爆路径】列出店铺所有商品类目（一级→二级→叶子类目三级结构），用于找到目标商品所在类目",
   dmpListShopCategoriesSchema,
   withOutputFormat(dmpListShopCategoriesTool, { module: 'dmp' }),
 );
 
 server.tool(
-  "dmp_list_shop_items",
-  "按类目/关键词/生命周期筛选店铺商品列表（分页），返回 itemId/名称/类目/生命周期/价格/近30天GMV",
+  "dmp_boom_list_shop_items",
+  "【打爆路径】按类目/关键词/生命周期筛选店铺商品列表（分页），返回 itemId/名称/类目/生命周期/价格/近30天GMV",
   dmpListShopItemsSchema,
   withOutputFormat(dmpListShopItemsTool, {
     module: 'dmp',
     save: true,
-    fileNameFn: (p) => `dmp_shop_items_${p.keyword ?? 'all'}`,
+    fileNameFn: (p) => `dmp_boom_shop_items_${p.keyword ?? 'all'}`,
   }),
 );
 
-// ── 商品类 ──
-
 server.tool(
-  "dmp_get_item_info",
-  "获取商品基础信息：生命周期阶段（冷启期→成长期→成熟期→爆品期→衰退期）、上架天数、类目名。不传 item_id 则返回 DMP 当前选中商品",
+  "dmp_boom_get_item_info",
+  "【打爆路径】获取商品基础信息：生命周期阶段（冷启期→成长期→成熟期→爆品期→衰退期）、上架天数、类目名。不传 item_id 则返回 DMP 当前选中商品",
   dmpGetItemInfoSchema,
   withOutputFormat(dmpGetItemInfoTool, { module: 'dmp' }),
 );
 
 server.tool(
-  "dmp_get_item_labels",
-  "获取商品标签画像和 DMP 推荐的推广策略建议",
+  "dmp_boom_get_item_labels",
+  "【打爆路径】获取商品标签画像和 DMP 推荐的推广策略建议",
   dmpGetItemLabelsSchema,
   withOutputFormat(dmpGetItemLabelsTool, { module: 'dmp' }),
 );
 
 server.tool(
-  "dmp_get_benchmark_list",
-  "获取商品可用的对标选项（同行均值、TOP5%、自定义竞品等），返回 benchmarkId 供其他工具使用",
-  dmpGetBenchmarkListSchema,
-  withOutputFormat(dmpGetBenchmarkListTool, { module: 'dmp' }),
-);
-
-// ── 元数据类 ──
-
-server.tool(
-  "dmp_get_latest_date",
-  "获取指定场景最新可用的数据日期（数据通常有 T+1 延迟），默认场景 goodsSpuCompete",
+  "dmp_boom_get_latest_date",
+  "【打爆路径】获取指定场景最新可用的数据日期（数据通常有 T+1 延迟），默认场景 goodsSpuCompete",
   dmpGetLatestDateSchema,
   withOutputFormat(dmpGetLatestDateTool, { module: 'dmp' }),
 );
 
-// ── 单品洞察类 ──
-
 server.tool(
-  "dmp_get_asset_overview",
-  "获取商品 OVITRW 六层人群资产概览（认知→兴趣→行动→首购→复购→至爱）",
-  dmpGetAssetOverviewSchema,
-  withOutputFormat(dmpGetAssetOverviewTool, {
+  "dmp_boom_list_success_items",
+  "【打爆路径】获取与当前商品同品类的成功品列表，返回成功品 ID/标题/店铺/价格，可作为打爆路径对比对象",
+  dmpGetCompeteSubjectsSchema,
+  withOutputFormat(dmpGetCompeteSubjectsTool, {
     module: 'dmp',
     save: true,
-    fileNameFn: (p) => `dmp_asset_overview_${p.item_id}`,
+    fileNameFn: (p) => `dmp_boom_success_items_${p.item_id}`,
   }),
 );
 
 server.tool(
-  "dmp_get_grow_diagnose",
-  "获取 DMP 生成的商品成长诊断文本（当前状态 + 建议），需要 benchmark_id（从 dmp_get_benchmark_list 获取）",
+  "dmp_boom_compare_key_metrics",
+  "【打爆路径】本品 vs 成功品关键经营指标对比（IPV、转化率、客单价、加购率等），成功品数据为脱敏范围值",
+  dmpCompareKeyMetricsSchema,
+  withOutputFormat(dmpCompareKeyMetricsTool, {
+    module: 'dmp',
+    save: true,
+    fileNameFn: (p) => `dmp_boom_compare_key_${p.my_item_id}_vs_${p.comp_item_id}`,
+  }),
+);
+
+server.tool(
+  "dmp_boom_compare_promo_scene",
+  "【打爆路径】按推广场景（关键词/全站/人群等）对比本品与成功品的推广效果（展现/点击/ROI），成功品数据为脱敏范围值",
+  dmpComparePromoSceneSchema,
+  withOutputFormat(dmpComparePromoSceneTool, {
+    module: 'dmp',
+    save: true,
+    fileNameFn: (p) => `dmp_boom_compare_promo_${p.my_item_id}_vs_${p.comp_item_id}`,
+  }),
+);
+
+server.tool(
+  "dmp_boom_compare_crowd",
+  "【打爆路径】对比本品与成功品的人群结构（新老客占比、各人群转化率和加购率），成功品数据为脱敏范围值",
+  dmpCompareCrowdSchema,
+  withOutputFormat(dmpCompareCrowdTool, {
+    module: 'dmp',
+    save: true,
+    fileNameFn: (p) => `dmp_boom_compare_crowd_${p.my_item_id}_vs_${p.comp_item_id}`,
+  }),
+);
+
+server.tool(
+  "dmp_boom_get_promo_scene_detail",
+  "【打爆路径】按推广场景+解决方案（手动出价/智能出价等）拆分的本品 vs 成功品推广效果对比，可指定具体场景（370=人群推广,371=关键词推广,372=全站推广,373=推荐推广）。成功品数据为脱敏范围值",
+  dmpGetPromoSceneDetailSchema,
+  withOutputFormat(dmpGetPromoSceneDetailTool, {
+    module: 'dmp',
+    save: true,
+    fileNameFn: (p) => `dmp_boom_promo_detail_${p.my_item_id}_vs_${p.comp_item_id}`,
+  }),
+);
+
+// ── 单品洞察 ──
+
+server.tool(
+  "dmp_insight_get_benchmark_list",
+  "【单品洞察】获取商品可用的对标选项（同行均值、TOP5%、自定义竞品等），返回 benchmarkId 供单品洞察诊断工具使用",
+  dmpGetBenchmarkListSchema,
+  withOutputFormat(dmpGetBenchmarkListTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_asset_overview",
+  "【单品洞察】获取商品 OVITRW 六层人群资产概览（认知→兴趣→行动→首购→复购→至爱）",
+  dmpGetAssetOverviewSchema,
+  withOutputFormat(dmpGetAssetOverviewTool, {
+    module: 'dmp',
+    save: true,
+    fileNameFn: (p) => `dmp_insight_asset_overview_${p.item_id}`,
+  }),
+);
+
+server.tool(
+  "dmp_insight_get_grow_diagnose",
+  "【单品洞察】获取 DMP 生成的商品成长诊断文本（当前状态 + 建议），需要 benchmark_id（从 dmp_insight_get_benchmark_list 获取）",
   dmpGetGrowDiagnoseSchema,
   withOutputFormat(dmpGetGrowDiagnoseTool, { module: 'dmp' }),
 );
 
 server.tool(
-  "dmp_get_strategy_diagnose",
-  "诊断商品当前的推广投放策略是否合理，给出优化建议",
+  "dmp_insight_get_strategy_diagnose",
+  "【单品洞察】诊断商品当前的推广投放策略是否合理，给出优化建议",
   dmpGetStrategyDiagnoseSchema,
   withOutputFormat(dmpGetStrategyDiagnoseTool, { module: 'dmp' }),
 );
 
-// ── 竞争分析类 ──
-
 server.tool(
-  "dmp_get_compete_subjects",
-  "获取与当前商品同品类的成功品列表（打爆路径），返回成功品 ID/标题/店铺/价格，可作为竞品分析对象",
-  dmpGetCompeteSubjectsSchema,
-  withOutputFormat(dmpGetCompeteSubjectsTool, {
-    module: 'dmp',
-    save: true,
-    fileNameFn: (p) => `dmp_compete_subjects_${p.item_id}`,
-  }),
-);
-
-server.tool(
-  "dmp_get_compete_diagnose",
-  "获取商品竞争力诊断文本（相对于对标的竞争优劣势），需要 benchmark_id",
+  "dmp_insight_get_compete_diagnose",
+  "【单品洞察】获取商品竞争力诊断文本（相对于对标的竞争优劣势），需要 benchmark_id",
   dmpGetCompeteDiagnoseSchema,
   withOutputFormat(dmpGetCompeteDiagnoseTool, { module: 'dmp' }),
-);
-
-// ── 报表对比类（竞品数据为模糊脱敏范围值） ──
-
-server.tool(
-  "dmp_compare_key_metrics",
-  "本品 vs 竞品关键经营指标对比（IPV、转化率、客单价、加购率等），竞品数据为脱敏范围值",
-  dmpCompareKeyMetricsSchema,
-  withOutputFormat(dmpCompareKeyMetricsTool, {
-    module: 'dmp',
-    save: true,
-    fileNameFn: (p) => `dmp_compare_key_${p.my_item_id}_vs_${p.comp_item_id}`,
-  }),
-);
-
-server.tool(
-  "dmp_compare_promo_scene",
-  "按推广场景（关键词/全站/人群等）对比本品与竞品的推广效果（展现/点击/ROI），竞品数据为脱敏范围值",
-  dmpComparePromoSceneSchema,
-  withOutputFormat(dmpComparePromoSceneTool, {
-    module: 'dmp',
-    save: true,
-    fileNameFn: (p) => `dmp_compare_promo_${p.my_item_id}_vs_${p.comp_item_id}`,
-  }),
-);
-
-server.tool(
-  "dmp_compare_crowd",
-  "对比本品与竞品的人群结构（新老客占比、各人群转化率和加购率），竞品数据为脱敏范围值",
-  dmpCompareCrowdSchema,
-  withOutputFormat(dmpCompareCrowdTool, {
-    module: 'dmp',
-    save: true,
-    fileNameFn: (p) => `dmp_compare_crowd_${p.my_item_id}_vs_${p.comp_item_id}`,
-  }),
-);
-
-server.tool(
-  "dmp_get_promo_scene_detail",
-  "按推广场景+解决方案（手动出价/智能出价等）拆分的本品 vs 竞品推广效果对比，可指定具体场景（370=人群推广,371=关键词推广,372=全站推广,373=推荐推广）。竞品数据为脱敏范围值",
-  dmpGetPromoSceneDetailSchema,
-  withOutputFormat(dmpGetPromoSceneDetailTool, {
-    module: 'dmp',
-    save: true,
-    fileNameFn: (p) => `dmp_promo_detail_${p.my_item_id}_vs_${p.comp_item_id}`,
-  }),
 );
 
 async function main() {

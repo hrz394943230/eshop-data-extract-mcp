@@ -101,13 +101,13 @@ import {
 // ═══════════════════════════════════════════════════════
 
 describe('JSON 直接返回工具', () => {
-  it('dmp_list_shop_categories 返回类目树', async () => {
+  it('dmp_boom_list_shop_categories 返回类目树', async () => {
     const res = await dmpListShopCategoriesTool();
     expect(res).toHaveLength(1);
     expect(res[0].cate1Name).toBe('女装');
   });
 
-  it('dmp_list_shop_items 传参透传', async () => {
+  it('dmp_boom_list_shop_items 传参透传', async () => {
     const res = await dmpListShopItemsTool({
       leaf_cate_id: 99,
       keyword: '连衣裙',
@@ -117,7 +117,7 @@ describe('JSON 直接返回工具', () => {
     expect(res.list[0].name).toBe('连衣裙');
   });
 
-  it('dmp_get_item_info 返回精简商品信息', async () => {
+  it('dmp_boom_get_item_info 返回精简商品信息', async () => {
     const res = await dmpGetItemInfoTool({ item_id: '123' });
     expect(res.name).toBe('连衣裙');
     expect(res.curStage).toBe('成长期');
@@ -133,38 +133,38 @@ describe('JSON 直接返回工具', () => {
     expect(res).not.toHaveProperty('emptyArr');
   });
 
-  it('dmp_get_item_info 不传 item_id', async () => {
+  it('dmp_boom_get_item_info 不传 item_id', async () => {
     const res = await dmpGetItemInfoTool({});
     expect(res.id).toBe(123);
     expect(res).not.toHaveProperty('labels');
   });
 
-  it('dmp_get_item_labels 返回标签', async () => {
+  it('dmp_boom_get_item_labels 返回标签', async () => {
     const res = await dmpGetItemLabelsTool({ item_id: '123' });
     expect(res.labelList).toHaveLength(1);
   });
 
-  it('dmp_get_benchmark_list 返回对标列表', async () => {
+  it('dmp_insight_get_benchmark_list 返回对标列表', async () => {
     const res = await dmpGetBenchmarkListTool({ item_id: '123' });
     expect(res.list[0].benchmarkName).toBe('同行均值');
   });
 
-  it('dmp_get_latest_date 返回日期', async () => {
+  it('dmp_boom_get_latest_date 返回日期', async () => {
     const res = await dmpGetLatestDateTool({});
     expect(res.latestDate).toBe('2026-04-14');
   });
 
-  it('dmp_get_grow_diagnose 返回诊断文本', async () => {
+  it('dmp_insight_get_grow_diagnose 返回诊断文本', async () => {
     const res = await dmpGetGrowDiagnoseTool({ item_id: '123', benchmark_id: 1 });
     expect(res.tips).toContain('成长期');
   });
 
-  it('dmp_get_strategy_diagnose 返回策略诊断', async () => {
+  it('dmp_insight_get_strategy_diagnose 返回策略诊断', async () => {
     const res = await dmpGetStrategyDiagnoseTool({ item_id: '123' });
     expect(res.diagnose).toBe('策略合理');
   });
 
-  it('dmp_get_compete_diagnose 返回竞争诊断', async () => {
+  it('dmp_insight_get_compete_diagnose 返回竞争诊断', async () => {
     const res = await dmpGetCompeteDiagnoseTool({ item_id: '123', benchmark_id: 1 });
     expect(res.list?.[0].desc).toBe('偏弱');
   });
@@ -175,7 +175,7 @@ describe('JSON 直接返回工具', () => {
 // ═══════════════════════════════════════════════════════
 
 describe('返回原始数据的工具', () => {
-  it('dmp_get_asset_overview 返回原始 API 数据', async () => {
+  it('dmp_insight_get_asset_overview 返回原始 API 数据', async () => {
     const res = await dmpGetAssetOverviewTool({
       item_id: '123',
       end_date: '2026-04-14',
@@ -187,14 +187,14 @@ describe('返回原始数据的工具', () => {
     expect(res.list[1].laminationName).toBe('兴趣');
   });
 
-  it('dmp_get_compete_subjects 返回成功品列表', async () => {
+  it('dmp_boom_list_success_items 返回成功品列表', async () => {
     const res = await dmpGetCompeteSubjectsTool({ item_id: '456' });
 
     expect(res.list).toHaveLength(2);
     expect(res.list[0].shopName).toBe('成功店铺');
   });
 
-  it('dmp_compare_key_metrics 返回原始 API 数据', async () => {
+  it('dmp_boom_compare_key_metrics 返回原始 API 数据', async () => {
     const res = await dmpCompareKeyMetricsTool({
       my_item_id: '111',
       comp_item_id: '222',
@@ -206,7 +206,7 @@ describe('返回原始数据的工具', () => {
     expect(res.comp.ipv).toBe('3000-8000');
   });
 
-  it('dmp_compare_promo_scene 返回原始 API 数据', async () => {
+  it('dmp_boom_compare_promo_scene 返回原始 API 数据', async () => {
     const res = await dmpComparePromoSceneTool({
       my_item_id: '111',
       comp_item_id: '222',
@@ -217,7 +217,7 @@ describe('返回原始数据的工具', () => {
     expect(res.data[0]._row).toBe('关键词推广');
   });
 
-  it('dmp_compare_crowd 返回原始 API 数据', async () => {
+  it('dmp_boom_compare_crowd 返回原始 API 数据', async () => {
     const res = await dmpCompareCrowdTool({
       my_item_id: '111',
       comp_item_id: '222',
@@ -228,7 +228,7 @@ describe('返回原始数据的工具', () => {
     expect(res.data[0].crowd_size).toBe(1200);
   });
 
-  it('dmp_get_promo_scene_detail 返回策略明细', async () => {
+  it('dmp_boom_get_promo_scene_detail 返回策略明细', async () => {
     const res = await dmpGetPromoSceneDetailTool({
       my_item_id: '111',
       comp_item_id: '222',

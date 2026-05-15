@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { getItemInfo, getItemLabels, getBenchmarkList } from '../dmp/index.js';
 
-// ─── dmp_get_item_info ───
+// ─── dmp_boom_get_item_info ───
 
 /** 始终输出的核心字段 */
 const ITEM_INFO_CORE_FIELDS = [
@@ -49,7 +49,7 @@ export async function dmpGetItemInfoTool(params: { item_id?: string }) {
   return compactItemInfo(raw as Record<string, unknown>);
 }
 
-// ─── dmp_get_item_labels ───
+// ─── dmp_boom_get_item_labels ───
 
 export const dmpGetItemLabelsSchema = {
   item_id: z
@@ -63,7 +63,7 @@ export async function dmpGetItemLabelsTool(params: { item_id: string }) {
   return await getItemLabels(params.item_id);
 }
 
-// ─── dmp_get_benchmark_list ───
+// ─── dmp_insight_get_benchmark_list ───
 
 export const dmpGetBenchmarkListSchema = {
   item_id: z

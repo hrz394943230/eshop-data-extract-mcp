@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { listShopCategories, listShopItems } from '../dmp/index.js';
 
-// ─── dmp_list_shop_categories ───
+// ─── dmp_boom_list_shop_categories ───
 
 export const dmpListShopCategoriesSchema = {};
 
@@ -9,7 +9,7 @@ export async function dmpListShopCategoriesTool() {
   return await listShopCategories();
 }
 
-// ─── dmp_list_shop_items ───
+// ─── dmp_boom_list_shop_items ───
 
 export const dmpListShopItemsSchema = {
   cate1_id: z.number().optional().describe('一级类目ID'),

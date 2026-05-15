@@ -178,23 +178,23 @@ eshop-data-extract-mcp/
 ### DMP 工具使用顺序
 
 ```typescript
-// 1. 获取商品列表
-dmp_list_shop_items({ category_id: "xxx" })
+// 1. 获取商品列表（打爆路径）
+dmp_boom_list_shop_items({ category_id: "xxx" })
 
-// 2. 查看商品生命周期
-dmp_get_item_info({ item_id: "123" })
+// 2. 查看商品生命周期（打爆路径）
+dmp_boom_get_item_info({ item_id: "123" })
 
-// 3. 获取对标选项
-dmp_get_benchmark_list({ item_id: "123" })
+// 3. 获取对标选项（单品洞察）
+dmp_insight_get_benchmark_list({ item_id: "123" })
 
-// 4. 诊断分析（使用 benchmark_id）
-dmp_get_grow_diagnose({
+// 4. 诊断分析（单品洞察，使用 benchmark_id）
+dmp_insight_get_grow_diagnose({
   item_id: "123",
   benchmark_id: "benchmark_123"
 })
 
-// 5. 竞品对比
-dmp_compare_key_metrics({
+// 5. 成功品对比（打爆路径）
+dmp_boom_compare_key_metrics({
   my_item_id: "123",
   comp_item_id: "456"
 })
