@@ -6,8 +6,8 @@ import {
   PLAN_COLUMNS,
   type SceneKey,
 } from './config.js';
-import { getValidCookie } from '../cookie/manager.js';
 import { fetchPlans } from './api/client.js';
+import { getValidWxtCookie, runWithWxtCookieRefresh } from './auth.js';
 import { campaignToPlanRow } from './normalize/plan-row.js';
 import { formatTimestamp, todayLocal } from './utils/time.js';
 import type {
@@ -39,7 +39,7 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
     );
   }
 
-  const cookie = await getValidCookie('wxt');
+  const cookie = await getValidWxtCookie();
   const storeName = cookie.accountId.split(':')[0] || cookie.accountId;
 
   const allRows: PlanRow[] = [];
@@ -54,13 +54,16 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
         return;
       }
       try {
-        const { items, totalCount } = await fetchPlans(
-          key,
-          cookie.cookieString,
-          cookie.csrfId,
-          startDate,
-          endDate,
-          statusList,
+        const { items, totalCount } = await runWithWxtCookieRefresh(
+          cookie,
+          (activeCookie) => fetchPlans(
+            key,
+            activeCookie.cookieString,
+            activeCookie.csrfId,
+            startDate,
+            endDate,
+            statusList,
+          ),
         );
         const rows = items
           .map((c) => campaignToPlanRow(c, key))

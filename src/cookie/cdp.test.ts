@@ -204,16 +204,41 @@ describe('waitForLogin', () => {
     expect(result).toBe('abc123');
   });
 
-  it('已登录但无 csrfId 时返回空字符串', async () => {
+  it('已登录但 URL 无 csrfId 时从页面运行时请求记录提取', async () => {
     mockBrowserClient.Target.getTargets.mockResolvedValue({
       targetInfos: [
         { url: 'https://one.alimama.com/index.html' },
       ],
     });
+    const { extractWxtCsrfFromPage } = await import('./cdp-wxt-csrf.js');
+    (extractWxtCsrfFromPage as any).mockResolvedValue('runtime-csrf');
 
     const { waitForLogin } = await import('./cdp.js');
     const result = await waitForLogin(60_000);
-    expect(result).toBe('');
+    expect(result).toBe('runtime-csrf');
+  });
+
+  it('已登录但暂时无 csrfId 时继续等待后续页面状态', async () => {
+    mockBrowserClient.Target.getTargets
+      .mockResolvedValueOnce({
+        targetInfos: [
+          { url: 'https://one.alimama.com/index.html' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        targetInfos: [
+          { url: 'https://one.alimama.com/index.html?csrfId=later-csrf' },
+        ],
+      });
+    const { extractWxtCsrfFromPage } = await import('./cdp-wxt-csrf.js');
+    (extractWxtCsrfFromPage as any).mockResolvedValue('');
+
+    const { waitForLogin } = await import('./cdp.js');
+    const promise = waitForLogin(60_000);
+
+    await vi.advanceTimersByTimeAsync(2000);
+
+    await expect(promise).resolves.toBe('later-csrf');
   });
 
   it('连续 3 次 CDP 连接失败时抛出 USER_CANCELLED', async () => {

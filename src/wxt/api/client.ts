@@ -17,6 +17,11 @@ import type {
 
 const limiter = new RateLimiter(MAX_CONCURRENCY);
 
+export function isAuthHttpError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return /\bHTTP (401|403)\b/.test(err.message);
+}
+
 function randomDelay(): Promise<void> {
   const ms = 300 + Math.random() * 200;
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -70,6 +75,10 @@ export async function checkAccess(
   cookieString: string,
   csrfId: string,
 ): Promise<CheckAccessResponse> {
+  if (!csrfId.trim()) {
+    return { info: { ok: false, message: 'WXT csrfId is empty' } };
+  }
+
   return apiPostWithRetry<CheckAccessResponse>(
     '/member/checkAccess.json',
     csrfId,
@@ -77,6 +86,49 @@ export async function checkAccess(
     { bizCode: 'universalBP', csrfId },
     cookieString,
   );
+}
+
+export async function probeBusinessAccess(
+  cookieString: string,
+  csrfId: string,
+): Promise<boolean> {
+  if (!csrfId.trim()) return false;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const { bizCode } = SCENE_CONFIG.onesite;
+
+  try {
+    await apiPostWithRetry<FindPageResponse>(
+      '/campaign/horizontal/findPage.json',
+      csrfId,
+      bizCode,
+      {
+        bizCode,
+        offset: 0,
+        pageSize: 1,
+        statusList: ['start'],
+        adgroupRequired: false,
+        csrfId,
+        rptQuery: {
+          fields: 'charge',
+          conditionList: [
+            {
+              sourceList: ['scene', 'campaign_list'],
+              effectEqual: '15',
+              unifyType: 'last_click_by_effect_time',
+              startTime: today,
+              endTime: today,
+              isRt: true,
+            },
+          ],
+        },
+      },
+      cookieString,
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchPlans(
