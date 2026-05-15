@@ -1,5 +1,5 @@
 import type { PlatformDef } from '../platform.js';
-import { checkAccess, probeBusinessAccess } from '../../wxt/api/client.js';
+import { checkAccess } from '../../wxt/api/client.js';
 
 export const wxtPlatform: PlatformDef = {
   id: 'wxt',
@@ -19,22 +19,9 @@ export const wxtPlatform: PlatformDef = {
   },
 
   async checkAccess(cookieString, csrfId, _tokens) {
-    if (!csrfId.trim()) {
-      return { valid: false };
-    }
-
     const res = await checkAccess(cookieString, csrfId);
-    if (!res.info?.ok) {
-      return { valid: false };
-    }
-
-    const businessOk = await probeBusinessAccess(cookieString, csrfId);
-    if (!businessOk) {
-      return { valid: false };
-    }
-
     return {
-      valid: true,
+      valid: !!res.info?.ok,
       accountId:
         res.data?.meta?.nickName
         || String(res.data?.meta?.memberId || '')

@@ -17,58 +17,64 @@ vi.mock('./cdp.js', () => ({
 }));
 
 vi.mock('./platform-registry.js', async () => {
-  function makePlatform(id: string) {
-    if (id === 'wxt') {
-      return {
-        id: 'wxt',
-        cookieUrls: ['https://one.alimama.com'],
-        seedUrl: null,
-        interactiveRefreshUrl: null,
-        silentRefreshAllowed: true,
-        extractCsrf: () => '',
-        extractTokens: () => ({}),
-        checkAccess: async () => ({
-          valid: mockAccessValid,
-          accountId: mockAccessValid ? mockAccountId : undefined,
-        }),
-      };
-    }
-    if (id === 'dmp') {
-      return {
-        id: 'dmp',
-        cookieUrls: ['https://dmp.taobao.com'],
-        seedUrl: 'https://dmp.taobao.com',
-        interactiveRefreshUrl: 'https://dmp.taobao.com',
-        silentRefreshAllowed: true,
-        extractCsrf: () => '',
-        extractTokens: () => ({}),
-        checkAccess: async () => ({
-          valid: mockAccessValid,
-          accountId: mockAccessValid ? mockAccountId : undefined,
-        }),
-      };
-    }
-    if (id === 'taobao') {
-      return {
-        id: 'taobao',
-        cookieUrls: ['https://www.taobao.com'],
-        seedUrl: 'https://login.taobao.com/member/login.jhtml',
-        interactiveRefreshUrl: 'https://login.taobao.com/member/login.jhtml',
-        silentRefreshAllowed: true,
-        extractCsrf: () => '',
-        extractTokens: () => ({ _m_h5_tk: 'tk' }),
-        checkAccess: async () => ({
-          valid: mockAccessValid,
-          accountId: mockAccessValid ? mockAccountId : undefined,
-        }),
-      };
-    }
-    throw new Error(`Unknown platform: ${id}`);
-  }
-
+  const actual = await vi.importActual<typeof import('./platform-registry.js')>('./platform-registry.js');
   return {
-    PLATFORMS: [makePlatform('wxt'), makePlatform('dmp'), makePlatform('taobao')],
-    getPlatform: vi.fn((id: string) => makePlatform(id)),
+    ...actual,
+    getPlatform: vi.fn((id: string) => {
+      // 返回一个 mock WXT platform 用于 checkAccess 测试
+      if (id === 'wxt') {
+        return {
+          id: 'wxt',
+          cookieUrls: ['https://one.alimama.com'],
+          seedUrl: null,
+          interactiveRefreshUrl: null,
+          silentRefreshAllowed: true,
+          extractCsrf: () => '',
+          extractTokens: () => ({}),
+          checkAccess: vi.fn().mockImplementation(() =>
+            Promise.resolve({
+              valid: mockAccessValid,
+              accountId: mockAccessValid ? mockAccountId : undefined,
+            }),
+          ),
+        };
+      }
+      if (id === 'dmp') {
+        return {
+          id: 'dmp',
+          cookieUrls: ['https://dmp.taobao.com'],
+          seedUrl: 'https://dmp.taobao.com',
+          interactiveRefreshUrl: 'https://dmp.taobao.com',
+          silentRefreshAllowed: true,
+          extractCsrf: () => '',
+          extractTokens: () => ({}),
+          checkAccess: vi.fn().mockImplementation(() =>
+            Promise.resolve({
+              valid: mockAccessValid,
+              accountId: mockAccessValid ? mockAccountId : undefined,
+            }),
+          ),
+        };
+      }
+      if (id === 'taobao') {
+        return {
+          id: 'taobao',
+          cookieUrls: ['https://www.taobao.com'],
+          seedUrl: 'https://login.taobao.com/member/login.jhtml',
+          interactiveRefreshUrl: 'https://login.taobao.com/member/login.jhtml',
+          silentRefreshAllowed: true,
+          extractCsrf: () => '',
+          extractTokens: () => ({ _m_h5_tk: 'tk' }),
+          checkAccess: vi.fn().mockImplementation(() =>
+            Promise.resolve({
+              valid: mockAccessValid,
+              accountId: mockAccessValid ? mockAccountId : undefined,
+            }),
+          ),
+        };
+      }
+      throw new Error(`Unknown platform: ${id}`);
+    }),
   };
 });
 
@@ -175,61 +181,6 @@ describe('cookie 过期场景', () => {
     const { getValidCookie } = await import('./manager.js');
     await expect(getValidCookie('wxt')).rejects.toThrow('COOKIE_EXPIRED');
     expect(isCdpAvailable).not.toHaveBeenCalled();
-  });
-
-  it('WXT 本地 cookie 即使 checkAccess 放行，空 csrfId 也视为过期', async () => {
-    const cookiesDir = path.join(tmpDir, 'cookies', 'wxt');
-    await fs.mkdir(cookiesDir, { recursive: true });
-    await fs.writeFile(
-      path.join(cookiesDir, 'empty-csrf.json'),
-      JSON.stringify({
-        platformId: 'wxt',
-        accountId: 'empty-csrf',
-        cookieString: 'cookie=looks-valid',
-        csrfId: '',
-        tokens: {},
-        cookies: [],
-        updatedAt: new Date().toISOString(),
-      }),
-    );
-    mockAccessValid = true;
-
-    const { getValidCookie } = await import('./manager.js');
-
-    await expect(getValidCookie('wxt')).rejects.toThrow('COOKIE_EXPIRED');
-  });
-
-  it('WXT 空 csrfId 允许 silent refresh 从 CDP 重新提取并保存', async () => {
-    const cookiesDir = path.join(tmpDir, 'cookies', 'wxt');
-    await fs.mkdir(cookiesDir, { recursive: true });
-    await fs.writeFile(
-      path.join(cookiesDir, 'empty-csrf.json'),
-      JSON.stringify({
-        platformId: 'wxt',
-        accountId: 'empty-csrf',
-        cookieString: 'cookie=looks-valid',
-        csrfId: '',
-        tokens: {},
-        cookies: [],
-        updatedAt: new Date().toISOString(),
-      }),
-    );
-    mockAccessValid = true;
-
-    const { isCdpAvailable, extractCookies } = await import('./cdp.js');
-    (isCdpAvailable as any).mockResolvedValue(true);
-    (extractCookies as any).mockResolvedValue({
-      cookies: [],
-      cookieString: 'cookie=refreshed',
-      csrfId: 'csrf_from_runtime',
-      tokens: {},
-    });
-
-    const { getValidCookie } = await import('./manager.js');
-    const result = await getValidCookie('wxt', { refresh: 'silent' });
-
-    expect(result.csrfId).toBe('csrf_from_runtime');
-    expect(result.cookieString).toBe('cookie=refreshed');
   });
 
   it('silent 刷新只提取 cookie，不打开页面', async () => {
@@ -374,48 +325,6 @@ describe('淘宝买家 cookie 来源', () => {
     expect(result.success).toBe(true);
     const loaded = await loadLatestCookie('taobao');
     expect(loaded?.authSource).toBe('tb_login');
-  });
-});
-
-describe('alimama_login 平台状态', () => {
-  it('DMP 成功但 WXT 缺少 csrfId 时整体不成功，并分别返回平台状态', async () => {
-    const { ensureCdpAvailable, extractCookies, waitForLogin } = await import('./cdp.js');
-    (ensureCdpAvailable as any).mockResolvedValue(true);
-    (waitForLogin as any).mockResolvedValue('login-page-csrf');
-    (extractCookies as any)
-      .mockResolvedValueOnce({
-        cookies: [],
-        cookieString: 'wxt-cookie=1',
-        csrfId: '',
-        tokens: {},
-      })
-      .mockResolvedValueOnce({
-        cookies: [],
-        cookieString: 'dmp-cookie=1',
-        csrfId: 'dmp-xsrf',
-        tokens: { tbToken: 'tb' },
-      });
-
-    const { loginAndExtract } = await import('./manager.js');
-    mockAccessValid = true;
-    const result = await loginAndExtract();
-
-    expect(result.success).toBe(false);
-    expect(result.message).toContain('登录未完全就绪');
-    expect(result.platforms).toEqual([
-      {
-        platformId: 'wxt',
-        success: false,
-        accountId: '',
-        message: '无法从页面 URL 提取 csrfId',
-      },
-      {
-        platformId: 'dmp',
-        success: true,
-        accountId: 'test-user',
-        message: 'dmp 就绪',
-      },
-    ]);
   });
 });
 

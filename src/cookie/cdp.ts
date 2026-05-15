@@ -307,8 +307,7 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
             t.url.includes('one.alimama.com/index.html')
             && !t.url.includes('login')
           ) {
-            const csrfFromPage = await extractWxtCsrfFromPage();
-            if (csrfFromPage) return csrfFromPage;
+            return '';
           }
         }
       } finally {

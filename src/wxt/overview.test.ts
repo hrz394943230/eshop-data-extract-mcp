@@ -5,7 +5,6 @@ vi.mock('./api/client.js', () => ({
   fetchSummary: vi.fn(),
   fetchPlans: vi.fn(),
   checkAccess: vi.fn(),
-  isAuthHttpError: (err: unknown) => err instanceof Error && /\bHTTP (401|403)\b/.test(err.message),
 }));
 
 vi.mock('../cookie/manager.js', () => ({
@@ -18,24 +17,18 @@ vi.mock('../cookie/manager.js', () => ({
     cookies: [],
     updatedAt: new Date().toISOString(),
   }),
-  refreshCookieViaCdp: vi.fn(),
 }));
 
 // Import after mocks
 import { fetchSummary } from './api/client.js';
-import { getValidCookie, refreshCookieViaCdp } from '../cookie/manager.js';
 import { getOverview } from './overview.js';
 
 const mockedFetchSummary = fetchSummary as unknown as ReturnType<typeof vi.fn>;
-const mockedGetValidCookie = getValidCookie as unknown as ReturnType<typeof vi.fn>;
-const mockedRefreshCookieViaCdp = refreshCookieViaCdp as unknown as ReturnType<typeof vi.fn>;
 
 const TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
 beforeEach(() => {
   mockedFetchSummary.mockReset();
-  mockedRefreshCookieViaCdp.mockReset();
-  mockedGetValidCookie.mockClear();
 });
 
 describe('getOverview', () => {
@@ -84,7 +77,6 @@ describe('getOverview', () => {
     });
     expect(res.meta.storeName).toBe('store-A');
     expect(res.meta.accountId).toBe('store-A:1');
-    expect(mockedGetValidCookie).toHaveBeenCalledWith('wxt', { refresh: 'silent' });
   });
 
   it('/report/query 返回空 → 所有指标字段是 0，不从 plans 聚合', async () => {
@@ -170,36 +162,6 @@ describe('getOverview', () => {
       'onesite',
       'cookie=1',
       'csrf',
-      '2026-04-12',
-      '2026-04-12',
-    );
-  });
-
-  it('业务接口 403 时 silent refresh 后重试一次', async () => {
-    mockedFetchSummary
-      .mockRejectedValueOnce(new Error('HTTP 403 Forbidden'))
-      .mockResolvedValueOnce({ charge: 10 });
-    mockedRefreshCookieViaCdp.mockResolvedValue({
-      platformId: 'wxt',
-      accountId: 'store-A:1',
-      cookieString: 'cookie=2',
-      csrfId: 'csrf2',
-      tokens: {},
-      cookies: [],
-      updatedAt: new Date().toISOString(),
-    });
-
-    const res = await getOverview({ scenes: ['onesite'], startDate: '2026-04-12' });
-
-    expect(res.scenes.onesite.spend).toBe(10);
-    expect(mockedRefreshCookieViaCdp).toHaveBeenCalledWith('wxt', {
-      mode: 'silent',
-      existingAccountId: 'store-A:1',
-    });
-    expect(mockedFetchSummary).toHaveBeenLastCalledWith(
-      'onesite',
-      'cookie=2',
-      'csrf2',
       '2026-04-12',
       '2026-04-12',
     );

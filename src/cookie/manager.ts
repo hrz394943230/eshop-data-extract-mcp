@@ -106,11 +106,8 @@ export async function getValidCookie(
 
   if (stored) {
     try {
-      const structurallyUsable = platformId !== 'wxt' || Boolean(stored.csrfId?.trim());
-      if (structurallyUsable) {
-        const res = await platform.checkAccess(stored.cookieString, stored.csrfId, stored.tokens);
-        if (res.valid) return stored;
-      }
+      const res = await platform.checkAccess(stored.cookieString, stored.csrfId, stored.tokens);
+      if (res.valid) return stored;
     } catch {
       // cookie invalid, try refresh
     }
@@ -238,14 +235,14 @@ export async function loginAndExtract(): Promise<LoginResult> {
     }
   }
 
-  const allSuccess = platformStatuses.length > 0 && platformStatuses.every((s) => s.success);
+  const anySuccess = platformStatuses.some((s) => s.success);
 
   return {
-    success: allSuccess,
+    success: anySuccess,
     accountId: primaryAccountId,
-    message: allSuccess
+    message: anySuccess
       ? `登录成功，账号: ${primaryAccountId}，${platformStatuses.filter((s) => s.success).length}/${platformStatuses.length} 平台就绪`
-      : `登录未完全就绪，${platformStatuses.filter((s) => s.success).length}/${platformStatuses.length} 平台就绪`,
+      : '所有平台 cookie 提取失败',
     platforms: platformStatuses,
   };
 }

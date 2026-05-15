@@ -1,6 +1,6 @@
 import { SOURCE, SCENE_CONFIG, ALL_SCENES, TOOL_VERSION, type SceneKey } from './config.js';
+import { getValidCookie } from '../cookie/manager.js';
 import { fetchSummary } from './api/client.js';
-import { getValidWxtCookie, runWithWxtCookieRefresh } from './auth.js';
 import { summaryToOverviewScene } from './normalize/overview-scene.js';
 import { formatTimestamp, todayLocal } from './utils/time.js';
 import type {
@@ -29,7 +29,7 @@ export async function getOverview(
     );
   }
 
-  const cookie = await getValidWxtCookie();
+  const cookie = await getValidCookie('wxt');
   const storeName = cookie.accountId.split(':')[0] || cookie.accountId;
 
   const sceneData: Record<string, OverviewSceneData> = {};
@@ -44,15 +44,12 @@ export async function getOverview(
         return;
       }
       try {
-        const summary = await runWithWxtCookieRefresh(
-          cookie,
-          (activeCookie) => fetchSummary(
-            key,
-            activeCookie.cookieString,
-            activeCookie.csrfId,
-            startDate,
-            endDate,
-          ),
+        const summary = await fetchSummary(
+          key,
+          cookie.cookieString,
+          cookie.csrfId,
+          startDate,
+          endDate,
         );
         sceneData[key] = summaryToOverviewScene(summary, key);
         byScene[key] = { fetchedAt: formatTimestamp() };

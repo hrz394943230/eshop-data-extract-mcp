@@ -4,7 +4,6 @@ vi.mock('./api/client.js', () => ({
   fetchPlans: vi.fn(),
   fetchSummary: vi.fn(),
   checkAccess: vi.fn(),
-  isAuthHttpError: (err: unknown) => err instanceof Error && /\bHTTP (401|403)\b/.test(err.message),
 }));
 
 vi.mock('../cookie/manager.js', () => ({
@@ -17,17 +16,13 @@ vi.mock('../cookie/manager.js', () => ({
     cookies: [],
     updatedAt: new Date().toISOString(),
   }),
-  refreshCookieViaCdp: vi.fn(),
 }));
 
 import { fetchPlans } from './api/client.js';
-import { getValidCookie, refreshCookieViaCdp } from '../cookie/manager.js';
 import { getPlans } from './plans.js';
 import type { CampaignItem } from './api/types.js';
 
 const mockedFetchPlans = fetchPlans as unknown as ReturnType<typeof vi.fn>;
-const mockedGetValidCookie = getValidCookie as unknown as ReturnType<typeof vi.fn>;
-const mockedRefreshCookieViaCdp = refreshCookieViaCdp as unknown as ReturnType<typeof vi.fn>;
 
 const TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
@@ -63,8 +58,6 @@ function mkItem(id: number, name: string, overrides: Record<string, any> = {}): 
 
 beforeEach(() => {
   mockedFetchPlans.mockReset();
-  mockedRefreshCookieViaCdp.mockReset();
-  mockedGetValidCookie.mockClear();
 });
 
 describe('getPlans — 正常路径', () => {
@@ -86,7 +79,6 @@ describe('getPlans — 正常路径', () => {
     expect(res.rows[0].plan).toBe('商品A_人群1');
     expect(res.rows[0].group).toBe('人群1');
     expect(res.meta.byScene.onesite).toEqual({ totalCount: 1, fetchedCount: 1 });
-    expect(mockedGetValidCookie).toHaveBeenCalledWith('wxt', { refresh: 'silent' });
   });
 
   it('多场景合并到一个 rows 数组，每行 scene 列正确', async () => {
@@ -319,39 +311,5 @@ describe('getPlans — 错误处理', () => {
     await expect(
       getPlans({ scenes: ['onesite'], startDate: '2026-04-12' }),
     ).rejects.toThrow('NO_DATA');
-  });
-
-  it('业务接口 403 时 silent refresh 后重试一次', async () => {
-    mockedFetchPlans
-      .mockRejectedValueOnce(new Error('HTTP 403 Forbidden'))
-      .mockResolvedValueOnce({
-        items: [mkItem(9, 'refreshed-plan')],
-        totalCount: 1,
-      });
-    mockedRefreshCookieViaCdp.mockResolvedValue({
-      platformId: 'wxt',
-      accountId: 'store-A:1',
-      cookieString: 'cookie=2',
-      csrfId: 'csrf2',
-      tokens: {},
-      cookies: [],
-      updatedAt: new Date().toISOString(),
-    });
-
-    const res = await getPlans({ scenes: ['onesite'], startDate: '2026-04-12' });
-
-    expect(res.rows).toHaveLength(1);
-    expect(mockedRefreshCookieViaCdp).toHaveBeenCalledWith('wxt', {
-      mode: 'silent',
-      existingAccountId: 'store-A:1',
-    });
-    expect(mockedFetchPlans).toHaveBeenLastCalledWith(
-      'onesite',
-      'cookie=2',
-      'csrf2',
-      '2026-04-12',
-      '2026-04-12',
-      ['start'],
-    );
   });
 });
