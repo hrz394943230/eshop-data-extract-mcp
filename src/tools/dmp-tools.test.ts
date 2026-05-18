@@ -85,7 +85,7 @@ vi.mock('../dmp/index.js', () => ({
   getInsightStrategyDiagnose: vi.fn().mockResolvedValue({ result: [{ deliverId: 163 }] }),
   getInsightAssetOverview: vi.fn().mockResolvedValue({ list: [{ laminationKey: 'O' }] }),
   getInsightAssetFlowDiagnose: vi.fn().mockResolvedValue({ list: [{ name: '【资产流动】' }] }),
-  getInsightAssetFlowOverview: vi.fn().mockResolvedValue({ INDEX_CARD: { fields: [], values: [] } }),
+  getInsightAssetFlowOverview: vi.fn().mockResolvedValue({ list: [{ statusName: '资产总体', inflowUv: 7 }] }),
   getInsightAssetChannelContribution: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
   getInsightPeerAssetInflow: vi.fn().mockResolvedValue({ list: [{ itemId: 888 }] }),
   getInsightTrafficAnalysis: vi.fn().mockResolvedValue({ INDEX_CARD: { fields: [], values: [] } }),
@@ -289,7 +289,7 @@ describe('单品洞察 CDP 原始透传工具', () => {
   });
 
   it('覆盖页面表格/分析模块工具', async () => {
-    await expect(dmpInsightAssetFlowOverviewTool(base)).resolves.toHaveProperty('INDEX_CARD');
+    await expect(dmpInsightAssetFlowOverviewTool(base)).resolves.toHaveProperty('list');
     await expect(dmpInsightAssetChannelContributionTool(base)).resolves.toHaveProperty('TABLE');
     await expect(dmpInsightPeerAssetInflowTool(base)).resolves.toHaveProperty('list');
     await expect(dmpInsightTrafficAnalysisTool(base)).resolves.toHaveProperty('INDEX_CARD');

@@ -88,6 +88,8 @@ describe('DMP 单品洞察 CDP 原始透传 e2e', () => {
 
     const flowOverview = await getInsightAssetFlowOverview(common);
     expectObject(flowOverview);
+    expect(Array.isArray((flowOverview as any).list)).toBe(true);
+    expect((flowOverview as any).list[0]).toHaveProperty('statusName');
 
     const channelContribution = await getInsightAssetChannelContribution(common);
     expectObject(channelContribution);

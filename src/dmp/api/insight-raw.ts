@@ -256,10 +256,15 @@ export async function getInsightAssetFlowDiagnose(params: InsightDateParams): Pr
 }
 
 export async function getInsightAssetFlowOverview(params: InsightReportParams): Promise<unknown> {
-  return queryReport156({
-    ...params,
-    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
-  });
+  const endDate = await resolveInsightEndDate(params.endDate);
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
+  return cdpDmpGet(DMP_API_BASE, '/api/goods/view/compete/transfer/overview', compactParams({
+    subjectType: 1,
+    subjectId: params.itemId,
+    benchmarkId,
+    period: params.period ?? 30,
+    endDate,
+  }));
 }
 
 export async function getInsightAssetChannelContribution(params: InsightReportParams): Promise<unknown> {
