@@ -16,11 +16,12 @@ import {
   getInsightCrowdAnalysis,
   getInsightKeywordAnalysis,
 } from '../dmp/index.js';
+import { trimOptionalString, trimString } from './params.js';
 
-const itemId = z.string().describe('商品ID（必填）');
+const itemId = z.string().trim().describe('商品ID（必填）');
 const benchmarkId = z.number().optional().describe('标杆 benchmarkId（可选；不传会自动从 dmp_insight_get_benchmark_list 获取第一个可用标杆）');
-const endDate = z.string().optional().describe('截止日期 YYYY-MM-DD；不传则取 DMP 最新可用日期');
-const startDate = z.string().optional().describe('开始日期 YYYY-MM-DD；报表类工具不传则按 period 自动计算');
+const endDate = z.string().trim().optional().describe('截止日期 YYYY-MM-DD；不传则取 DMP 最新可用日期');
+const startDate = z.string().trim().optional().describe('开始日期 YYYY-MM-DD；报表类工具不传则按 period 自动计算');
 const period = z.number().optional().describe('分析周期天数，默认 30');
 const page = z.number().optional().describe('页码（可选）');
 const pageSize = z.number().optional().describe('每页数量（可选）');
@@ -37,22 +38,22 @@ export async function dmpInsightContextTool(params: {
   end_date?: string;
 }) {
   return getInsightContext({
-    itemId: params.item_id,
+    itemId: trimString(params.item_id),
     benchmarkId: params.benchmark_id,
-    endDate: params.end_date,
+    endDate: trimOptionalString(params.end_date),
   });
 }
 
 export const dmpInsightItemInfoRawSchema = { item_id: itemId };
 
 export async function dmpInsightItemInfoRawTool(params: { item_id: string }) {
-  return getInsightItemInfo(params.item_id);
+  return getInsightItemInfo(trimString(params.item_id));
 }
 
 export const dmpInsightBenchmarkListRawSchema = { item_id: itemId };
 
 export async function dmpInsightBenchmarkListRawTool(params: { item_id: string }) {
-  return getInsightBenchmarkList(params.item_id);
+  return getInsightBenchmarkList(trimString(params.item_id));
 }
 
 export const dmpInsightGrowthPathSchema = {
@@ -65,7 +66,7 @@ export async function dmpInsightGrowthPathTool(params: {
   benchmark_id?: number;
 }) {
   return getInsightGrowthPath({
-    itemId: params.item_id,
+    itemId: trimString(params.item_id),
     benchmarkId: params.benchmark_id,
   });
 }
@@ -73,13 +74,13 @@ export async function dmpInsightGrowthPathTool(params: {
 export const dmpInsightLabelsRawSchema = { item_id: itemId };
 
 export async function dmpInsightLabelsRawTool(params: { item_id: string }) {
-  return getInsightLabels(params.item_id);
+  return getInsightLabels(trimString(params.item_id));
 }
 
 export const dmpInsightStrategyDiagnoseRawSchema = {
   item_id: itemId,
   deliver_ids: z.array(z.number()).optional().describe('投放渠道ID列表，默认 [163]'),
-  module_id: z.string().optional().describe('模块ID，默认 "20"'),
+  module_id: z.string().trim().optional().describe('模块ID，默认 "20"'),
 };
 
 export async function dmpInsightStrategyDiagnoseRawTool(params: {
@@ -88,9 +89,9 @@ export async function dmpInsightStrategyDiagnoseRawTool(params: {
   module_id?: string;
 }) {
   return getInsightStrategyDiagnose({
-    itemId: params.item_id,
+    itemId: trimString(params.item_id),
     deliverIds: params.deliver_ids,
-    moduleId: params.module_id,
+    moduleId: trimOptionalString(params.module_id),
   });
 }
 
@@ -106,9 +107,9 @@ export async function dmpInsightAssetOverviewRawTool(params: {
   end_date?: string;
 }) {
   return getInsightAssetOverview({
-    itemId: params.item_id,
+    itemId: trimString(params.item_id),
     benchmarkId: params.benchmark_id,
-    endDate: params.end_date,
+    endDate: trimOptionalString(params.end_date),
   });
 }
 
@@ -126,9 +127,9 @@ export async function dmpInsightAssetFlowDiagnoseTool(params: {
   period?: number;
 }) {
   return getInsightAssetFlowDiagnose({
-    itemId: params.item_id,
+    itemId: trimString(params.item_id),
     benchmarkId: params.benchmark_id,
-    endDate: params.end_date,
+    endDate: trimOptionalString(params.end_date),
     period: params.period,
   });
 }
@@ -154,14 +155,14 @@ function reportParams(params: {
   scene_id?: string;
 }) {
   return {
-    itemId: params.item_id,
+    itemId: trimString(params.item_id),
     benchmarkId: params.benchmark_id,
-    startDate: params.start_date,
-    endDate: params.end_date,
+    startDate: trimOptionalString(params.start_date),
+    endDate: trimOptionalString(params.end_date),
     period: params.period,
     page: params.page,
     pageSize: params.page_size,
-    sceneId: params.scene_id,
+    sceneId: trimOptionalString(params.scene_id),
   };
 }
 
@@ -210,7 +211,7 @@ export async function dmpInsightCrowdAnalysisTool(params: Parameters<typeof repo
 
 export const dmpInsightKeywordAnalysisSchema = {
   ...reportSchema,
-  scene_id: z.string().optional().describe('一级推广场景ID；关键词推广通常为 371'),
+  scene_id: z.string().trim().optional().describe('一级推广场景ID；关键词推广通常为 371'),
 };
 
 export async function dmpInsightKeywordAnalysisTool(params: Parameters<typeof reportParams>[0]) {

@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import type { ReviewsParams, ReviewsResult } from '../taobao/api/reviews.js';
 import { TAOBAO_BACKEND } from '../taobao/backend.js';
+import { trimString } from './params.js';
 
 export const tbItemReviewsSchema = {
-  item_id: z.string().describe('商品 ID'),
+  item_id: z.string().trim().describe('商品 ID'),
   max_count: z.number().optional().describe('最大抓取条数，默认 50，硬上限 100'),
   filter: z
     .enum(['all', 'good', 'neutral', 'bad', 'with_pic'])
@@ -25,7 +26,7 @@ export async function tbItemReviewsTool(params: {
 }) {
   const getItemReviews = await getItemReviewsPromise;
   return await getItemReviews({
-    item_id: params.item_id,
+    item_id: trimString(params.item_id),
     max_count: params.max_count,
     filter: params.filter,
     page: params.page,

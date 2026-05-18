@@ -2,9 +2,10 @@ import { z } from 'zod';
 import type { SearchParams } from '../taobao/api/search.js';
 import type { SearchResult } from '../taobao/api/types.js';
 import { TAOBAO_BACKEND } from '../taobao/backend.js';
+import { trimString } from './params.js';
 
 export const tbSearchSchema = {
-  keyword: z.string().describe('搜索关键词'),
+  keyword: z.string().trim().describe('搜索关键词'),
   sort: z
     .enum(['default', 'sales', 'price_asc', 'price_desc'])
     .optional()
@@ -28,7 +29,7 @@ export async function tbSearchTool(params: {
 }) {
   const searchItems = await searchItemsPromise;
   return await searchItems({
-    keyword: params.keyword,
+    keyword: trimString(params.keyword),
     sort: params.sort,
     price_min: params.price_min,
     price_max: params.price_max,

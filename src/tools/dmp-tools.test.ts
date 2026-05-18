@@ -95,6 +95,7 @@ vi.mock('../dmp/index.js', () => ({
 }));
 
 // Import tools after mock
+import * as dmpApi from '../dmp/index.js';
 import { dmpListShopCategoriesTool, dmpListShopItemsTool } from './dmp-shop.js';
 import { dmpGetItemInfoTool, dmpGetItemLabelsTool, dmpGetBenchmarkListTool } from './dmp-item.js';
 import {
@@ -295,5 +296,45 @@ describe('单品洞察 CDP 原始透传工具', () => {
     await expect(dmpInsightChannelAnalysisTool(base)).resolves.toHaveProperty('TABLE');
     await expect(dmpInsightCrowdAnalysisTool(base)).resolves.toHaveProperty('TABLE');
     await expect(dmpInsightKeywordAnalysisTool({ ...base, scene_id: '371' })).resolves.toHaveProperty('TABLE');
+  });
+
+  it('会 trim 字符串入参，避免 item_id/date/scene_id 前后空格进入接口', async () => {
+    await dmpInsightStrategyDiagnoseRawTool({
+      item_id: ' 616494189888 ',
+      module_id: ' 20 ',
+    });
+    expect(dmpApi.getInsightStrategyDiagnose).toHaveBeenLastCalledWith({
+      itemId: '616494189888',
+      deliverIds: undefined,
+      moduleId: '20',
+    });
+
+    await dmpInsightAssetFlowDiagnoseTool({
+      item_id: ' 616494189888 ',
+      end_date: ' 2026-05-13 ',
+    });
+    expect(dmpApi.getInsightAssetFlowDiagnose).toHaveBeenLastCalledWith({
+      itemId: '616494189888',
+      benchmarkId: undefined,
+      endDate: '2026-05-13',
+      period: undefined,
+    });
+
+    await dmpInsightKeywordAnalysisTool({
+      item_id: ' 616494189888 ',
+      start_date: ' 2026-04-14 ',
+      end_date: ' 2026-05-13 ',
+      scene_id: ' 371 ',
+    });
+    expect(dmpApi.getInsightKeywordAnalysis).toHaveBeenLastCalledWith({
+      itemId: '616494189888',
+      benchmarkId: undefined,
+      startDate: '2026-04-14',
+      endDate: '2026-05-13',
+      period: undefined,
+      page: undefined,
+      pageSize: undefined,
+      sceneId: '371',
+    });
   });
 });

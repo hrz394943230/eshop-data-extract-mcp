@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import type { ItemDetail } from '../taobao/api/detail.js';
 import { TAOBAO_BACKEND } from '../taobao/backend.js';
+import { trimString } from './params.js';
 
 export const tbItemDetailSchema = {
-  item_id: z.string().describe('商品数字 ID'),
+  item_id: z.string().trim().describe('商品数字 ID'),
 };
 
 const getItemDetailPromise: Promise<(id: string) => Promise<ItemDetail>> =
@@ -13,5 +14,5 @@ const getItemDetailPromise: Promise<(id: string) => Promise<ItemDetail>> =
 
 export async function tbItemDetailTool(params: { item_id: string }) {
   const getItemDetail = await getItemDetailPromise;
-  return await getItemDetail(params.item_id);
+  return await getItemDetail(trimString(params.item_id));
 }
