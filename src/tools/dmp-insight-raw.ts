@@ -145,6 +145,14 @@ const reportSchema = {
   page_size: pageSize,
 };
 
+const assetFlowAnalysisSchema = {
+  item_id: itemId,
+  benchmark_id: benchmarkId,
+  start_date: startDate,
+  end_date: endDate,
+  period,
+};
+
 function reportParams(params: {
   item_id: string;
   benchmark_id?: number;
@@ -198,7 +206,7 @@ export async function dmpInsightTrafficAnalysisTool(params: Parameters<typeof re
   return getInsightTrafficAnalysis(reportParams(params));
 }
 
-export const dmpInsightAssetFlowAnalysisSchema = reportSchema;
+export const dmpInsightAssetFlowAnalysisSchema = assetFlowAnalysisSchema;
 
 export async function dmpInsightAssetFlowAnalysisTool(params: Parameters<typeof reportParams>[0]) {
   return getInsightAssetFlowAnalysis(reportParams(params));

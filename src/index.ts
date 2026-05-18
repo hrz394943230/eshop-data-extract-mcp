@@ -400,7 +400,7 @@ server.tool(
 
 server.tool(
   "dmp_insight_get_asset_flow_analysis",
-  "【单品洞察/CDP】获取资产流动竞争分析全部数据（竞争诊断、流动概况、渠道贡献、同业流入）。内部并行调用 4 个 API，原样透传各接口 data",
+  "【单品洞察/CDP】获取资产流动竞争分析全部数据（竞争诊断、本品/标杆流动概况、流入/加深/流出资产分析渠道、本品/标杆渠道对比、同行流入/流出明细）。原样透传页面相关 API data",
   dmpInsightAssetFlowAnalysisSchema,
   withOutputFormat(dmpInsightAssetFlowAnalysisTool, { module: 'dmp' }),
 );
@@ -428,28 +428,28 @@ server.tool(
 
 server.tool(
   "dmp_insight_get_traffic_analysis",
-  "【单品洞察/CDP】获取单品流量分析原始报表数据。原样透传 dataplatform report/query data",
+  "【单品洞察/CDP】获取单品流量分析原始数据（指标、趋势、渠道）。原样透传页面相关 API data",
   dmpInsightTrafficAnalysisSchema,
   withOutputFormat(dmpInsightTrafficAnalysisTool, { module: 'dmp' }),
 );
 
 server.tool(
   "dmp_insight_get_channel_analysis",
-  "【单品洞察/CDP】获取单品渠道分析原始报表数据。原样透传 dataplatform report/query data",
+  "【单品洞察/CDP】获取单品渠道分析原始数据（页面渠道分布，并保留会员价值渠道差异接口）。原样透传页面相关 API data",
   dmpInsightChannelAnalysisSchema,
   withOutputFormat(dmpInsightChannelAnalysisTool, { module: 'dmp' }),
 );
 
 server.tool(
   "dmp_insight_get_crowd_analysis",
-  "【单品洞察/CDP】获取单品人群洞察原始报表数据。原样透传 dataplatform report/query data",
+  "【单品洞察/CDP】获取单品人群洞察原始数据（画像日期、渠道、圈选人群、覆盖、特征）。原样透传页面相关 API data",
   dmpInsightCrowdAnalysisSchema,
   withOutputFormat(dmpInsightCrowdAnalysisTool, { module: 'dmp' }),
 );
 
 server.tool(
   "dmp_insight_get_keyword_analysis",
-  "【单品洞察/CDP】获取单品关键词分析原始报表数据；scene_id 可传 371 限定关键词推广。原样透传 dataplatform report/query data",
+  "【单品洞察/CDP】获取单品关键词分析原始数据；scene_id 可传 371 限定关键词推广。原样透传页面相关 API data",
   dmpInsightKeywordAnalysisSchema,
   withOutputFormat(dmpInsightKeywordAnalysisTool, { module: 'dmp' }),
 );

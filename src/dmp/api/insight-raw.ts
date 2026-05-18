@@ -265,13 +265,82 @@ export async function getInsightAssetFlowDiagnose(params: InsightDateParams): Pr
 
 export async function getInsightAssetFlowOverview(params: InsightReportParams): Promise<unknown> {
   const endDate = await resolveInsightEndDate(params.endDate);
+  return cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/compete/transfer/overview', compactParams({
+    subjectType: 1,
+    subjectId: params.itemId,
+    period: params.period ?? 30,
+    endDate,
+  }));
+}
+
+export async function getInsightAssetFlowBenchmarkOverview(params: InsightReportParams): Promise<unknown> {
+  const endDate = await resolveInsightEndDate(params.endDate);
   const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
-  return cdpDmpGet(DMP_API_BASE, '/api/goods/view/compete/transfer/overview', compactParams({
+  return cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/compete/transfer/overview', compactParams({
     subjectType: 1,
     subjectId: params.itemId,
     benchmarkId,
     period: params.period ?? 30,
     endDate,
+  }));
+}
+
+async function getInsightAssetTransferChannelByType(
+  params: InsightReportParams,
+  transferType: number,
+  withBenchmark: boolean,
+): Promise<unknown> {
+  const endDate = await resolveInsightEndDate(params.endDate);
+  const benchmarkId = withBenchmark
+    ? await resolveInsightBenchmarkId(params.itemId, params.benchmarkId)
+    : undefined;
+  return cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/compete/transfer/channel', compactParams({
+    transferType,
+    subjectType: 1,
+    subjectId: params.itemId,
+    benchmarkId,
+    period: params.period ?? 30,
+    endDate,
+  }));
+}
+
+export async function getInsightAssetTransferChannel(params: InsightReportParams): Promise<unknown> {
+  return getInsightAssetTransferChannelByType(params, 1, false);
+}
+
+export async function getInsightAssetBenchmarkTransferChannel(params: InsightReportParams): Promise<unknown> {
+  return getInsightAssetTransferChannelByType(params, 1, true);
+}
+
+export async function getInsightAssetDeepenTransferChannel(params: InsightReportParams): Promise<unknown> {
+  return getInsightAssetTransferChannelByType(params, 3, false);
+}
+
+export async function getInsightAssetBenchmarkDeepenTransferChannel(params: InsightReportParams): Promise<unknown> {
+  return getInsightAssetTransferChannelByType(params, 3, true);
+}
+
+export async function getInsightAssetOutflowTransferChannel(params: InsightReportParams): Promise<unknown> {
+  return getInsightAssetTransferChannelByType(params, 2, false);
+}
+
+export async function getInsightAssetBenchmarkOutflowTransferChannel(params: InsightReportParams): Promise<unknown> {
+  return getInsightAssetTransferChannelByType(params, 2, true);
+}
+
+async function getInsightPeerAssetTransfer(params: InsightDateParams & { page?: number; pageSize?: number }, transferType: number): Promise<unknown> {
+  const endDate = await resolveInsightEndDate(params.endDate);
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
+  return cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/compete/subject/list', compactParams({
+    subjectType: 1,
+    subjectId: params.itemId,
+    benchmarkId,
+    endDate,
+    period: params.period ?? 30,
+    statusId: 0,
+    transferType,
+    page: params.page,
+    pageSize: params.pageSize,
   }));
 }
 
@@ -283,29 +352,58 @@ export async function getInsightAssetChannelContribution(params: InsightReportPa
 }
 
 export async function getInsightPeerAssetInflow(params: InsightDateParams & { page?: number; pageSize?: number }): Promise<unknown> {
-  const endDate = await resolveInsightEndDate(params.endDate);
-  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
-  return cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/compete/subject/list', compactParams({
-    subjectType: 1,
-    subjectId: params.itemId,
-    benchmarkId,
-    endDate,
-    period: params.period ?? 30,
-    statusId: 0,
-    transferType: 1,
-    page: params.page,
-    pageSize: params.pageSize,
-  }));
+  return getInsightPeerAssetTransfer(params, 1);
+}
+
+export async function getInsightPeerAssetOutflow(params: InsightDateParams & { page?: number; pageSize?: number }): Promise<unknown> {
+  return getInsightPeerAssetTransfer(params, 2);
 }
 
 export async function getInsightAssetFlowAnalysis(params: InsightReportParams): Promise<unknown> {
-  const [competeDiagnose, flowOverview, channelContribution, peerInflow] = await Promise.all([
+  const [
+    competeDiagnose,
+    flowOverview,
+    benchmarkFlowOverview,
+    inflowTransferChannel,
+    benchmarkInflowTransferChannel,
+    deepenTransferChannel,
+    benchmarkDeepenTransferChannel,
+    outflowTransferChannel,
+    benchmarkOutflowTransferChannel,
+    channelContribution,
+    peerInflow,
+    peerOutflow,
+  ] = await Promise.all([
     getInsightAssetFlowDiagnose(params),
     getInsightAssetFlowOverview(params),
+    getInsightAssetFlowBenchmarkOverview(params),
+    getInsightAssetTransferChannel(params),
+    getInsightAssetBenchmarkTransferChannel(params),
+    getInsightAssetDeepenTransferChannel(params),
+    getInsightAssetBenchmarkDeepenTransferChannel(params),
+    getInsightAssetOutflowTransferChannel(params),
+    getInsightAssetBenchmarkOutflowTransferChannel(params),
     getInsightAssetChannelContribution(params),
     getInsightPeerAssetInflow(params),
+    getInsightPeerAssetOutflow(params),
   ]);
-  return { competeDiagnose, flowOverview, channelContribution, peerInflow };
+  return {
+    competeDiagnose,
+    flowOverview,
+    benchmarkFlowOverview,
+    inflowTransferChannel,
+    benchmarkInflowTransferChannel,
+    deepenTransferChannel,
+    benchmarkDeepenTransferChannel,
+    outflowTransferChannel,
+    benchmarkOutflowTransferChannel,
+    // Backward-compatible aliases for the original inflow tab fields.
+    transferChannel: inflowTransferChannel,
+    benchmarkTransferChannel: benchmarkInflowTransferChannel,
+    channelContribution,
+    peerInflow,
+    peerOutflow,
+  };
 }
 
 export async function getInsightTrafficAnalysis(params: InsightReportParams): Promise<unknown> {
@@ -333,15 +431,29 @@ export async function getInsightTrafficAnalysis(params: InsightReportParams): Pr
 export async function getInsightChannelAnalysis(params: InsightReportParams): Promise<unknown> {
   const endDate = await resolveInsightEndDate(params.endDate);
   const startDate = params.startDate || defaultStartDate(endDate, params.period);
-  return cdpDmpGet(DMP_API_BASE, '/api_2/shop/mta/member/value/diff', {
-    sceneLevel: 1,
-    startDate,
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
+  const distributionParams = {
+    benchmarkId,
+    subjectId: params.itemId,
+    subjectType: 1,
     endDate,
-    effDays: 1,
-    attrModel: 1,
-    diffType: 5,
-    diffValue: params.itemId,
-  });
+    statusId: 8001,
+  };
+  const [distribution, distributionAd, distributionBrandAd, memberValueDiff] = await Promise.all([
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/distribution', { ...distributionParams, channelId: 0 }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/distribution', { ...distributionParams, channelId: 'ad' }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/distribution', { ...distributionParams, channelId: 'ad_brand' }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/shop/mta/member/value/diff', {
+      sceneLevel: 1,
+      startDate,
+      endDate,
+      effDays: 1,
+      attrModel: 1,
+      diffType: 5,
+      diffValue: params.itemId,
+    }),
+  ]);
+  return { distribution, distributionAd, distributionBrandAd, memberValueDiff };
 }
 
 export async function getInsightCrowdAnalysis(params: InsightReportParams): Promise<unknown> {
