@@ -42,11 +42,8 @@ import {
   dmpInsightLabelsRawSchema, dmpInsightLabelsRawTool,
   dmpInsightStrategyDiagnoseRawSchema, dmpInsightStrategyDiagnoseRawTool,
   dmpInsightAssetOverviewRawSchema, dmpInsightAssetOverviewRawTool,
-  dmpInsightAssetFlowDiagnoseSchema, dmpInsightAssetFlowDiagnoseTool,
-  dmpInsightAssetFlowOverviewSchema, dmpInsightAssetFlowOverviewTool,
-  dmpInsightAssetChannelContributionSchema, dmpInsightAssetChannelContributionTool,
-  dmpInsightPeerAssetInflowSchema, dmpInsightPeerAssetInflowTool,
   dmpInsightTrafficAnalysisSchema, dmpInsightTrafficAnalysisTool,
+  dmpInsightAssetFlowAnalysisSchema, dmpInsightAssetFlowAnalysisTool,
   dmpInsightChannelAnalysisSchema, dmpInsightChannelAnalysisTool,
   dmpInsightCrowdAnalysisSchema, dmpInsightCrowdAnalysisTool,
   dmpInsightKeywordAnalysisSchema, dmpInsightKeywordAnalysisTool,
@@ -402,10 +399,10 @@ server.tool(
 );
 
 server.tool(
-  "dmp_insight_get_compete_diagnose",
-  "【单品洞察/CDP】获取资产流动竞争分析的综合诊断（资产流动、流入资产来源、竞争形势）。原样透传接口 data",
-  dmpInsightAssetFlowDiagnoseSchema,
-  withOutputFormat(dmpInsightAssetFlowDiagnoseTool, { module: 'dmp' }),
+  "dmp_insight_get_asset_flow_analysis",
+  "【单品洞察/CDP】获取资产流动竞争分析全部数据（竞争诊断、流动概况、渠道贡献、同业流入）。内部并行调用 4 个 API，原样透传各接口 data",
+  dmpInsightAssetFlowAnalysisSchema,
+  withOutputFormat(dmpInsightAssetFlowAnalysisTool, { module: 'dmp' }),
 );
 
 server.tool(
@@ -427,27 +424,6 @@ server.tool(
   "【单品洞察/CDP】获取分析结论/商品标签/策略洞察原始数据。原样透传 /api/goods/analysis/label 的 data",
   dmpInsightLabelsRawSchema,
   withOutputFormat(dmpInsightLabelsRawTool, { module: 'dmp' }),
-);
-
-server.tool(
-  "dmp_insight_get_asset_flow_overview",
-  "【单品洞察/CDP】获取资产流动概况原始报表数据。原样透传 dataplatform report/query data",
-  dmpInsightAssetFlowOverviewSchema,
-  withOutputFormat(dmpInsightAssetFlowOverviewTool, { module: 'dmp' }),
-);
-
-server.tool(
-  "dmp_insight_get_asset_channel_contribution",
-  "【单品洞察/CDP】获取渠道触达对流入资产贡献分布原始报表数据。原样透传 dataplatform report/query data",
-  dmpInsightAssetChannelContributionSchema,
-  withOutputFormat(dmpInsightAssetChannelContributionTool, { module: 'dmp' }),
-);
-
-server.tool(
-  "dmp_insight_get_peer_asset_inflow",
-  "【单品洞察/CDP】获取同行资产流入明细原始数据。原样透传接口 data",
-  dmpInsightPeerAssetInflowSchema,
-  withOutputFormat(dmpInsightPeerAssetInflowTool, { module: 'dmp' }),
 );
 
 server.tool(

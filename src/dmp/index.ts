@@ -39,6 +39,7 @@ export {
   getInsightAssetFlowOverview,
   getInsightAssetChannelContribution,
   getInsightPeerAssetInflow,
+  getInsightAssetFlowAnalysis,
   getInsightTrafficAnalysis,
   getInsightChannelAnalysis,
   getInsightCrowdAnalysis,

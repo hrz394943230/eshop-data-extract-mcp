@@ -99,15 +99,22 @@ describe('DMP 单品洞察 CDP 原始透传 e2e', () => {
 
     const traffic = await getInsightTrafficAnalysis(common);
     expectObject(traffic);
+    expect(traffic).toHaveProperty('indicators');
+    expect(traffic).toHaveProperty('trend');
+    expect(traffic).toHaveProperty('channel');
 
     const channel = await getInsightChannelAnalysis(common);
     expectObject(channel);
 
     const crowd = await getInsightCrowdAnalysis(common);
     expectObject(crowd);
+    expect(crowd).toHaveProperty('portraitChannels');
+    expect(crowd).toHaveProperty('crowd');
 
     const keyword = await getInsightKeywordAnalysis({ ...common, sceneId: '371' });
     expectObject(keyword);
+    expect(keyword).toHaveProperty('dateRange');
+    expect(keyword).toHaveProperty('overview');
   }, TIMEOUT);
 
   it('未传 benchmarkId 时会自动获取 benchmark 并返回依赖对标的模块', async () => {

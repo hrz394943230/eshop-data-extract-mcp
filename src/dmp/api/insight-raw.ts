@@ -96,6 +96,14 @@ async function queryRawReport(body: JsonObject): Promise<unknown> {
   return cdpDmpPost(DMP_GW_BASE, '/dataplatform/dataset/report/query.json', body);
 }
 
+async function optionalRaw<T>(fn: () => Promise<T>): Promise<T | { error: string }> {
+  try {
+    return await fn();
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 async function queryReport156(params: InsightReportParams) {
   const endDate = await resolveInsightEndDate(params.endDate);
   const startDate = params.startDate || defaultStartDate(endDate, params.period);
@@ -290,51 +298,119 @@ export async function getInsightPeerAssetInflow(params: InsightDateParams & { pa
   }));
 }
 
+export async function getInsightAssetFlowAnalysis(params: InsightReportParams): Promise<unknown> {
+  const [competeDiagnose, flowOverview, channelContribution, peerInflow] = await Promise.all([
+    getInsightAssetFlowDiagnose(params),
+    getInsightAssetFlowOverview(params),
+    getInsightAssetChannelContribution(params),
+    getInsightPeerAssetInflow(params),
+  ]);
+  return { competeDiagnose, flowOverview, channelContribution, peerInflow };
+}
+
 export async function getInsightTrafficAnalysis(params: InsightReportParams): Promise<unknown> {
-  return queryReport156({
-    ...params,
-    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
-  });
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
+  const period = params.period ?? 1;
+  const [indicators, trend, channel] = await Promise.all([
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/analysis/flow/indicators', {
+      itemId: params.itemId,
+      channelMode: 1,
+    }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/analysis/flow/trend', {
+      itemId: params.itemId,
+      channelMode: 1,
+    }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/analysis/flow/channel', {
+      itemId: params.itemId,
+      channelType: 2,
+      period,
+      benchmarkId,
+    }),
+  ]);
+  return { indicators, trend, channel };
 }
 
 export async function getInsightChannelAnalysis(params: InsightReportParams): Promise<unknown> {
-  return queryReport160({
-    ...params,
-    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
-  }, [
-    { fieldId: 6907, format: null },
-    { fieldId: 6900, format: null },
-  ]);
+  const endDate = await resolveInsightEndDate(params.endDate);
+  const startDate = params.startDate || defaultStartDate(endDate, params.period);
+  return cdpDmpGet(DMP_API_BASE, '/api_2/shop/mta/member/value/diff', {
+    sceneLevel: 1,
+    startDate,
+    endDate,
+    effDays: 1,
+    attrModel: 1,
+    diffType: 5,
+    diffValue: params.itemId,
+  });
 }
 
 export async function getInsightCrowdAnalysis(params: InsightReportParams): Promise<unknown> {
-  return queryReport175({
-    ...params,
-    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
-  });
+  const period = params.period ?? 1;
+  const subjectId = Number(params.itemId);
+  const channelBehaviorList = [
+    {
+      channelValue: 0,
+      channelName: '全部渠道',
+      behaviorValue: 2,
+      behaviorName: '商详浏览',
+      text: '全部渠道-商详浏览',
+      value: '0-2',
+    },
+  ];
+  const [portraitLatestDay, featureLatestDay, portraitChannels, compareChannels, crowd, coverage, feature] = await Promise.all([
+    optionalRaw(() => cdpDmpGet(DMP_GW_BASE, '/api/latestDay', { sceneCode: 'goodsPortrait' })),
+    optionalRaw(() => cdpDmpGet(DMP_GW_BASE, '/api/latestDay', { sceneCode: 'goodsCrowdFeature' })),
+    optionalRaw(() => cdpDmpGet(DMP_API_BASE, '/api_2/goods/insight/portrait/channel', { type: 4 })),
+    optionalRaw(() => cdpDmpGet(DMP_API_BASE, '/api_2/goods/insight/portrait/channel', { type: 3 })),
+    optionalRaw(() => cdpDmpPost(DMP_API_BASE, '/api_2/goods/insight/portrait/crowd', {
+      type: '3',
+      subjectId,
+      channelBehaviorList,
+      period: String(period),
+    })),
+    optionalRaw(() => cdpDmpPost(DMP_API_BASE, '/api_2/goods/insight/portrait/coverage', {
+      selectTagOptionSet: {},
+    })),
+    optionalRaw(() => cdpDmpGet(DMP_API_BASE, '/api_2/goods/insight/crowd/feature', {
+      type: 3,
+      subjectId: params.itemId,
+      deliverType: 0,
+      period: params.period ?? 30,
+    })),
+  ]);
+  return { portraitLatestDay, featureLatestDay, portraitChannels, compareChannels, crowd, coverage, feature };
 }
 
 export async function getInsightKeywordAnalysis(params: InsightReportParams): Promise<unknown> {
   const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
-  return queryReport160(
-    { ...params, benchmarkId },
-    [
-      { fieldId: 6907, format: null },
-      { fieldId: 6900, format: null },
-    ],
-    params.sceneId
-      ? [{
-          datasetId: 160,
-          fieldId: 6903,
-          expression: 'scene_level1_id',
-          values: [params.sceneId],
-          dataType: 'number',
-          displayType: 'MULTI_SELECTOR',
-          name: '一级场景ID',
-          type: 'dim',
-          shown: 'Y',
-          conditionRequired: 0,
-        }]
-      : [],
-  );
+  const page = params.page ?? 1;
+  const pageSize = params.pageSize ?? 5;
+  const [dateRange, deliveredKeywords, undeliveredKeywords, deliveredItems, overview] = await Promise.all([
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/dateRange', { sceneCode: 'goodsKeyword' }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/keyword/delivered', {
+      type: 1,
+      itemId: params.itemId,
+      recommendType: 203,
+      page,
+      pageSize,
+    }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/keyword/undelivered', {
+      itemId: params.itemId,
+      recommendType: 203,
+      page,
+      pageSize,
+    }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/keyword/delivered', {
+      type: 2,
+      itemId: params.itemId,
+      recommendType: 203,
+      page,
+      pageSize,
+    }),
+    cdpDmpGet(DMP_API_BASE, '/api_2/goods/keyword/overview', {
+      benchmarkId,
+      itemId: params.itemId,
+    }),
+  ]);
+  return { dateRange, deliveredKeywords, undeliveredKeywords, deliveredItems, overview };
 }

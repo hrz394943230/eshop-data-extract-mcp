@@ -11,6 +11,7 @@ import {
   getInsightAssetFlowOverview,
   getInsightAssetChannelContribution,
   getInsightPeerAssetInflow,
+  getInsightAssetFlowAnalysis,
   getInsightTrafficAnalysis,
   getInsightChannelAnalysis,
   getInsightCrowdAnalysis,
@@ -195,6 +196,12 @@ export const dmpInsightTrafficAnalysisSchema = reportSchema;
 
 export async function dmpInsightTrafficAnalysisTool(params: Parameters<typeof reportParams>[0]) {
   return getInsightTrafficAnalysis(reportParams(params));
+}
+
+export const dmpInsightAssetFlowAnalysisSchema = reportSchema;
+
+export async function dmpInsightAssetFlowAnalysisTool(params: Parameters<typeof reportParams>[0]) {
+  return getInsightAssetFlowAnalysis(reportParams(params));
 }
 
 export const dmpInsightChannelAnalysisSchema = reportSchema;

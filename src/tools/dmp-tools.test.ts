@@ -88,10 +88,16 @@ vi.mock('../dmp/index.js', () => ({
   getInsightAssetFlowOverview: vi.fn().mockResolvedValue({ list: [{ statusName: '资产总体', inflowUv: 7 }] }),
   getInsightAssetChannelContribution: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
   getInsightPeerAssetInflow: vi.fn().mockResolvedValue({ list: [{ itemId: 888 }] }),
-  getInsightTrafficAnalysis: vi.fn().mockResolvedValue({ INDEX_CARD: { fields: [], values: [] } }),
-  getInsightChannelAnalysis: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
-  getInsightCrowdAnalysis: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
-  getInsightKeywordAnalysis: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
+  getInsightAssetFlowAnalysis: vi.fn().mockResolvedValue({
+    competeDiagnose: { list: [{ name: '【资产流动】' }] },
+    flowOverview: { list: [{ statusName: '资产总体', inflowUv: 7 }] },
+    channelContribution: { TABLE: { rows: [], values: [] } },
+    peerInflow: { list: [{ itemId: 888 }] },
+  }),
+  getInsightTrafficAnalysis: vi.fn().mockResolvedValue({ indicators: [], trend: { list: [] }, channel: [] }),
+  getInsightChannelAnalysis: vi.fn().mockResolvedValue({ list: [] }),
+  getInsightCrowdAnalysis: vi.fn().mockResolvedValue({ portraitChannels: { channelList: [] }, crowd: {} }),
+  getInsightKeywordAnalysis: vi.fn().mockResolvedValue({ dateRange: {}, overview: {}, deliveredKeywords: { list: [] } }),
 }));
 
 // Import tools after mock
@@ -120,9 +126,7 @@ import {
   dmpInsightStrategyDiagnoseRawTool,
   dmpInsightAssetOverviewRawTool,
   dmpInsightAssetFlowDiagnoseTool,
-  dmpInsightAssetFlowOverviewTool,
-  dmpInsightAssetChannelContributionTool,
-  dmpInsightPeerAssetInflowTool,
+  dmpInsightAssetFlowAnalysisTool,
   dmpInsightTrafficAnalysisTool,
   dmpInsightChannelAnalysisTool,
   dmpInsightCrowdAnalysisTool,
@@ -289,13 +293,14 @@ describe('单品洞察 CDP 原始透传工具', () => {
   });
 
   it('覆盖页面表格/分析模块工具', async () => {
-    await expect(dmpInsightAssetFlowOverviewTool(base)).resolves.toHaveProperty('list');
-    await expect(dmpInsightAssetChannelContributionTool(base)).resolves.toHaveProperty('TABLE');
-    await expect(dmpInsightPeerAssetInflowTool(base)).resolves.toHaveProperty('list');
-    await expect(dmpInsightTrafficAnalysisTool(base)).resolves.toHaveProperty('INDEX_CARD');
-    await expect(dmpInsightChannelAnalysisTool(base)).resolves.toHaveProperty('TABLE');
-    await expect(dmpInsightCrowdAnalysisTool(base)).resolves.toHaveProperty('TABLE');
-    await expect(dmpInsightKeywordAnalysisTool({ ...base, scene_id: '371' })).resolves.toHaveProperty('TABLE');
+    await expect(dmpInsightAssetFlowAnalysisTool(base)).resolves.toHaveProperty('competeDiagnose');
+    await expect(dmpInsightAssetFlowAnalysisTool(base)).resolves.toHaveProperty('flowOverview');
+    await expect(dmpInsightAssetFlowAnalysisTool(base)).resolves.toHaveProperty('channelContribution');
+    await expect(dmpInsightAssetFlowAnalysisTool(base)).resolves.toHaveProperty('peerInflow');
+    await expect(dmpInsightTrafficAnalysisTool(base)).resolves.toHaveProperty('indicators');
+    await expect(dmpInsightChannelAnalysisTool(base)).resolves.toHaveProperty('list');
+    await expect(dmpInsightCrowdAnalysisTool(base)).resolves.toHaveProperty('portraitChannels');
+    await expect(dmpInsightKeywordAnalysisTool({ ...base, scene_id: '371' })).resolves.toHaveProperty('overview');
   });
 
   it('会 trim 字符串入参，避免 item_id/date/scene_id 前后空格进入接口', async () => {
