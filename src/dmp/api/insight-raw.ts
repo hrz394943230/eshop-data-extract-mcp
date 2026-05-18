@@ -46,6 +46,31 @@ async function resolveInsightEndDate(endDate?: string): Promise<string> {
   return data?.maxDate || data?.latestDate || data || toYmd(new Date(Date.now() - 86400000));
 }
 
+function readBenchmarkList(data: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(data)) return data as Array<Record<string, unknown>>;
+  if (data && typeof data === 'object' && Array.isArray((data as any).list)) {
+    return (data as any).list as Array<Record<string, unknown>>;
+  }
+  return [];
+}
+
+function readBenchmarkId(item: Record<string, unknown>): number | undefined {
+  const raw = item.benchmarkId ?? item.id ?? item.value;
+  const id = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(id) && id > 0 ? id : undefined;
+}
+
+async function resolveInsightBenchmarkId(itemId: string, benchmarkId?: number): Promise<number> {
+  if (benchmarkId !== undefined && benchmarkId !== null) return benchmarkId;
+
+  const data = await getInsightBenchmarkList(itemId);
+  const resolved = readBenchmarkList(data).map(readBenchmarkId).find((id) => id !== undefined);
+  if (!resolved) {
+    throw new Error(`DMP benchmarkId 自动获取失败：商品 ${itemId} 没有可用 benchmark，请先调用 dmp_insight_get_benchmark_list 检查返回值`);
+  }
+  return resolved;
+}
+
 function reportFilter(datasetId: number, itemId: string, startDate: string, endDate: string) {
   const start = normalizeDate(startDate);
   const end = normalizeDate(endDate);
@@ -167,12 +192,13 @@ async function queryReport175(params: InsightReportParams) {
 
 export async function getInsightContext(params: InsightDateParams): Promise<unknown> {
   const endDate = await resolveInsightEndDate(params.endDate);
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
   const [itemInfo, benchmarkList, assetOverview] = await Promise.all([
     getInsightItemInfo(params.itemId),
     getInsightBenchmarkList(params.itemId),
-    getInsightAssetOverview({ ...params, endDate }),
+    getInsightAssetOverview({ ...params, benchmarkId, endDate }),
   ]);
-  return { endDate, itemInfo, benchmarkList, assetOverview };
+  return { endDate, benchmarkId, itemInfo, benchmarkList, assetOverview };
 }
 
 export async function getInsightItemInfo(itemId: string): Promise<unknown> {
@@ -184,9 +210,10 @@ export async function getInsightBenchmarkList(itemId: string): Promise<unknown> 
 }
 
 export async function getInsightGrowthPath(params: InsightDateParams): Promise<unknown> {
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
   return cdpDmpGet(DMP_GW_BASE, '/api/goods/analysis/grow/diagnose', {
     itemId: params.itemId,
-    benchmarkId: params.benchmarkId,
+    benchmarkId,
   });
 }
 
@@ -208,38 +235,47 @@ export async function getInsightStrategyDiagnose(params: {
 
 export async function getInsightAssetOverview(params: InsightDateParams): Promise<unknown> {
   const endDate = await resolveInsightEndDate(params.endDate);
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
   return cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/overview/v2', compactParams({
     subjectType: 1,
     subjectId: params.itemId,
-    benchmarkId: params.benchmarkId,
+    benchmarkId,
     endDate,
   }));
 }
 
 export async function getInsightAssetFlowDiagnose(params: InsightDateParams): Promise<unknown> {
   const endDate = await resolveInsightEndDate(params.endDate);
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
   return cdpDmpGet(DMP_API_BASE, '/api_2/goods/compete/diagnose', compactParams({
     itemId: params.itemId,
-    benchmarkId: params.benchmarkId,
+    benchmarkId,
     period: params.period ?? 30,
     endDate,
   }));
 }
 
 export async function getInsightAssetFlowOverview(params: InsightReportParams): Promise<unknown> {
-  return queryReport156(params);
+  return queryReport156({
+    ...params,
+    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
+  });
 }
 
 export async function getInsightAssetChannelContribution(params: InsightReportParams): Promise<unknown> {
-  return queryReport160(params, [{ fieldId: 6907, format: null }]);
+  return queryReport160({
+    ...params,
+    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
+  }, [{ fieldId: 6907, format: null }]);
 }
 
 export async function getInsightPeerAssetInflow(params: InsightDateParams & { page?: number; pageSize?: number }): Promise<unknown> {
   const endDate = await resolveInsightEndDate(params.endDate);
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
   return cdpDmpGet(DMP_API_BASE, '/api_2/goods/view/compete/subject/list', compactParams({
     subjectType: 1,
     subjectId: params.itemId,
-    benchmarkId: params.benchmarkId,
+    benchmarkId,
     endDate,
     period: params.period ?? 30,
     statusId: 0,
@@ -250,23 +286,33 @@ export async function getInsightPeerAssetInflow(params: InsightDateParams & { pa
 }
 
 export async function getInsightTrafficAnalysis(params: InsightReportParams): Promise<unknown> {
-  return queryReport156(params);
+  return queryReport156({
+    ...params,
+    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
+  });
 }
 
 export async function getInsightChannelAnalysis(params: InsightReportParams): Promise<unknown> {
-  return queryReport160(params, [
+  return queryReport160({
+    ...params,
+    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
+  }, [
     { fieldId: 6907, format: null },
     { fieldId: 6900, format: null },
   ]);
 }
 
 export async function getInsightCrowdAnalysis(params: InsightReportParams): Promise<unknown> {
-  return queryReport175(params);
+  return queryReport175({
+    ...params,
+    benchmarkId: await resolveInsightBenchmarkId(params.itemId, params.benchmarkId),
+  });
 }
 
 export async function getInsightKeywordAnalysis(params: InsightReportParams): Promise<unknown> {
+  const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
   return queryReport160(
-    params,
+    { ...params, benchmarkId },
     [
       { fieldId: 6907, format: null },
       { fieldId: 6900, format: null },

@@ -107,4 +107,45 @@ describe('DMP 单品洞察 CDP 原始透传 e2e', () => {
     const keyword = await getInsightKeywordAnalysis({ ...common, sceneId: '371' });
     expectObject(keyword);
   }, TIMEOUT);
+
+  it('未传 benchmarkId 时会自动获取 benchmark 并返回依赖对标的模块', async () => {
+    const context = await getInsightContext({
+      itemId: ITEM_ID,
+      endDate: END_DATE,
+    });
+    expectObject(context);
+    expect((context as any).benchmarkId).toBeTruthy();
+
+    const growth = await getInsightGrowthPath({ itemId: ITEM_ID });
+    expectObject(growth);
+
+    const assetOverview = await getInsightAssetOverview({
+      itemId: ITEM_ID,
+      endDate: END_DATE,
+    });
+    expectObject(assetOverview);
+
+    const flowDiagnose = await getInsightAssetFlowDiagnose({
+      itemId: ITEM_ID,
+      endDate: END_DATE,
+      period: 30,
+    });
+    expectObject(flowDiagnose);
+
+    const peerInflow = await getInsightPeerAssetInflow({
+      itemId: ITEM_ID,
+      endDate: END_DATE,
+      period: 30,
+      pageSize: 10,
+    });
+    expectObject(peerInflow);
+
+    const traffic = await getInsightTrafficAnalysis({
+      itemId: ITEM_ID,
+      endDate: END_DATE,
+      period: 30,
+      pageSize: 10,
+    });
+    expectObject(traffic);
+  }, TIMEOUT);
 });

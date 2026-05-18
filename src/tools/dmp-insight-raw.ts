@@ -18,7 +18,7 @@ import {
 } from '../dmp/index.js';
 
 const itemId = z.string().describe('商品ID（必填）');
-const benchmarkId = z.number().optional().describe('标杆 benchmarkId（可选，从 dmp_insight_get_benchmark_list 获取）');
+const benchmarkId = z.number().optional().describe('标杆 benchmarkId（可选；不传会自动从 dmp_insight_get_benchmark_list 获取第一个可用标杆）');
 const endDate = z.string().optional().describe('截止日期 YYYY-MM-DD；不传则取 DMP 最新可用日期');
 const startDate = z.string().optional().describe('开始日期 YYYY-MM-DD；报表类工具不传则按 period 自动计算');
 const period = z.number().optional().describe('分析周期天数，默认 30');
