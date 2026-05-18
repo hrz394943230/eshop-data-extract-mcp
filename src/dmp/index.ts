@@ -27,6 +27,24 @@ export {
   queryCrowdCompare,
 } from './api/report.js';
 
+export {
+  getInsightContext,
+  getInsightItemInfo,
+  getInsightBenchmarkList,
+  getInsightGrowthPath,
+  getInsightLabels,
+  getInsightStrategyDiagnose,
+  getInsightAssetOverview,
+  getInsightAssetFlowDiagnose,
+  getInsightAssetFlowOverview,
+  getInsightAssetChannelContribution,
+  getInsightPeerAssetInflow,
+  getInsightTrafficAnalysis,
+  getInsightChannelAnalysis,
+  getInsightCrowdAnalysis,
+  getInsightKeywordAnalysis,
+} from './api/insight-raw.js';
+
 export { SOURCE, TOOL_VERSION } from './config.js';
 
 export type {

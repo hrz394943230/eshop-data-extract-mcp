@@ -10,6 +10,7 @@
 import CDP from 'chrome-remote-interface';
 import http from 'node:http';
 import { CDP_PORT } from '../../config.js';
+import { loadCookieSnapshot } from '../../cookie/manager.js';
 
 interface CdpPage {
   id: string;
@@ -170,6 +171,165 @@ export async function cdpPost<T>(url: string, body: Record<string, unknown>): Pr
   } finally {
     await client.close();
   }
+}
+
+function encodeForEval(value: unknown): string {
+  return Buffer.from(JSON.stringify(value)).toString('base64');
+}
+
+interface DmpBrowserAuth {
+  csrfId: string;
+  tbToken: string;
+  login?: unknown;
+  error?: string;
+}
+
+async function readDmpBrowserAuth(Runtime: CDP.Client['Runtime']): Promise<DmpBrowserAuth> {
+  const { result } = await Runtime.evaluate({
+    expression: `(async()=>{try{
+      const cookie=decodeURIComponent(document.cookie||'');
+      const tokenMatch=cookie.match(/(?:^|;\\s*)_tb_token_=([^;]+)/);
+      const tbToken=tokenMatch?tokenMatch[1]:'';
+      const loginUrl=new URL('https://dmp.taobao.com/api_2/login/loginuserinfo');
+      loginUrl.searchParams.set('bizCode','dmp');
+      if(tbToken) loginUrl.searchParams.set('_tb_token_',tbToken);
+      const loginRes=await fetch(loginUrl.toString(),{
+        method:'GET',
+        headers:{'X-Requested-With':'XMLHttpRequest'},
+        credentials:'include'
+      });
+      const loginJson=await loginRes.json();
+      return JSON.stringify({
+        csrfId:(loginJson&&loginJson.data&&loginJson.data.csrfId)||'',
+        tbToken,
+        login:loginJson
+      });
+    }catch(e){return JSON.stringify({csrfId:'',tbToken:'',error:e&&e.message?e.message:String(e)})}})()`,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  return JSON.parse(result.value || '{}') as DmpBrowserAuth;
+}
+
+async function injectCookieSnapshot(Network: CDP.Client['Network']): Promise<string> {
+  const cookie = await loadCookieSnapshot('dmp');
+  for (const c of cookie?.cookies ?? []) {
+    const domains = new Set<string>([c.domain || '.taobao.com']);
+    if ((c.domain || '').includes('taobao')) {
+      domains.add('.taobao.com');
+      domains.add('dmp.taobao.com');
+      domains.add('dmp.advgateway.taobao.com');
+      domains.add('.alimama.com');
+      domains.add('.alibaba.com');
+    }
+    for (const domain of domains) {
+      await Network.setCookie({
+        name: c.name,
+        value: c.value,
+        domain,
+        path: c.path || '/',
+        secure: true,
+        httpOnly: false,
+        sameSite: 'None',
+        expires: c.expires > 0 ? c.expires : Math.floor(Date.now() / 1000) + 86400 * 30,
+      });
+    }
+  }
+  return cookie?.tokens?.tbToken ?? '';
+}
+
+function dmpAuthError(auth: DmpBrowserAuth): string {
+  const login = auth.login as { info?: { message?: string; code?: string | number } } | undefined;
+  const message = login?.info?.message || login?.info?.code || auth.error || 'missing csrfId';
+  return `DMP loginuserinfo: ${message}`;
+}
+
+async function cdpDmpFetch<T>(opts: {
+  base: string;
+  path: string;
+  method: 'GET' | 'POST';
+  params?: Record<string, string | number | undefined>;
+  body?: Record<string, unknown>;
+}): Promise<T> {
+  const wsUrl = await ensureDmpTab();
+  const client = await CDP({ target: wsUrl });
+
+  try {
+    const { Network, Runtime } = client;
+    await Network.enable();
+
+    let auth = await readDmpBrowserAuth(Runtime);
+    if (!auth.csrfId) {
+      const tbTokenHint = await injectCookieSnapshot(Network);
+      auth = await readDmpBrowserAuth(Runtime);
+      if (!auth.tbToken && tbTokenHint) auth.tbToken = tbTokenHint;
+    }
+    if (!auth.csrfId) {
+      throw new Error(`CDP fetch error: ${dmpAuthError(auth)}，请在 9222 CDP Chrome 中重新登录 DMP`);
+    }
+
+    const payload = encodeForEval({ ...opts, auth: { csrfId: auth.csrfId, tbToken: auth.tbToken } });
+
+    const { result } = await Runtime.evaluate({
+      expression: `(async()=>{try{
+        const opts=JSON.parse(atob("${payload}"));
+        const url=new URL(opts.base+opts.path);
+        url.searchParams.set('bizCode','dmp');
+        if(opts.auth.tbToken) url.searchParams.set('_tb_token_',opts.auth.tbToken);
+        url.searchParams.set('_csrf',opts.auth.csrfId);
+        url.searchParams.set('csrfId',opts.auth.csrfId);
+        for(const [k,v] of Object.entries(opts.params||{})){
+          if(v!==undefined&&v!==null&&v!=='') url.searchParams.set(k,String(v));
+        }
+        const fetchOpts={
+          method:opts.method,
+          headers:{'X-Requested-With':'XMLHttpRequest','Content-Type':'application/json'},
+          credentials:'include'
+        };
+        if(opts.method==='POST') fetchOpts.body=JSON.stringify(opts.body||{});
+        const res=await fetch(url.toString(),fetchOpts);
+        const text=await res.text();
+        let json;
+        try{json=JSON.parse(text)}catch(e){return JSON.stringify({error:'Non-JSON response',status:res.status,body:text.slice(0,500),url:url.toString()})}
+        return JSON.stringify({status:res.status,ok:res.ok,json,url:url.toString()});
+      }catch(e){return JSON.stringify({error:e&&e.message?e.message:String(e)})}})()`,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+
+    const parsed = JSON.parse(result.value);
+    if (parsed.error) {
+      throw new Error(`CDP fetch error: ${parsed.error}`);
+    }
+    if (!parsed.ok) {
+      throw new Error(`CDP HTTP ${parsed.status || 'unknown'} (${opts.path})`);
+    }
+    if (parsed.json?.info?.ok === false) {
+      throw new Error(
+        `DMP API error: ${parsed.json.info.message || parsed.json.info.code || 'unknown'} (${opts.path})`,
+      );
+    }
+    return parsed.json?.data as T;
+  } finally {
+    await client.close();
+  }
+}
+
+export async function cdpDmpGet<T>(
+  base: string,
+  path: string,
+  params: Record<string, string | number | undefined> = {},
+): Promise<T> {
+  return cdpDmpFetch<T>({ base, path, method: 'GET', params });
+}
+
+export async function cdpDmpPost<T>(
+  base: string,
+  path: string,
+  body: Record<string, unknown>,
+  params: Record<string, string | number | undefined> = {},
+): Promise<T> {
+  return cdpDmpFetch<T>({ base, path, method: 'POST', params, body });
 }
 
 /**

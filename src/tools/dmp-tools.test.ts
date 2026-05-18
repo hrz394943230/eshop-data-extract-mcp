@@ -77,6 +77,21 @@ vi.mock('../dmp/index.js', () => ({
     rowNames: ['关键词推广 | 手动出价'],
     data: [{ _row: '关键词推广 | 手动出价', impressions: 3000, impressions_comp: '1000-5000' }],
   }),
+  getInsightContext: vi.fn().mockResolvedValue({ endDate: '2026-05-13', itemInfo: { id: 123 } }),
+  getInsightItemInfo: vi.fn().mockResolvedValue({ id: 123, name: '连衣裙' }),
+  getInsightBenchmarkList: vi.fn().mockResolvedValue({ list: [{ benchmarkId: 1 }] }),
+  getInsightGrowthPath: vi.fn().mockResolvedValue({ tips: '成长路径' }),
+  getInsightLabels: vi.fn().mockResolvedValue({ labelList: [{ name: '店铺成交主力' }] }),
+  getInsightStrategyDiagnose: vi.fn().mockResolvedValue({ result: [{ deliverId: 163 }] }),
+  getInsightAssetOverview: vi.fn().mockResolvedValue({ list: [{ laminationKey: 'O' }] }),
+  getInsightAssetFlowDiagnose: vi.fn().mockResolvedValue({ list: [{ name: '【资产流动】' }] }),
+  getInsightAssetFlowOverview: vi.fn().mockResolvedValue({ INDEX_CARD: { fields: [], values: [] } }),
+  getInsightAssetChannelContribution: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
+  getInsightPeerAssetInflow: vi.fn().mockResolvedValue({ list: [{ itemId: 888 }] }),
+  getInsightTrafficAnalysis: vi.fn().mockResolvedValue({ INDEX_CARD: { fields: [], values: [] } }),
+  getInsightChannelAnalysis: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
+  getInsightCrowdAnalysis: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
+  getInsightKeywordAnalysis: vi.fn().mockResolvedValue({ TABLE: { rows: [], values: [] } }),
 }));
 
 // Import tools after mock
@@ -95,6 +110,23 @@ import {
   dmpCompareCrowdTool,
   dmpGetPromoSceneDetailTool,
 } from './dmp-compare.js';
+import {
+  dmpInsightContextTool,
+  dmpInsightItemInfoRawTool,
+  dmpInsightBenchmarkListRawTool,
+  dmpInsightGrowthPathTool,
+  dmpInsightLabelsRawTool,
+  dmpInsightStrategyDiagnoseRawTool,
+  dmpInsightAssetOverviewRawTool,
+  dmpInsightAssetFlowDiagnoseTool,
+  dmpInsightAssetFlowOverviewTool,
+  dmpInsightAssetChannelContributionTool,
+  dmpInsightPeerAssetInflowTool,
+  dmpInsightTrafficAnalysisTool,
+  dmpInsightChannelAnalysisTool,
+  dmpInsightCrowdAnalysisTool,
+  dmpInsightKeywordAnalysisTool,
+} from './dmp-insight-raw.js';
 
 // ═══════════════════════════════════════════════════════
 // 直接返回 JSON 的工具
@@ -238,5 +270,30 @@ describe('返回原始数据的工具', () => {
     });
 
     expect(res.data[0]._row).toBe('关键词推广 | 手动出价');
+  });
+});
+
+describe('单品洞察 CDP 原始透传工具', () => {
+  const base = { item_id: '123', benchmark_id: 1, end_date: '2026-05-13' };
+
+  it('覆盖页面基础模块工具', async () => {
+    await expect(dmpInsightContextTool(base)).resolves.toHaveProperty('itemInfo');
+    await expect(dmpInsightItemInfoRawTool({ item_id: '123' })).resolves.toHaveProperty('id', 123);
+    await expect(dmpInsightBenchmarkListRawTool({ item_id: '123' })).resolves.toHaveProperty('list');
+    await expect(dmpInsightGrowthPathTool(base)).resolves.toHaveProperty('tips');
+    await expect(dmpInsightLabelsRawTool({ item_id: '123' })).resolves.toHaveProperty('labelList');
+    await expect(dmpInsightStrategyDiagnoseRawTool({ item_id: '123' })).resolves.toHaveProperty('result');
+    await expect(dmpInsightAssetOverviewRawTool(base)).resolves.toHaveProperty('list');
+    await expect(dmpInsightAssetFlowDiagnoseTool(base)).resolves.toHaveProperty('list');
+  });
+
+  it('覆盖页面表格/分析模块工具', async () => {
+    await expect(dmpInsightAssetFlowOverviewTool(base)).resolves.toHaveProperty('INDEX_CARD');
+    await expect(dmpInsightAssetChannelContributionTool(base)).resolves.toHaveProperty('TABLE');
+    await expect(dmpInsightPeerAssetInflowTool(base)).resolves.toHaveProperty('list');
+    await expect(dmpInsightTrafficAnalysisTool(base)).resolves.toHaveProperty('INDEX_CARD');
+    await expect(dmpInsightChannelAnalysisTool(base)).resolves.toHaveProperty('TABLE');
+    await expect(dmpInsightCrowdAnalysisTool(base)).resolves.toHaveProperty('TABLE');
+    await expect(dmpInsightKeywordAnalysisTool({ ...base, scene_id: '371' })).resolves.toHaveProperty('TABLE');
   });
 });

@@ -35,6 +35,23 @@ import {
   dmpGetLatestDateSchema, dmpGetLatestDateTool,
 } from './tools/dmp-insight.js';
 import {
+  dmpInsightContextSchema, dmpInsightContextTool,
+  dmpInsightItemInfoRawSchema, dmpInsightItemInfoRawTool,
+  dmpInsightBenchmarkListRawSchema, dmpInsightBenchmarkListRawTool,
+  dmpInsightGrowthPathSchema, dmpInsightGrowthPathTool,
+  dmpInsightLabelsRawSchema, dmpInsightLabelsRawTool,
+  dmpInsightStrategyDiagnoseRawSchema, dmpInsightStrategyDiagnoseRawTool,
+  dmpInsightAssetOverviewRawSchema, dmpInsightAssetOverviewRawTool,
+  dmpInsightAssetFlowDiagnoseSchema, dmpInsightAssetFlowDiagnoseTool,
+  dmpInsightAssetFlowOverviewSchema, dmpInsightAssetFlowOverviewTool,
+  dmpInsightAssetChannelContributionSchema, dmpInsightAssetChannelContributionTool,
+  dmpInsightPeerAssetInflowSchema, dmpInsightPeerAssetInflowTool,
+  dmpInsightTrafficAnalysisSchema, dmpInsightTrafficAnalysisTool,
+  dmpInsightChannelAnalysisSchema, dmpInsightChannelAnalysisTool,
+  dmpInsightCrowdAnalysisSchema, dmpInsightCrowdAnalysisTool,
+  dmpInsightKeywordAnalysisSchema, dmpInsightKeywordAnalysisTool,
+} from './tools/dmp-insight-raw.js';
+import {
   dmpGetCompeteSubjectsSchema, dmpGetCompeteSubjectsTool,
   dmpGetCompeteDiagnoseSchema, dmpGetCompeteDiagnoseTool,
 } from './tools/dmp-compete.js';
@@ -354,16 +371,16 @@ server.tool(
 
 server.tool(
   "dmp_insight_get_benchmark_list",
-  "【单品洞察】获取商品可用的对标选项（同行均值、TOP5%、自定义竞品等），返回 benchmarkId 供单品洞察诊断工具使用",
-  dmpGetBenchmarkListSchema,
-  withOutputFormat(dmpGetBenchmarkListTool, { module: 'dmp' }),
+  "【单品洞察/CDP】获取商品可用的对标选项（同行均值、TOP5%、自定义竞品等）。在已登录浏览器环境请求，原样透传接口 data",
+  dmpInsightBenchmarkListRawSchema,
+  withOutputFormat(dmpInsightBenchmarkListRawTool, { module: 'dmp' }),
 );
 
 server.tool(
   "dmp_insight_get_asset_overview",
-  "【单品洞察】获取商品 OVITRW 六层人群资产概览（认知→兴趣→行动→首购→复购→至爱）",
-  dmpGetAssetOverviewSchema,
-  withOutputFormat(dmpGetAssetOverviewTool, {
+  "【单品洞察/CDP】获取单品资产分析 VIEW/OVIRW 卡片（Overall资产总量、Visit种草、Initiate首购、rEtain复购、Widen连带）。原样透传接口 data",
+  dmpInsightAssetOverviewRawSchema,
+  withOutputFormat(dmpInsightAssetOverviewRawTool, {
     module: 'dmp',
     save: true,
     fileNameFn: (p) => `dmp_insight_asset_overview_${p.item_id}`,
@@ -372,23 +389,93 @@ server.tool(
 
 server.tool(
   "dmp_insight_get_grow_diagnose",
-  "【单品洞察】获取 DMP 生成的商品成长诊断文本（当前状态 + 建议），需要 benchmark_id（从 dmp_insight_get_benchmark_list 获取）",
-  dmpGetGrowDiagnoseSchema,
-  withOutputFormat(dmpGetGrowDiagnoseTool, { module: 'dmp' }),
+  "【单品洞察/CDP】获取成长路径/成长诊断文本。原样透传接口 data",
+  dmpInsightGrowthPathSchema,
+  withOutputFormat(dmpInsightGrowthPathTool, { module: 'dmp' }),
 );
 
 server.tool(
   "dmp_insight_get_strategy_diagnose",
-  "【单品洞察】诊断商品当前的推广投放策略是否合理，给出优化建议",
-  dmpGetStrategyDiagnoseSchema,
-  withOutputFormat(dmpGetStrategyDiagnoseTool, { module: 'dmp' }),
+  "【单品洞察/CDP】获取策略建议、投放建议和按钮链接。原样透传 POST /api/dmp/strategy/diagnose 的 data",
+  dmpInsightStrategyDiagnoseRawSchema,
+  withOutputFormat(dmpInsightStrategyDiagnoseRawTool, { module: 'dmp' }),
 );
 
 server.tool(
   "dmp_insight_get_compete_diagnose",
-  "【单品洞察】获取商品竞争力诊断文本（相对于对标的竞争优劣势），需要 benchmark_id",
-  dmpGetCompeteDiagnoseSchema,
-  withOutputFormat(dmpGetCompeteDiagnoseTool, { module: 'dmp' }),
+  "【单品洞察/CDP】获取资产流动竞争分析的综合诊断（资产流动、流入资产来源、竞争形势）。原样透传接口 data",
+  dmpInsightAssetFlowDiagnoseSchema,
+  withOutputFormat(dmpInsightAssetFlowDiagnoseTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_context",
+  "【单品洞察/CDP】获取页面上下文：最新日期、单品信息、标杆列表和资产概览。所有子结果均为原始接口 data",
+  dmpInsightContextSchema,
+  withOutputFormat(dmpInsightContextTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_item_info",
+  "【单品洞察/CDP】获取单品信息卡片原始数据。原样透传 /api/goods/item/info 的 data",
+  dmpInsightItemInfoRawSchema,
+  withOutputFormat(dmpInsightItemInfoRawTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_labels",
+  "【单品洞察/CDP】获取分析结论/商品标签/策略洞察原始数据。原样透传 /api/goods/analysis/label 的 data",
+  dmpInsightLabelsRawSchema,
+  withOutputFormat(dmpInsightLabelsRawTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_asset_flow_overview",
+  "【单品洞察/CDP】获取资产流动概况原始报表数据。原样透传 dataplatform report/query data",
+  dmpInsightAssetFlowOverviewSchema,
+  withOutputFormat(dmpInsightAssetFlowOverviewTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_asset_channel_contribution",
+  "【单品洞察/CDP】获取渠道触达对流入资产贡献分布原始报表数据。原样透传 dataplatform report/query data",
+  dmpInsightAssetChannelContributionSchema,
+  withOutputFormat(dmpInsightAssetChannelContributionTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_peer_asset_inflow",
+  "【单品洞察/CDP】获取同行资产流入明细原始数据。原样透传接口 data",
+  dmpInsightPeerAssetInflowSchema,
+  withOutputFormat(dmpInsightPeerAssetInflowTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_traffic_analysis",
+  "【单品洞察/CDP】获取单品流量分析原始报表数据。原样透传 dataplatform report/query data",
+  dmpInsightTrafficAnalysisSchema,
+  withOutputFormat(dmpInsightTrafficAnalysisTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_channel_analysis",
+  "【单品洞察/CDP】获取单品渠道分析原始报表数据。原样透传 dataplatform report/query data",
+  dmpInsightChannelAnalysisSchema,
+  withOutputFormat(dmpInsightChannelAnalysisTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_crowd_analysis",
+  "【单品洞察/CDP】获取单品人群洞察原始报表数据。原样透传 dataplatform report/query data",
+  dmpInsightCrowdAnalysisSchema,
+  withOutputFormat(dmpInsightCrowdAnalysisTool, { module: 'dmp' }),
+);
+
+server.tool(
+  "dmp_insight_get_keyword_analysis",
+  "【单品洞察/CDP】获取单品关键词分析原始报表数据；scene_id 可传 371 限定关键词推广。原样透传 dataplatform report/query data",
+  dmpInsightKeywordAnalysisSchema,
+  withOutputFormat(dmpInsightKeywordAnalysisTool, { module: 'dmp' }),
 );
 
 async function main() {
