@@ -1,0 +1,57 @@
+main:
+  push:
+    - name: ci
+      docker:
+        image: node:20
+      stages:
+        - name: install
+          script: npm ci
+        - name: lint
+          script: npm run lint
+        - name: test
+          script: npm test
+        - name: build
+          script: npm run build
+        - name: pack-check
+          script: npm pack --dry-run
+
+"**":
+  pull_request:
+    - name: ci
+      docker:
+        image: node:20
+      stages:
+        - name: install
+          script: npm ci
+        - name: lint
+          script: npm run lint
+        - name: test
+          script: npm test
+        - name: build
+          script: npm run build
+        - name: pack-check
+          script: npm pack --dry-run
+
+"$":
+  tag_push:
+    - name: publish-npm
+      imports:
+        - ./eshop_mcp.yaml
+      docker:
+        image: node:20
+      stages:
+        - name: install
+          script: npm ci
+        - name: lint
+          script: npm run lint
+        - name: test
+          script: npm test
+        - name: build
+          script: npm run build
+        - name: pack-check
+          script: npm pack --dry-run
+        - name: publish
+          script: |
+            test -n "$NPM_TOKEN"
+            printf "//registry.npmjs.org/:_authToken=%s\n" "$NPM_TOKEN" > .npmrc
+            npm publish --access public

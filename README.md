@@ -1,4 +1,4 @@
-# eshop-data-extract-mcp
+# eshop-mcp
 
 <div align="center">
 
@@ -53,26 +53,45 @@
 
 ### 前置要求
 - Node.js >= 18
-- pnpm（推荐）或 npm
 - Google Chrome（登录功能需要）
 
-### 安装
+### 通过 npx 使用
 
-```bash
-# 克隆项目
-git clone https://github.com/your-username/eshop-data-extract-mcp.git
-cd eshop-data-extract-mcp
+在 MCP 客户端配置中添加：
 
-# 安装依赖
-pnpm install
+```json
+{
+  "mcpServers": {
+    "eshop": {
+      "command": "npx",
+      "args": ["-y", "eshop-mcp"]
+    }
+  }
+}
+```
 
-# 构建项目
-pnpm build
+如需配置环境变量：
+
+```json
+{
+  "mcpServers": {
+    "eshop": {
+      "command": "npx",
+      "args": ["-y", "eshop-mcp"],
+      "env": {
+        "CDP_PORT": "9222",
+        "CHROME_USER_DATA_DIR": "~/ChromeDebug",
+        "TAOBAO_BACKEND": "mtop",
+        "ESHOP_MCP_TRUNCATE": "false"
+      }
+    }
+  }
+}
 ```
 
 ### 配置
 
-在项目根目录创建 `.env` 文件：
+本地开发时可在项目根目录创建 `.env` 文件；通过 MCP 客户端使用 npx 时，推荐在客户端配置的 `env` 中设置：
 
 ```bash
 # Chrome DevTools Protocol 端口
@@ -95,24 +114,31 @@ ESHOP_MCP_TRUNCATE=false
 # E2B_API_KEY=your_api_key_here
 ```
 
-### 启动
+### 本地开发
 
 ```bash
-# 生产模式
-pnpm start
+# 克隆项目
+git clone https://cnb.cool/turingdistract/eshop-data-extract-mcp.git
+cd eshop-data-extract-mcp
+
+# 安装依赖
+npm install
+
+# 构建项目
+npm run build
 
 # 开发模式（热重载）
-pnpm dev
+npm run dev
 ```
 
 ### 接入 Claude Desktop / Claude Code
 
-在 MCP 客户端配置中添加：
+如需使用本地构建产物而不是 npx：
 
 ```json
 {
   "mcpServers": {
-    "eshop-data-extract": {
+    "eshop": {
       "command": "node",
       "args": ["/path/to/eshop-data-extract-mcp/dist/index.js"]
     }
@@ -125,7 +151,7 @@ pnpm dev
 ## 架构设计
 
 ```
-eshop-data-extract-mcp/
+eshop-mcp/
 ├── src/
 │   ├── index.ts           # MCP Server 入口
 │   ├── tools/             # MCP 工具定义
@@ -227,24 +253,38 @@ dmp_boom_compare_key_metrics({
 
 ```bash
 # 单元测试
-pnpm test
+npm test
 
 # 集成测试
-pnpm test:integration
+npm run test:integration
 
 # 测试监视模式
-pnpm test:watch
+npm run test:watch
 ```
 
 ### 项目脚本
 
 | 命令 | 描述 |
 |------|------|
-| `pnpm build` | 编译 TypeScript |
-| `pnpm dev` | 开发模式（热重载） |
-| `pnpm start` | 运行编译后的服务器 |
-| `pnpm test` | 运行单元测试 |
-| `pnpm test:integration` | 运行集成测试 |
+| `npm run build` | 编译 TypeScript |
+| `npm run dev` | 开发模式（热重载） |
+| `npm start` | 运行编译后的服务器 |
+| `npm test` | 运行单元测试 |
+| `npm run test:integration` | 运行集成测试 |
+
+### 发布到 npm
+
+本仓库包含 CNB 发布流水线：
+
+- `main` 分支 push 和 PR 会执行安装、构建、测试、`npm pack --dry-run`
+- 推送 tag 时会执行 `npm publish --access public`
+
+发布前需要在 CNB 仓库密钥中配置 `NPM_TOKEN`。发布版本时先更新 `package.json` 的 `version`，再推送 tag：
+
+```bash
+npm version patch
+git push --follow-tags
+```
 
 ---
 

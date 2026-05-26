@@ -1,13 +1,37 @@
 {
-  "name": "eshop-data-extract-mcp",
+  "name": "eshop-mcp",
   "version": "0.1.0",
   "description": "MCP server for e-commerce data extraction",
   "type": "module",
   "main": "dist/index.js",
+  "repository": {
+    "type": "git",
+    "url": "https://cnb.cool/turingdistract/eshop-data-extract-mcp.git"
+  },
+  "bugs": {
+    "url": "https://cnb.cool/turingdistract/eshop-data-extract-mcp/-/issues"
+  },
+  "homepage": "https://cnb.cool/turingdistract/eshop-data-extract-mcp",
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "eshop-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "tsc",
+    "lint": "tsc --noEmit",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
+    "prepack": "npm run build",
     "build:e2b-template": "tsx scripts/build-e2b-template.ts",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
     "test:integration": "vitest run src/**/*.integration.test.ts",
