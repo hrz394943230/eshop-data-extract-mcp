@@ -36,7 +36,7 @@ main:
   tag_push:
     - name: publish-npm
       imports:
-        - ./eshop_mcp.yaml
+        - https://cnb.cool/turingdistract/build_env/-/blob/main/eshop_mcp.yaml
       docker:
         image: node:20
       stages:
