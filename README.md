@@ -81,7 +81,7 @@
       "env": {
         "CDP_PORT": "9222",
         "CHROME_USER_DATA_DIR": "~/ChromeDebug",
-        "TAOBAO_BACKEND": "mtop",
+        "TAOBAO_BACKEND": "cdp",
         "ESHOP_MCP_TRUNCATE": "false"
       }
     }
@@ -100,9 +100,9 @@ CDP_PORT=9222
 # Chrome 用户数据目录
 CHROME_USER_DATA_DIR=~/ChromeDebug
 
-# 淘宝 C 端后端：mtop（默认）或 cdp
+# 淘宝 C 端后端：cdp（默认）或 mtop
 # CDP 模式会打开/复用一个淘宝数据工作页，不会在商品采集工具中主动打开登录页
-# TAOBAO_BACKEND=cdp
+# TAOBAO_BACKEND=mtop
 
 # 数据存储目录
 # ESHOP_MCP_DATA_DIR=~/.eshop-mcp
