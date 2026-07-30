@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const mockPageBringToFront = vi.fn().mockResolvedValue(undefined);
 const mockLaunchChrome = vi.fn();
+const mockBrowserWebSocketUrl =
+  'ws://127.0.0.1:9222/devtools/browser/mock-browser';
 
 /** 浏览器级连接（无 target 参数） */
 function createMockBrowserClient() {
@@ -40,13 +42,21 @@ let mockPageClient = createMockPageClient();
 
 /** 根据是否传 target 参数返回不同的 mock client */
 let cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
+  if (opts?.target === mockBrowserWebSocketUrl) {
+    return Promise.resolve(mockBrowserClient);
+  }
   if (opts?.target) return Promise.resolve(mockPageClient);
   return Promise.resolve(mockBrowserClient);
 });
+let cdpVersionFn = vi.fn().mockResolvedValue({
+  webSocketDebuggerUrl: mockBrowserWebSocketUrl,
+});
 
-vi.mock('chrome-remote-interface', () => ({
-  default: (...args: any[]) => cdpConnectFn(...args),
-}));
+vi.mock('chrome-remote-interface', () => {
+  const cdp = (...args: any[]) => cdpConnectFn(...args);
+  cdp.Version = (...args: any[]) => cdpVersionFn(...args);
+  return { default: cdp };
+});
 
 vi.mock('../config.js', () => ({
   CDP_PORT: 9222,
@@ -84,7 +94,13 @@ beforeEach(() => {
   mockPageClient = createMockPageClient();
   mockPageBringToFront.mockReset().mockResolvedValue(undefined);
   mockLaunchChrome.mockReset();
+  cdpVersionFn = vi.fn().mockResolvedValue({
+    webSocketDebuggerUrl: mockBrowserWebSocketUrl,
+  });
   cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
+    if (opts?.target === mockBrowserWebSocketUrl) {
+      return Promise.resolve(mockBrowserClient);
+    }
     if (opts?.target) return Promise.resolve(mockPageClient);
     return Promise.resolve(mockBrowserClient);
   });
@@ -100,13 +116,23 @@ afterEach(() => {
 // ────────────────────────────────────────
 
 describe('isCdpAvailable', () => {
+  it('Browser endpoint 在线但没有 inspectable target 时仍返回 true', async () => {
+    cdpConnectFn = vi.fn().mockRejectedValue(new Error('No inspectable targets'));
+
+    const { isCdpAvailable } = await import('./cdp.js');
+
+    expect(await isCdpAvailable()).toBe(true);
+    expect(cdpVersionFn).toHaveBeenCalledWith({ port: 9222 });
+  });
+
   it('CDP 连接成功时返回 true', async () => {
     const { isCdpAvailable } = await import('./cdp.js');
     expect(await isCdpAvailable()).toBe(true);
-    expect(mockBrowserClient.close).toHaveBeenCalled();
+    expect(cdpVersionFn).toHaveBeenCalledWith({ port: 9222 });
   });
 
   it('CDP 连接失败时返回 false', async () => {
+    cdpVersionFn = vi.fn().mockRejectedValue(new Error('Connection refused'));
     cdpConnectFn = vi.fn().mockRejectedValue(new Error('Connection refused'));
     const { isCdpAvailable } = await import('./cdp.js');
     expect(await isCdpAvailable()).toBe(false);
@@ -122,6 +148,9 @@ describe('ensureCdpAvailable', () => {
   });
 
   it('CDP 不可用时启动 Chrome 并等待端口恢复', async () => {
+    cdpVersionFn = vi.fn()
+      .mockRejectedValueOnce(new Error('Connection refused'))
+      .mockResolvedValueOnce({ webSocketDebuggerUrl: mockBrowserWebSocketUrl });
     cdpConnectFn = vi.fn()
       .mockRejectedValueOnce(new Error('Connection refused'))
       .mockResolvedValueOnce(mockBrowserClient);
@@ -163,6 +192,26 @@ describe('activateAndFocus', () => {
 // ────────────────────────────────────────
 
 describe('openPage', () => {
+  it('没有默认页面 target 时通过 Browser WebSocket 创建首个 tab', async () => {
+    cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
+      if (opts?.target === mockBrowserWebSocketUrl) {
+        return Promise.resolve(mockBrowserClient);
+      }
+      if (opts?.target) return Promise.resolve(mockPageClient);
+      return Promise.reject(new Error('No inspectable targets'));
+    });
+
+    const { openPage } = await import('./cdp.js');
+    await openPage('https://example.com');
+
+    expect(cdpConnectFn).toHaveBeenCalledWith({
+      target: mockBrowserWebSocketUrl,
+    });
+    expect(mockBrowserClient.Target.createTarget).toHaveBeenCalledWith({
+      url: 'https://example.com',
+    });
+  });
+
   it('创建新 tab 后通过 Page.bringToFront 推到前台', async () => {
     const { openPage } = await import('./cdp.js');
     await openPage('https://example.com');
@@ -192,6 +241,35 @@ describe('openPage', () => {
 // ────────────────────────────────────────
 
 describe('waitForLogin', () => {
+  it('没有默认页面 target 时通过 Browser WebSocket 查询全部 targets', async () => {
+    mockBrowserClient.Target.getTargets.mockResolvedValue({
+      targetInfos: [
+        { url: 'https://one.alimama.com/index.html?csrfId=browser-level' },
+      ],
+    });
+    cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
+      if (opts?.target === mockBrowserWebSocketUrl) {
+        return Promise.resolve(mockBrowserClient);
+      }
+      return Promise.reject(new Error('No inspectable targets'));
+    });
+
+    const { waitForLogin } = await import('./cdp.js');
+    const settled = waitForLogin(60_000).then(
+      (value) => ({ status: 'fulfilled', value }),
+      (error: Error) => ({ status: 'rejected', error: error.message }),
+    );
+    await vi.advanceTimersByTimeAsync(6_000);
+
+    expect(await settled).toEqual({
+      status: 'fulfilled',
+      value: 'browser-level',
+    });
+    expect(cdpConnectFn).toHaveBeenCalledWith({
+      target: mockBrowserWebSocketUrl,
+    });
+  });
+
   it('检测到已登录页面时返回 csrfId', async () => {
     mockBrowserClient.Target.getTargets.mockResolvedValue({
       targetInfos: [
@@ -332,17 +410,14 @@ describe('taobaoIsolatedLogin', () => {
       getCookies: vi.fn().mockRejectedValue(new Error('Session closed')),
     } as any;
 
-    let connectCount = 0;
+    cdpVersionFn = vi.fn()
+      .mockResolvedValueOnce({ webSocketDebuggerUrl: mockBrowserWebSocketUrl })
+      .mockRejectedValue(new Error('Connection refused'));
     cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
-      connectCount++;
-      if (connectCount <= 3) {
-        // 第 1 次：taobaoIsolatedLogin 浏览器连接
-        // 第 2 次：activateAndFocus 页面连接
-        // 第 3 次：登录页 Network 轮询连接
-        if (opts?.target) return Promise.resolve(mockPageClient);
+      if (opts?.target === mockBrowserWebSocketUrl) {
         return Promise.resolve(mockBrowserClient);
       }
-      // 之后：isCdpAvailable 连接失败
+      if (opts?.target) return Promise.resolve(mockPageClient);
       return Promise.reject(new Error('Connection refused'));
     });
 

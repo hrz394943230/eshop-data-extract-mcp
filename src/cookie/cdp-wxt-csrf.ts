@@ -1,12 +1,13 @@
 import CDP from 'chrome-remote-interface';
 import { CDP_PORT } from '../config.js';
+import { connectBrowserTarget } from './cdp-browser.js';
 
 /**
  * WXT 专用：从浏览器标签页 URL 或 performance entries 中提取 csrfId。
  * WXT 的 csrfId 不在 cookie 中，而是嵌入在页面 URL query 参数里。
  */
 export async function extractWxtCsrfFromPage(): Promise<string> {
-  const client = await CDP({ port: CDP_PORT });
+  const client = await connectBrowserTarget();
   try {
     const { Target } = client;
     const targets = await Target.getTargets();

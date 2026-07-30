@@ -4,19 +4,18 @@ import type { PlatformDef } from './platform.js';
 import type { CookieEntry } from './types.js';
 import { extractWxtCsrfFromPage } from './cdp-wxt-csrf.js';
 import { launchChrome } from './chrome-launcher.js';
+import {
+  connectBrowserTarget,
+  isCdpAvailable,
+} from './cdp-browser.js';
+
+export {
+  connectBrowserTarget,
+  isCdpAvailable,
+} from './cdp-browser.js';
 
 const CDP_BOOT_TIMEOUT_MS = 15_000;
 const CDP_POLL_INTERVAL_MS = 500;
-
-export async function isCdpAvailable(): Promise<boolean> {
-  try {
-    const client = await CDP({ port: CDP_PORT });
-    await client.close();
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export async function ensureCdpAvailable(
   timeoutMs = CDP_BOOT_TIMEOUT_MS,
@@ -31,18 +30,6 @@ export async function ensureCdpAvailable(
     await sleep(CDP_POLL_INTERVAL_MS);
   }
   return false;
-}
-
-export async function connectBrowserTarget(): Promise<CDP.Client> {
-  try {
-    const version = await (CDP as any).Version({ port: CDP_PORT });
-    if (version?.webSocketDebuggerUrl) {
-      return await CDP({ target: version.webSocketDebuggerUrl });
-    }
-  } catch {
-    // Fall back for test doubles and older chrome-remote-interface versions.
-  }
-  return await CDP({ port: CDP_PORT });
 }
 
 /**
@@ -133,7 +120,7 @@ export async function activateAndFocus(targetId: string): Promise<void> {
 
 /** 打开指定 URL 的新标签页，并激活该 tab + Chrome 窗口前台 */
 export async function openPage(url: string): Promise<void> {
-  const client = await CDP({ port: CDP_PORT });
+  const client = await connectBrowserTarget();
   try {
     const { Target } = client;
     const { targetId } = await Target.createTarget({ url });
@@ -283,7 +270,7 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
 
   while (Date.now() - start < timeoutMs) {
     try {
-      const client = await CDP({ port: CDP_PORT });
+      const client = await connectBrowserTarget();
       try {
         const { Target } = client;
         const targets = await Target.getTargets();
