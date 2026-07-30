@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Package version to publish (without the v prefix)
+        required: true
+        type: string
 
 permissions: {}
 
@@ -37,10 +43,18 @@ jobs:
 
       - name: Verify tag matches package version
         shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          expected_tag="v$(node -p "require('./package.json').version")"
-          if [[ "${GITHUB_REF_NAME}" != "${expected_tag}" ]]; then
-            echo "Tag ${GITHUB_REF_NAME} does not match package version ${expected_tag}" >&2
+          package_version="$(node -p "require('./package.json').version")"
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            expected_tag="v${package_version}"
+            if [[ "${GITHUB_REF_NAME}" != "${expected_tag}" ]]; then
+              echo "Tag ${GITHUB_REF_NAME} does not match package version ${expected_tag}" >&2
+              exit 1
+            fi
+          elif [[ "${REQUESTED_VERSION}" != "${package_version}" ]]; then
+            echo "Requested version ${REQUESTED_VERSION} does not match package version ${package_version}" >&2
             exit 1
           fi
 
@@ -51,7 +65,7 @@ jobs:
         run: npm test
 
       - name: Run zero-target Chrome integration test
-        run: npm exec -- vitest run src/cookie/cdp-zero-target.integration.test.ts
+        run: xvfb-run --auto-servernum npm exec -- vitest run src/cookie/cdp-zero-target.integration.test.ts
 
       - name: Type-check
         run: npm run lint
