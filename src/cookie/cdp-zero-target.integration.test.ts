@@ -37,17 +37,28 @@ async function reservePort(): Promise<number> {
   });
 }
 
-async function waitForBrowser(port: number): Promise<void> {
+async function waitForBrowser(
+  port: number,
+  child: ChildProcess,
+  stderr: () => string,
+): Promise<void> {
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     try {
       await CDP.Version({ port });
       return;
     } catch {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(
+          `实验 Chrome 启动后退出（exit=${child.exitCode}, signal=${child.signalCode}）\n${stderr()}`,
+        );
+      }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
-  throw new Error(`实验 Chrome 未能在端口 ${port} 启动`);
+  throw new Error(
+    `实验 Chrome 未能在端口 ${port} 启动\n${stderr()}`,
+  );
 }
 
 async function waitForExit(
@@ -83,22 +94,30 @@ describe.skipIf(!canRun)('CDP zero-target browser integration', () => {
     previousPort = process.env.CDP_PORT;
     process.env.CDP_PORT = String(port);
 
-    child = spawn(
-      executable,
-      [
-        `--remote-debugging-port=${port}`,
-        `--user-data-dir=${profileDir}`,
-        '--no-startup-window',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-default-apps',
-        '--disable-extensions',
-        '--disable-component-extensions-with-background-pages',
-      ],
-      { stdio: 'ignore' },
-    );
+    const args = [
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profileDir}`,
+      '--no-startup-window',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-default-apps',
+      '--disable-extensions',
+      '--disable-component-extensions-with-background-pages',
+    ];
+    if (process.platform === 'linux') {
+      args.push('--no-sandbox', '--disable-dev-shm-usage');
+    }
 
-    await waitForBrowser(port);
+    let chromeStderr = '';
+    child = spawn(executable, args, {
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (chunk: string) => {
+      chromeStderr = `${chromeStderr}${chunk}`.slice(-8_000);
+    });
+
+    await waitForBrowser(port, child, () => chromeStderr);
     ({ isCdpAvailable, openPage } = await import('./cdp.js'));
   }, 20_000);
 
