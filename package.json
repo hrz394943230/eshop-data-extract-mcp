@@ -6,12 +6,12 @@
   "main": "dist/index.js",
   "repository": {
     "type": "git",
-    "url": "https://cnb.cool/turingdistract/eshop-data-extract-mcp.git"
+    "url": "git+https://github.com/hrz394943230/eshop-data-extract-mcp.git"
   },
   "bugs": {
-    "url": "https://cnb.cool/turingdistract/eshop-data-extract-mcp/-/issues"
+    "url": "https://github.com/hrz394943230/eshop-data-extract-mcp/issues"
   },
-  "homepage": "https://cnb.cool/turingdistract/eshop-data-extract-mcp",
+  "homepage": "https://github.com/hrz394943230/eshop-data-extract-mcp#readme",
   "publishConfig": {
     "access": "public"
   },
