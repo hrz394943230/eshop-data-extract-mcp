@@ -1,22 +1,29 @@
 /**
- * 淘宝商品评论 API
+ * 淘宝商品评价 API
  *
- * 使用 rate.taobao.com/feedRateList.htm 接口。
- * 支持评论筛选（好/中/差评、有图）和自动翻页。
+ * 淘宝 PC 商品页当前通过 mtop.taobao.rate.detaillist.get v6 获取评价。
+ * 本文件集中维护请求参数、响应解析和分页；Node/CDP backend 只负责各自的传输。
  */
 
-import { REQUEST_TIMEOUT } from '../../config.js';
-import { getValidCookie } from '../../cookie/manager.js';
-import { TaobaoError } from './errors.js';
 import { verifyItemId } from './detail.js';
+import { TaobaoError } from './errors.js';
+import { mtopRequest } from './mtop.js';
 
-/** 筛选类型到 rateType 参数值映射 */
+export const PC_REVIEW_API = 'mtop.taobao.rate.detaillist.get';
+export const PC_REVIEW_VERSION = '6.0';
+export const REVIEW_PAGE_SIZE = 20;
+export const MAX_REVIEW_HARD_LIMIT = 100;
+
+const REQUEST_DELAY_MIN = 1000;
+const REQUEST_DELAY_MAX = 2000;
+
+/** 淘宝 PC 评价面板实际使用的 rateType。 */
 const FILTER_MAP: Record<string, string> = {
   all: '',
-  good: '1',      // 好评
-  neutral: '0',   // 中评
-  bad: '-1',      // 差评
-  with_pic: '',    // 有图（通过 hasContent=1&hasPicture=true 筛选）
+  good: '1',
+  neutral: '0',
+  bad: '-1',
+  with_pic: '7',
 };
 
 export interface ReviewsParams {
@@ -62,352 +69,245 @@ export interface ReviewsResult {
   fetched_count: number;
 }
 
-export const REVIEW_PAGE_SIZE = 20;
-export const MAX_REVIEW_HARD_LIMIT = 100;
-const PAGE_SIZE = REVIEW_PAGE_SIZE;
-const MAX_HARD_LIMIT = MAX_REVIEW_HARD_LIMIT;
-const REQUEST_DELAY_MIN = 1000;
-const REQUEST_DELAY_MAX = 2000;
+export interface ReviewPage {
+  total: number;
+  totalFuzzy: string;
+  maxPage: number;
+  reviews: ReviewItem[];
+}
 
-export async function getItemReviews(params: ReviewsParams): Promise<ReviewsResult> {
-  const { item_id, max_count = 50, filter = 'all', page = 1 } = params;
-  const effectiveMax = Math.min(max_count, MAX_HARD_LIMIT);
+export type ReviewPageFetcher = (
+  itemId: string,
+  page: number,
+  filter: string,
+) => Promise<ReviewPage>;
 
-  const cookie = await getValidCookie('taobao');
-  const allReviews: ReviewItem[] = [];
-  let total = 0;
-  let totalFuzzy = '';
-  let maxPage = 1;
-  let currentPage = page;
+/**
+ * 构造淘宝 PC 评价面板的 MTop data 参数。
+ * searchImpr=-8 是“全部”标签的曝光上下文；筛选本身由 rateType 控制。
+ */
+export function buildPcReviewRequestData(
+  itemId: string,
+  page: number,
+  filter: string,
+): Record<string, unknown> {
+  return {
+    auctionNumId: itemId,
+    expression: '',
+    foldFlag: '0',
+    orderType: '',
+    pageNo: page,
+    pageSize: REVIEW_PAGE_SIZE,
+    rateSrc: 'pc_rate_list',
+    rateType: FILTER_MAP[filter] ?? '',
+    searchImpr: '-8',
+    showTrueCount: false,
+    skuVids: '',
+  };
+}
 
-  // 用第一页探测：先试淘宝端点（错误冒泡给 LLM），total=0 则切天猫端点
-  let useTmall = false;
-  let firstPageData = await fetchReviewPage(item_id, page, filter, cookie.cookieString);
-  if (firstPageData.total === 0) {
-    const tmallFirst = await fetchTmallReviewPage(item_id, page, filter, cookie.cookieString);
-    if (tmallFirst.total > 0) {
-      useTmall = true;
-      firstPageData = tmallFirst;
+/** 解析一页 mtop.taobao.rate.detaillist.get v6 的 data。 */
+export function parsePcReviewPage(raw: unknown): ReviewPage {
+  const data = asRecord(raw);
+  if (
+    !Object.hasOwn(data, 'total')
+    && !Object.hasOwn(data, 'totalPage')
+    && !Object.hasOwn(data, 'rateList')
+  ) {
+    throw new TaobaoError('API_ERROR', '评价接口响应结构异常：缺少 total、totalPage 和 rateList');
+  }
+  const total = toNonNegativeNumber(data.total);
+  const totalFuzzy = String(data.totalFuzzy ?? data.total ?? '0');
+  const maxPage = Math.max(
+    1,
+    toNonNegativeNumber(data.totalPage)
+      || Math.ceil(total / REVIEW_PAGE_SIZE),
+  );
+  const rateList = Array.isArray(data.rateList) ? data.rateList : [];
+
+  return {
+    total,
+    totalFuzzy,
+    maxPage,
+    reviews: rateList.map(parsePcReviewItem),
+  };
+}
+
+/** 将 PC 评价列表项映射为 MCP 的稳定输出结构。 */
+export function parsePcReviewItem(raw: unknown): ReviewItem {
+  const rate = asRecord(raw);
+  const append = asRecord(rate.appendedFeed ?? rate.appendComment);
+
+  const photos = mediaUrls(rate.feedPicList, rate.feedPicPathList, rate.pics);
+  const appendPhotos = mediaUrls(
+    rate.appendFeedPicList,
+    rate.appendFeedPicPathList,
+    append.appendFeedPicList,
+    append.appendFeedPicPathList,
+    append.feedPicList,
+    append.feedPicPathList,
+    append.photos,
+  );
+
+  return {
+    rate_id: String(rate.id ?? rate.rateId ?? ''),
+    content: String(rate.feedback ?? rate.content ?? ''),
+    date: String(rate.feedbackDate ?? rate.createTime ?? rate.date ?? ''),
+    // 优先返回淘宝已经脱敏的昵称。
+    user_nick: String(rate.reduceUserNick ?? rate.displayUserNick ?? rate.userNick ?? ''),
+    photos,
+    sku: normalizeText(rate.skuValueStr ?? rate.auctionSku ?? ''),
+    append_content: String(
+      rate.appendFeedback
+      ?? append.appendedFeedback
+      ?? append.feedback
+      ?? append.content
+      ?? '',
+    ),
+    append_photos: appendPhotos,
+    days_after_confirm: toNonNegativeNumber(
+      rate.daysAfterConfirm
+      ?? rate.dayAfterConfirm
+      ?? append.daysAfterConfirm
+      ?? append.intervalDay,
+    ),
+  };
+}
+
+/**
+ * 共享分页器。第一页的 total/totalFuzzy/totalPage 是评价面板的稳定统计基准，
+ * 后续页偶尔会返回漂移的模糊统计，因此不能覆盖它们。
+ */
+export async function collectItemReviews(
+  params: ReviewsParams,
+  fetchPage: ReviewPageFetcher,
+  delay: () => Promise<void> = randomDelay,
+  verifyItem: (itemId: string) => Promise<void> = verifyItemId,
+): Promise<ReviewsResult> {
+  const {
+    item_id,
+    max_count = 50,
+    filter = 'all',
+    page = 1,
+  } = params;
+  const effectiveMax = Math.max(0, Math.min(max_count, MAX_REVIEW_HARD_LIMIT));
+
+  const metadataPage = await fetchPage(item_id, 1, filter);
+  if (metadataPage.total === 0 && metadataPage.reviews.length === 0) {
+    // 评价接口对无效商品也可能返回空成功响应，需要详情接口消除歧义。
+    await verifyItem(item_id);
+  }
+
+  let requestedPage = metadataPage;
+  if (page !== 1) {
+    if (page <= metadataPage.maxPage) {
+      await delay();
+      // 请求的起始页失败应冒泡，不能伪装成成功的空/部分结果。
+      requestedPage = await fetchPage(item_id, page, filter);
     } else {
-      // 两端点都 total=0：feedRateList 对无效 ID 返回合法的空 JSON，
-      // 无法从响应区分"无效商品" vs "真实无评论"。走一次 getdetail 做存在性校验：
-      // - 商品不存在 → mtop 抛 TaobaoError('ITEM_NOT_FOUND') 冒泡
-      // - 商品存在但无评论 → 继续返回空数组
-      await verifyItemId(item_id);
+      requestedPage = { ...metadataPage, reviews: [] };
     }
   }
 
-  // 处理第一页
-  total = firstPageData.total;
-  totalFuzzy = firstPageData.totalFuzzy;
-  maxPage = firstPageData.maxPage;
+  const reviews: ReviewItem[] = requestedPage.reviews.slice(0, effectiveMax);
+  let nextPage = page + 1;
 
-  for (const comment of firstPageData.comments) {
-    if (allReviews.length >= effectiveMax) break;
-    allReviews.push(useTmall ? parseTmallComment(comment) : parseComment(comment));
-  }
-  currentPage++;
+  while (reviews.length < effectiveMax && nextPage <= metadataPage.maxPage) {
+    await delay();
 
-  // 后续翻页
-  while (allReviews.length < effectiveMax && currentPage <= maxPage) {
-    await randomDelay();
-
-    let data;
+    let next: ReviewPage;
     try {
-      data = useTmall
-        ? await fetchTmallReviewPage(item_id, currentPage, filter, cookie.cookieString)
-        : await fetchReviewPage(item_id, currentPage, filter, cookie.cookieString);
+      next = await fetchPage(item_id, nextPage, filter);
     } catch {
+      // 与既有行为一致：第一页失败冒泡；后续页失败时返回已经获得的数据。
       break;
     }
+    if (next.reviews.length === 0) break;
 
-    if (!data.comments || data.comments.length === 0) break;
-
-    for (const comment of data.comments) {
-      if (allReviews.length >= effectiveMax) break;
-      allReviews.push(useTmall ? parseTmallComment(comment) : parseComment(comment));
-    }
-
-    currentPage++;
+    reviews.push(...next.reviews.slice(0, effectiveMax - reviews.length));
+    nextPage++;
   }
 
   return {
-    reviews: allReviews,
-    total,
-    total_fuzzy: totalFuzzy,
+    reviews,
+    total: metadataPage.total,
+    total_fuzzy: metadataPage.totalFuzzy,
     current_page: page,
-    max_page: maxPage,
-    fetched_count: allReviews.length,
+    max_page: metadataPage.maxPage,
+    fetched_count: reviews.length,
   };
 }
 
-/** 构造淘宝评论 JSONP URL（CDP backend 也用这个） */
-export function buildTaobaoReviewUrl(itemId: string, pageNum: number, filter: string): string {
-  const params = new URLSearchParams({
-    auctionNumId: itemId,
-    currentPageNum: String(pageNum),
-    pageSize: String(PAGE_SIZE),
-    orderType: 'feedbackdate',
-    folded: 'false',
+/** Node backend：用本地 cookie 对 MTop 请求签名。 */
+export async function getItemReviews(params: ReviewsParams): Promise<ReviewsResult> {
+  return collectItemReviews(params, async (itemId, page, filter) => {
+    const response = await mtopRequest(
+      PC_REVIEW_API,
+      PC_REVIEW_VERSION,
+      buildPcReviewRequestData(itemId, page, filter),
+      { extraParams: { ecode: '1' } },
+    );
+    return parsePcReviewPage(response.data);
   });
-  if (filter === 'with_pic') {
-    params.set('hasContent', '1');
-    params.set('hasPicture', 'true');
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function toNonNegativeNumber(value: unknown): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function normalizeText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&nbsp;?/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function mediaUrls(...sources: unknown[]): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+
+  for (const source of sources) {
+    if (!Array.isArray(source)) continue;
+    for (const media of source) {
+      const url = normalizeMediaUrl(media);
+      if (url && !seen.has(url)) {
+        seen.add(url);
+        urls.push(url);
+      }
+    }
+  }
+  return urls;
+}
+
+function normalizeMediaUrl(media: unknown): string {
+  let value = '';
+  if (typeof media === 'string') {
+    value = media;
   } else {
-    const rateType = FILTER_MAP[filter] ?? '';
-    if (rateType) params.set('rateType', rateType);
-  }
-  return `https://rate.taobao.com/feedRateList.htm?${params}`;
-}
-
-/** 构造天猫评论 JSONP URL */
-export function buildTmallReviewUrl(itemId: string, pageNum: number, filter: string): string {
-  const params = new URLSearchParams({
-    itemId,
-    currentPage: String(pageNum),
-    pageSize: String(PAGE_SIZE),
-    order: '3',
-    append: '0',
-    content: '1',
-  });
-  if (filter === 'with_pic') params.set('picture', '1');
-  return `https://rate.tmall.com/list_detail_rate.htm?${params}`;
-}
-
-async function fetchReviewPage(
-  itemId: string,
-  pageNum: number,
-  filter: string,
-  cookieString: string,
-): Promise<{ total: number; totalFuzzy: string; maxPage: number; comments: unknown[] }> {
-  const url = buildTaobaoReviewUrl(itemId, pageNum, filter);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-
-  try {
-    const res = await fetch(url, {
-      headers: {
-        'Referer': `https://item.taobao.com/item.htm?id=${itemId}`,
-        'Cookie': cookieString,
-      },
-      signal: controller.signal,
-    });
-
-    if (!res.ok) throw new TaobaoError('NETWORK', `HTTP ${res.status}`);
-
-    const text = await res.text();
-    return parseJsonpResponse(text);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export function parseJsonpResponse(text: string): { total: number; totalFuzzy: string; maxPage: number; comments: unknown[] } {
-  const trimmed = text.trim();
-
-  // 检测非 JSON 响应
-  if (trimmed.startsWith('<!') || trimmed.startsWith('<html') || trimmed === 'url') {
-    throw new TaobaoError('AUTH_EXPIRED', '评论接口返回非 JSON 响应，可能需要重新登录');
+    const item = asRecord(media);
+    value = String(
+      item.url
+      ?? item.coverUrl
+      ?? item.picUrl
+      ?? item.thumbnail
+      ?? item.thumbnailUrl
+      ?? item.path
+      ?? '',
+    );
   }
 
-  // 检测反爬拦截
-  if (trimmed.includes('rgv587_flag')) {
-    throw new TaobaoError('RATE_LIMITED', '评论接口触发反爬验证，请稍后再试');
-  }
-
-  let json: Record<string, unknown>;
-
-  try {
-    if (trimmed.startsWith('{')) {
-      json = JSON.parse(trimmed);
-    } else {
-      // JSONP: callback_name({...})
-      const startIdx = trimmed.indexOf('(');
-      const endIdx = trimmed.lastIndexOf(')');
-      if (startIdx < 0 || endIdx <= startIdx) {
-        throw new TaobaoError('API_ERROR', '无法解析评论响应');
-      }
-      json = JSON.parse(trimmed.substring(startIdx + 1, endIdx));
-    }
-  } catch (e) {
-    if (e instanceof SyntaxError) {
-      throw new TaobaoError('API_ERROR', `评论接口返回无效数据: ${trimmed.substring(0, 100)}`);
-    }
-    throw e;
-  }
-
-  return {
-    total: Number(json.total) || 0,
-    totalFuzzy: String(json.totalFuzzy || json.total || '0'),
-    maxPage: Number(json.maxPage) || 1,
-    comments: Array.isArray(json.comments) ? json.comments : [],
-  };
-}
-
-export function parseComment(raw: unknown): ReviewItem {
-  const c = raw as Record<string, unknown>;
-
-  // 主评图片
-  const rawPhotos = Array.isArray(c.photos) ? c.photos : [];
-  const photos = rawPhotos.map((p: unknown) => {
-    if (typeof p === 'string') return p;
-    if (typeof p === 'object' && p !== null && 'url' in p) return String((p as Record<string, unknown>).url);
-    return '';
-  }).filter(Boolean);
-
-  // 追评
-  let appendContent = '';
-  const appendPhotos: string[] = [];
-  if (c.appendComment && typeof c.appendComment === 'object') {
-    const ac = c.appendComment as Record<string, unknown>;
-    appendContent = String(ac.content || '');
-    if (Array.isArray(ac.photos)) {
-      for (const p of ac.photos) {
-        const url = typeof p === 'string' ? p : typeof p === 'object' && p && 'url' in p ? String((p as Record<string, unknown>).url) : '';
-        if (url) appendPhotos.push(url);
-      }
-    }
-  }
-  // appendList 也可能有追评
-  if (!appendContent && Array.isArray(c.appendList)) {
-    for (const a of c.appendList) {
-      if (typeof a === 'object' && a !== null) {
-        const al = a as Record<string, unknown>;
-        if (al.content) appendContent = String(al.content);
-      }
-    }
-  }
-
-  // SKU
-  let sku = '';
-  if (c.auction && typeof c.auction === 'object') {
-    const auction = c.auction as Record<string, unknown>;
-    sku = String(auction.sku || '').replace(/&nbsp;?/g, ' ').replace(/\s+/g, ' ').trim();
-  }
-
-  // 用户昵称
-  let userNick = '';
-  if (c.user && typeof c.user === 'object') {
-    userNick = String((c.user as Record<string, unknown>).nick || '');
-  }
-  if (!userNick) userNick = String(c.displayUserNick || '');
-
-  return {
-    rate_id: String(c.rateId || ''),
-    content: String(c.content || ''),
-    date: String(c.date || ''),
-    user_nick: userNick,
-    photos,
-    sku,
-    append_content: appendContent,
-    append_photos: appendPhotos,
-    days_after_confirm: Number(c.dayAfterConfirm) || 0,
-  };
-}
-
-// ─── 天猫评论端点 (rate.tmall.com) ───
-
-async function fetchTmallReviewPage(
-  itemId: string,
-  pageNum: number,
-  filter: string,
-  cookieString: string,
-): Promise<{ total: number; totalFuzzy: string; maxPage: number; comments: unknown[] }> {
-  const url = buildTmallReviewUrl(itemId, pageNum, filter);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-
-  try {
-    const res = await fetch(url, {
-      headers: {
-        'Referer': `https://detail.tmall.com/item.htm?id=${itemId}`,
-        'Cookie': cookieString,
-      },
-      signal: controller.signal,
-    });
-
-    if (!res.ok) throw new TaobaoError('NETWORK', `HTTP ${res.status}`);
-
-    const text = await res.text();
-    return parseTmallResponse(text);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export function parseTmallResponse(text: string): { total: number; totalFuzzy: string; maxPage: number; comments: unknown[] } {
-  const trimmed = text.trim();
-
-  if (trimmed.startsWith('<!') || trimmed.startsWith('<html')) {
-    throw new TaobaoError('AUTH_EXPIRED', '天猫评论接口返回非 JSON 响应，可能需要重新登录');
-  }
-
-  if (trimmed.includes('rgv587_flag')) {
-    throw new TaobaoError('RATE_LIMITED', '天猫评论接口触发反爬验证，请稍后再试');
-  }
-
-  let json: Record<string, unknown>;
-  try {
-    if (trimmed.startsWith('{')) {
-      json = JSON.parse(trimmed);
-    } else {
-      const startIdx = trimmed.indexOf('(');
-      const endIdx = trimmed.lastIndexOf(')');
-      if (startIdx < 0 || endIdx <= startIdx) throw new TaobaoError('API_ERROR', '无法解析天猫评论响应');
-      json = JSON.parse(trimmed.substring(startIdx + 1, endIdx));
-    }
-  } catch (e) {
-    if (e instanceof SyntaxError) throw new TaobaoError('API_ERROR', `天猫评论返回无效数据: ${trimmed.substring(0, 100)}`);
-    throw e;
-  }
-
-  const rd = (json.rateDetail || {}) as Record<string, unknown>;
-  const rc = (rd.rateCount || {}) as Record<string, unknown>;
-  const total = Number(rc.total) || 0;
-  const paginator = (rd.paginator || {}) as Record<string, unknown>;
-  const maxPage = Number(paginator.lastPage) || Math.ceil(total / PAGE_SIZE) || 1;
-
-  return {
-    total,
-    totalFuzzy: String(rc.totalFuzzy || total),
-    maxPage,
-    comments: Array.isArray(rd.rateList) ? rd.rateList : [],
-  };
-}
-
-export function parseTmallComment(raw: unknown): ReviewItem {
-  const c = raw as Record<string, unknown>;
-
-  const rawPics = Array.isArray(c.pics) ? c.pics : [];
-  const photos = rawPics.map((p: unknown) => {
-    if (typeof p === 'string') return p;
-    if (typeof p === 'object' && p !== null && 'url' in p) return String((p as Record<string, unknown>).url);
-    return '';
-  }).filter(Boolean);
-
-  let appendContent = '';
-  const appendPhotos: string[] = [];
-  if (c.appendComment && typeof c.appendComment === 'object') {
-    const ac = c.appendComment as Record<string, unknown>;
-    appendContent = String(ac.content || '');
-  }
-
-  return {
-    rate_id: String(c.id || ''),
-    content: String(c.rateContent || ''),
-    date: String(c.rateDate || ''),
-    user_nick: String(c.displayUserNick || ''),
-    photos,
-    sku: String(c.auctionSku || '').replace(/&nbsp;?/g, ' ').replace(/\s+/g, ' ').trim(),
-    append_content: appendContent,
-    append_photos: appendPhotos,
-    days_after_confirm: 0,
-  };
+  if (value.startsWith('//')) return `https:${value}`;
+  return value;
 }
 
 function randomDelay(): Promise<void> {
   const ms = REQUEST_DELAY_MIN + Math.random() * (REQUEST_DELAY_MAX - REQUEST_DELAY_MIN);
-  return new Promise((r) => setTimeout(r, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
