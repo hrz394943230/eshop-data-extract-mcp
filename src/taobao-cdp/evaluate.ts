@@ -1,19 +1,12 @@
 /**
- * CDP backend 的两条调用通路：
+ * CDP backend 的 MTop 调用通路：
  *
- * 1) callMtop(api, v, data)
+ * callMtop(api, v, data)
  *    页面内 `window.lib.mtop.request(...)` 负责签名 / token / 反爬，
  *    返回结构与 Node mtop 直连完全一致（ret[]/data/traceId/...）。
  *    失败路径：页面 Promise reject 时同样带 ret，统一走 classifyMtopResult。
- *
- * 2) fetchRaw(url)
- *    非 mtop 的 JSONP 端点（rate.taobao.com / rate.tmall.com）不走 lib.mtop。
- *    用 in-page fetch(mode:'no-cors') 发起请求（页面 JS 只看到 opaque），
- *    CDP 侧通过 Network.responseReceived 捕获 requestId 后用 getResponseBody
- *    读出完整 body。绕开 CORS + 用户 AdBlock 对顶层导航的拦截。
  */
 
-import CDP from 'chrome-remote-interface';
 import { ensureWorkerTab } from './session.js';
 import { classifyMtopResult } from '../taobao/api/mtop.js';
 import { TaobaoError } from '../taobao/api/errors.js';
@@ -104,106 +97,4 @@ export async function callMtop<T = unknown>(
   const response = payload.raw;
   classifyMtopResult(response, api);
   return response;
-}
-
-// ─── fetchRaw：单一 dispatcher，避免跨调用 listener 累积 ─────────
-
-interface PendingFetch {
-  urlPrefix: string;
-  onMatch: (requestId: string) => void;
-  onFinish: (err: string | null) => void;
-}
-
-interface Dispatcher {
-  waitingByPrefix: Set<PendingFetch>;
-  pendingById: Map<string, PendingFetch>;
-}
-
-const dispatchers = new WeakMap<CDP.Client, Dispatcher>();
-
-function getDispatcher(client: CDP.Client): Dispatcher {
-  const cached = dispatchers.get(client);
-  if (cached) return cached;
-
-  const d: Dispatcher = { waitingByPrefix: new Set(), pendingById: new Map() };
-  dispatchers.set(client, d);
-
-  client.Network.requestWillBeSent((e: { requestId: string; request: { url: string } }) => {
-    for (const pending of d.waitingByPrefix) {
-      if (e.request.url === pending.urlPrefix || e.request.url.startsWith(pending.urlPrefix)) {
-        d.waitingByPrefix.delete(pending);
-        d.pendingById.set(e.requestId, pending);
-        pending.onMatch(e.requestId);
-        break;
-      }
-    }
-  });
-  client.Network.loadingFinished((e: { requestId: string }) => {
-    const p = d.pendingById.get(e.requestId);
-    if (p) { d.pendingById.delete(e.requestId); p.onFinish(null); }
-  });
-  client.Network.loadingFailed((e: { requestId: string; errorText?: string; blockedReason?: string }) => {
-    const p = d.pendingById.get(e.requestId);
-    if (p) { d.pendingById.delete(e.requestId); p.onFinish(e.blockedReason || e.errorText || 'unknown'); }
-  });
-
-  return d;
-}
-
-/**
- * 通过 in-page fetch + CDP getResponseBody 读取非 mtop 端点的原始响应 body。
- *
- * 调用方负责后续解析（JSONP 脱壳 / 反爬关键词检测）。
- */
-export async function fetchRaw(
-  url: string,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS,
-): Promise<string> {
-  const { client } = await ensureWorkerTab();
-  const dispatcher = getDispatcher(client);
-  const urlPrefix = url.split('?')[0];
-
-  let capturedId: string | null = null;
-  let capturedErr: string | null = null;
-  let finished = false;
-
-  const pending: PendingFetch = {
-    urlPrefix,
-    onMatch: (id) => { capturedId = id; },
-    onFinish: (err) => { capturedErr = err; finished = true; },
-  };
-  dispatcher.waitingByPrefix.add(pending);
-
-  try {
-    await client.Runtime.evaluate({
-      expression: `fetch(${JSON.stringify(url)}, { credentials: 'include', mode: 'no-cors' }).catch(() => {})`,
-      awaitPromise: true,
-      timeout: timeoutMs,
-    });
-
-    const deadline = Date.now() + timeoutMs;
-    while (!finished) {
-      if (Date.now() > deadline) {
-        throw new TaobaoError('NETWORK', `fetchRaw 超时: ${url.slice(0, 100)}`);
-      }
-      await sleep(100);
-    }
-
-    if (capturedErr) {
-      throw new TaobaoError('NETWORK', `请求被浏览器拦截: ${capturedErr}`);
-    }
-    if (!capturedId) {
-      throw new TaobaoError('API_ERROR', '未捕获到 requestId（URL 未匹配）');
-    }
-
-    const { body, base64Encoded } = await client.Network.getResponseBody({ requestId: capturedId });
-    return base64Encoded ? Buffer.from(body, 'base64').toString('utf-8') : body;
-  } finally {
-    dispatcher.waitingByPrefix.delete(pending);
-    if (capturedId) dispatcher.pendingById.delete(capturedId);
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }

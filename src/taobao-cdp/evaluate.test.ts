@@ -13,8 +13,6 @@ vi.mock('./session.js', () => ({
   ensureWorkerTab: async () => ({
     client: {
       Runtime: { evaluate: runtimeEvaluate },
-      // fetchRaw 用不上，但保留结构避免意外
-      Network: { requestWillBeSent: () => {}, loadingFinished: () => {}, loadingFailed: () => {}, getResponseBody: vi.fn() },
     },
     targetId: 'fake',
   }),
