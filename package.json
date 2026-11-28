@@ -20,6 +20,7 @@
   },
   "files": [
     "dist",
+    "docs/tool-contracts/cdp-first-batch.md",
     "README.md",
     "LICENSE"
   ],

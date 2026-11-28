@@ -1,0 +1,385 @@
+import type CDP from 'chrome-remote-interface';
+import type { Protocol } from 'devtools-protocol';
+import {
+  closeOwnedPageTarget, connectBrowserTarget, connectPageTarget, createOwnedPageTarget, isOwnedBrowserTarget,
+} from '../cookie/cdp-browser.js';
+import { REQUEST_TIMEOUT } from '../config.js';
+import { CdpPageError } from './page-errors.js';
+
+export interface PageIdentity {
+  accountId: string;
+  storeId?: string;
+}
+
+export interface PageProbe {
+  evaluate(expression: string, world?: 'isolated' | 'main'): Promise<unknown>;
+}
+
+export interface PageDefinition {
+  classify(url: URL): 'supported' | 'login' | 'verification' | undefined;
+  identify(page: PageProbe): Promise<PageIdentity>;
+}
+
+interface PageSelection {
+  tabId?: string;
+  expectedIdentity?: PageIdentity;
+  workUrl?: URL;
+}
+
+type Target = Protocol.Target.TargetInfo;
+type Frame = Protocol.Page.Frame;
+const WORLD_NAME = 'eshop-mcp-read-only';
+const MAX_PAGE_RESULT_CHARS = 100_000;
+
+async function connect(): Promise<CDP.Client> {
+  try {
+    return await connectBrowserTarget();
+  } catch {
+    throw new CdpPageError('CDP_UNAVAILABLE');
+  }
+}
+
+function isUserPage(target: Target): boolean {
+  return target.type === 'page' && !target.subtype && !isOwnedBrowserTarget(target);
+}
+
+async function userPages(browser: CDP.Client): Promise<Target[]> {
+  const { targetInfos } = await browser.Target.getTargets();
+  // Chrome reports DevTools-created contexts across clients, including sessions
+  // created by a previous MCP process. They are not browser profile tabs.
+  const { browserContextIds } = await browser.Target.getBrowserContexts();
+  const isolated = new Set(browserContextIds);
+  return targetInfos.filter(target => isUserPage(target) && !isolated.has(target.browserContextId ?? ''));
+}
+
+function classify(definition: PageDefinition, url: string) {
+  const parsed = parseUrl(url);
+  return parsed && definition.classify(parsed);
+}
+
+function parseUrl(url: string): URL | null {
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+}
+
+function assertSupported(definition: PageDefinition, url: string): void {
+  switch (classify(definition, url)) {
+    case 'supported': return;
+    case 'login': throw new CdpPageError('AUTH_EXPIRED');
+    case 'verification': throw new CdpPageError('PLATFORM_VERIFICATION');
+    default: throw new CdpPageError('PAGE_UNSUPPORTED');
+  }
+}
+
+function assertSameUrl(definition: PageDefinition, url: string, expected: string): void {
+  if (url === expected) return;
+  const state = classify(definition, url);
+  if (state === 'login') throw new CdpPageError('AUTH_EXPIRED');
+  if (state === 'verification') throw new CdpPageError('PLATFORM_VERIFICATION');
+  throw new CdpPageError('PAGE_CHANGED');
+}
+
+export async function listSupportedPages(definition: PageDefinition): Promise<Target[]> {
+  const browser = await connect();
+  try {
+    return (await userPages(browser)).filter(target => classify(definition, target.url) === 'supported');
+  } finally {
+    await browser.close();
+  }
+}
+
+export async function readTabTitle(definition: PageDefinition, target: Target, maxChars: number): Promise<string> {
+  try {
+    const result = await withTab(definition, target, async page => {
+      const identity = await identify(definition, page.probe);
+      const title = await page.probe.evaluate(`document.title.slice(0, ${JSON.stringify(maxChars)})`);
+      confirmIdentity(await identify(definition, page.probe), identity);
+      return title;
+    });
+    return typeof result === 'string' ? result : '';
+  } catch {
+    // Chrome's target title may contain the raw URL. Keep no fallback title.
+    return '';
+  }
+}
+
+async function getFocusedPage(target: Target): Promise<Target | undefined> {
+  let client: CDP.Client | undefined;
+  try {
+    client = await connectPageTarget(target.targetId);
+    const { frameTree } = await client.Page.getFrameTree();
+    const { executionContextId } = await client.Page.createIsolatedWorld({
+      frameId: frameTree.frame.id,
+      worldName: WORLD_NAME,
+    });
+    const { result } = await client.Runtime.evaluate({
+      expression: 'document.visibilityState === "visible" && document.hasFocus()',
+      contextId: executionContextId,
+      returnByValue: true,
+      timeout: REQUEST_TIMEOUT,
+    });
+    return result.value === true ? target : undefined;
+  } catch {
+    // The tab may have closed while Chrome was listing targets.
+    return undefined;
+  } finally {
+    await client?.close().catch(() => {});
+  }
+}
+
+async function selectPage(browser: CDP.Client, definition: PageDefinition, tabId?: string): Promise<Target> {
+  const pages = await userPages(browser);
+  if (tabId) {
+    const target = pages.find(page => page.targetId === tabId);
+    if (!target) throw new CdpPageError('TAB_NOT_FOUND');
+    return target;
+  }
+  const candidates = pages.filter(page => classify(definition, page.url));
+  const focused: Target[] = [];
+  for (const candidate of candidates) {
+    const page = await getFocusedPage(candidate);
+    if (page) focused.push(page);
+    if (focused.length > 1) break;
+  }
+  if (focused.length !== 1) throw new CdpPageError('TAB_REQUIRED');
+  return focused[0];
+}
+
+function frameUrl(frame: Frame): string {
+  return frame.url + (frame.urlFragment ?? '');
+}
+
+interface BoundPage {
+  probe: PageProbe;
+}
+
+interface ConnectedTab {
+  client: CDP.Client;
+  disconnection: AbortSignal;
+}
+
+async function attachTab(targetId: string): Promise<ConnectedTab> {
+  const client = await connectPageTarget(targetId).catch(() => {
+    throw new CdpPageError('PAGE_CHANGED');
+  });
+  const disconnect = new AbortController();
+  client.on('disconnect', () => disconnect.abort());
+  return { client, disconnection: disconnect.signal };
+}
+
+async function bindPage(tab: ConnectedTab, definition: PageDefinition, selectedUrl?: string): Promise<BoundPage> {
+  const { client, disconnection } = tab;
+  async function topFrame(): Promise<Frame> {
+    try {
+      const { frameTree } = await withTimeout(client.Page.getFrameTree(), disconnection);
+      return frameTree.frame;
+    } catch {
+      throw new CdpPageError(disconnection.aborted ? 'PAGE_CHANGED' : 'PAGE_READ_FAILED');
+    }
+  }
+  const frame = await topFrame();
+  const url = frameUrl(frame);
+  if (selectedUrl !== undefined) assertSameUrl(definition, url, selectedUrl);
+  assertSupported(definition, url);
+
+  async function assertCurrent(): Promise<void> {
+    const current = await topFrame();
+    assertSameUrl(definition, frameUrl(current), url);
+    if (current.id !== frame.id || current.loaderId !== frame.loaderId) {
+      throw new CdpPageError('PAGE_CHANGED');
+    }
+  }
+  let executionContextId: number;
+  try {
+    ({ executionContextId } = await withTimeout(client.Page.createIsolatedWorld({
+      frameId: frame.id, worldName: WORLD_NAME,
+    }), disconnection));
+  } catch {
+    if (disconnection.aborted) throw new CdpPageError('PAGE_CHANGED');
+    await assertCurrent();
+    throw new CdpPageError('PAGE_READ_FAILED');
+  }
+
+  return {
+    probe: {
+      async evaluate(expression, world = 'isolated') {
+        await assertCurrent();
+        try {
+          const { result, exceptionDetails } = await withTimeout(client.Runtime.evaluate({
+            expression: `(async () => {
+              if (location.href !== ${JSON.stringify(url)}) return { state: 'changed' };
+              const value = await (${expression});
+              if ((JSON.stringify(value)?.length ?? 0) > ${MAX_PAGE_RESULT_CHARS}) {
+                return { state: 'too_large' };
+              }
+              return { state: 'ok', value };
+            })()`,
+            ...(world === 'isolated' ? { contextId: executionContextId } : {}),
+            awaitPromise: true,
+            returnByValue: true,
+            timeout: REQUEST_TIMEOUT,
+          }), disconnection);
+          if (exceptionDetails) throw new CdpPageError('PAGE_READ_FAILED');
+          await assertCurrent();
+          const envelope = result.value as { state?: string; value?: unknown } | undefined;
+          if (envelope?.state === 'changed') throw new CdpPageError('PAGE_CHANGED');
+          if (envelope?.state === 'too_large') throw new CdpPageError('PAGE_RESULT_TOO_LARGE');
+          if (envelope?.state !== 'ok') throw new CdpPageError('PAGE_READ_FAILED');
+          return envelope.value;
+        } catch (error) {
+          await assertCurrent();
+          throw error instanceof CdpPageError ? error : new CdpPageError('PAGE_READ_FAILED');
+        }
+      },
+    },
+  };
+}
+
+async function withTab<T>(
+  definition: PageDefinition,
+  target: Target,
+  use: (page: BoundPage) => Promise<T>,
+): Promise<T> {
+  const tab = await attachTab(target.targetId);
+  try {
+    return await use(await bindPage(tab, definition, target.url));
+  } finally {
+    await tab.client.close().catch(() => {});
+  }
+}
+
+async function withTimeout<T>(operation: Promise<T>, disconnection: AbortSignal): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onDisconnect: (() => void) | undefined;
+  try {
+    const interrupted = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new CdpPageError('PAGE_READ_FAILED')), REQUEST_TIMEOUT);
+      onDisconnect = () => reject(new CdpPageError('PAGE_CHANGED'));
+      if (disconnection.aborted) onDisconnect();
+      else disconnection.addEventListener('abort', onDisconnect, { once: true });
+    });
+    return await Promise.race([operation, interrupted]);
+  } finally {
+    clearTimeout(timer);
+    if (onDisconnect) disconnection.removeEventListener('abort', onDisconnect);
+  }
+}
+
+function confirmIdentity(identity: PageIdentity, expected: PageIdentity): void {
+  if (identity.accountId !== expected.accountId || identity.storeId !== expected.storeId) {
+    throw new CdpPageError('IDENTITY_MISMATCH');
+  }
+}
+
+async function identify(definition: PageDefinition, page: PageProbe): Promise<PageIdentity> {
+  const identity = await definition.identify(page);
+  if (!identity.accountId.trim() || (identity.storeId !== undefined && !identity.storeId.trim())) {
+    throw new CdpPageError('AUTH_UNVERIFIED');
+  }
+  return identity;
+}
+
+async function navigate(tab: ConnectedTab, definition: PageDefinition, url: URL): Promise<void> {
+  const { client, disconnection } = tab;
+  const loaded = new Set<string>();
+  let loaderId: string | undefined;
+  let onLoad: (() => void) | undefined;
+  function handleLoad(event: Protocol.Page.LifecycleEventEvent) {
+    if (event.name !== 'DOMContentLoaded') return;
+    if (event.loaderId === loaderId) onLoad?.();
+    else if (!loaderId) loaded.add(event.loaderId);
+  }
+  await withTimeout(client.Page.enable(), disconnection);
+  await withTimeout(client.Page.setLifecycleEventsEnabled({ enabled: true }), disconnection);
+  const unsubscribeLoad = client.Page.lifecycleEvent(handleLoad);
+  let unsubscribeNavigate: (() => unknown) | undefined;
+  try {
+    const redirected = new Promise<never>((_, reject) => {
+      unsubscribeNavigate = client.Page.frameNavigated(({ frame }) => {
+        if (frame.parentId) return;
+        try {
+          assertSameUrl(definition, frameUrl(frame), url.href);
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+    const load = (async () => {
+      const result = await client.Page.navigate({ url: url.href });
+      loaderId = result.loaderId;
+      if (result.errorText || !loaderId) throw new CdpPageError('PAGE_READ_FAILED');
+      if (!loaded.has(loaderId)) await new Promise<void>(resolve => { onLoad = resolve; });
+    })();
+    await withTimeout(Promise.race([load, redirected]), disconnection);
+  } catch (error) {
+    throw disconnection.aborted ? new CdpPageError('PAGE_CHANGED') : error;
+  } finally {
+    unsubscribeNavigate?.();
+    unsubscribeLoad();
+  }
+}
+
+async function withWorkPage<T>(
+  browser: CDP.Client,
+  definition: PageDefinition,
+  browserContextId: string | undefined,
+  url: URL,
+  read: (page: BoundPage) => Promise<T>,
+): Promise<T> {
+  assertSupported(definition, url.href);
+  const targetId = await createOwnedPageTarget(browser, { url: 'about:blank', browserContextId, background: true });
+  let tab: ConnectedTab | undefined;
+  try {
+    tab = await attachTab(targetId);
+    const { targetInfo } = await withTimeout(browser.Target.getTargetInfo({ targetId }), tab.disconnection);
+    if (targetInfo.browserContextId !== browserContextId) throw new CdpPageError('IDENTITY_MISMATCH');
+    await navigate(tab, definition, url);
+    return await read(await bindPage(tab, definition, url.href));
+  } catch (error) {
+    throw tab?.disconnection.aborted ? new CdpPageError('PAGE_CHANGED') : error;
+  } finally {
+    await tab?.client.close().catch(() => {});
+    try {
+      await closeOwnedPageTarget(browser, targetId);
+    } catch {
+      throw new CdpPageError('WORK_PAGE_CLEANUP_FAILED');
+    }
+  }
+}
+
+/** Runs a fixed adapter read. Work URLs and expressions never come from MCP arguments. */
+export async function readAuthorizedPage<T>(
+  definition: PageDefinition,
+  selection: PageSelection,
+  read: (page: PageProbe, tabId: string) => Promise<T>,
+): Promise<T> {
+  const browser = await connect();
+  try {
+    const target = await selectPage(browser, definition, selection.tabId);
+    assertSupported(definition, target.url);
+    const { expectedIdentity, workUrl } = selection;
+    return await withTab(definition, target, async source => {
+      const identity = await identify(definition, source.probe);
+      if (expectedIdentity) confirmIdentity(identity, expectedIdentity);
+      async function readBound(page: BoundPage): Promise<T> {
+        const result = await read(page.probe, target.targetId);
+        confirmIdentity(await identify(definition, page.probe), identity);
+        return result;
+      }
+      if (!workUrl) return await readBound(source);
+      return await withWorkPage(browser, definition, target.browserContextId, workUrl, async work => {
+        confirmIdentity(await identify(definition, work.probe), identity);
+        const result = await readBound(work);
+        confirmIdentity(await identify(definition, source.probe), identity);
+        return result;
+      });
+    });
+  } catch (error) {
+    throw error instanceof CdpPageError ? error : new CdpPageError('PAGE_READ_FAILED');
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}

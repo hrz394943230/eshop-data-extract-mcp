@@ -6,6 +6,9 @@ import { extractWxtCsrfFromPage } from './cdp-wxt-csrf.js';
 import { launchChrome } from './chrome-launcher.js';
 import {
   connectBrowserTarget,
+  connectPageTarget,
+  createOwnedBrowserContext,
+  disposeOwnedBrowserContext,
   isCdpAvailable,
 } from './cdp-browser.js';
 
@@ -110,7 +113,7 @@ export async function extractCookies(platform: PlatformDef): Promise<{
  * 纯 CDP 协议实现，跨平台无需 osascript/powershell。
  */
 export async function activateAndFocus(targetId: string): Promise<void> {
-  const pageClient = await CDP({ port: CDP_PORT, target: targetId });
+  const pageClient = await connectPageTarget(targetId);
   try {
     await pageClient.Page.bringToFront();
   } finally {
@@ -151,20 +154,18 @@ export async function taobaoIsolatedLogin(
 ): Promise<IsolatedLoginResult> {
   const browser = await connectBrowserTarget();
   let browserContextId: string | undefined;
-  let targetId = '';
   let pageClient: CDP.Client | null = null;
 
   try {
-    const target = browser.Target as any;
-    const context = await target.createBrowserContext?.();
-    browserContextId = context?.browserContextId as string | undefined;
-    ({ targetId } = await browser.Target.createTarget({
+    ({ browserContextId } = await createOwnedBrowserContext(browser, { disposeOnDetach: true }));
+    if (!browserContextId) throw new Error('Chrome 未创建隔离的淘宝登录环境');
+    const { targetId } = await browser.Target.createTarget({
       url: platform.seedUrl || 'https://login.taobao.com/member/login.jhtml',
-      ...(browserContextId ? { browserContextId } : {}),
-    }));
+      browserContextId,
+    });
     await activateAndFocus(targetId);
 
-    pageClient = await CDP({ port: CDP_PORT, target: targetId });
+    pageClient = await connectPageTarget(targetId);
     await pageClient.Network.enable();
 
     await waitForTaobaoLogin(pageClient, timeoutMs);
@@ -205,9 +206,7 @@ export async function taobaoIsolatedLogin(
   } finally {
     await pageClient?.close().catch(() => {});
     if (browserContextId) {
-      await (browser.Target as any).disposeBrowserContext?.({ browserContextId }).catch(() => {});
-    } else if (targetId) {
-      await (browser.Target as any).closeTarget?.({ targetId }).catch(() => {});
+      await disposeOwnedBrowserContext(browser, browserContextId).catch(() => {});
     }
     await browser.close();
   }

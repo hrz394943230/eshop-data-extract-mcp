@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { alimamaLoginTool } from "./tools/alimama-login.js";
 import { checkCookieStatusTool } from "./tools/check-cookie-status.js";
+import { registerBrowserPageTools } from "./tools/browser-page.js";
 import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
 import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
 import {
@@ -75,6 +76,8 @@ const taobaoCdpNote = TAOBAO_BACKEND === 'cdp'
 // ═══════════════════════════════════════════════════════
 // 通用工具
 // ═══════════════════════════════════════════════════════
+
+registerBrowserPageTools(server);
 
 // alimama_login — 阿里妈妈生态统一登录（万相台 + 达摩盘）
 // 保持原有特殊错误格式，不走 withOutputFormat

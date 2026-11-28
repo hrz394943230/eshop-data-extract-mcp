@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PlatformDef } from '../platform.js';
-import { MTOP_BASE, APP_KEY, MTOP_HEADERS } from '../../taobao/config.js';
+import { MTOP_BASE, APP_KEY, MTOP_HEADERS, TAOBAO_USER_PROBE_API } from '../../taobao/config.js';
 
 const SESSION_INVALID_RE = /SESSION_EXPIRED|SID_INVALID|FAIL_SYS_USER_VALIDATE|FAIL_SYS_AUTH/;
 const TOKEN_FAIL_RE = /TOKEN_EXPIRED|TOKEN_EXOIRED|TOKEN_ILLEGAL|TOKEN_EMPTY|FAIL_SYS_TOKEN/;
@@ -113,7 +113,6 @@ export const taobaoPlatform: PlatformDef = {
     const unbMatch = cookieString.match(/unb=([^;]+)/);
     const unbToken = unbMatch ? unbMatch[1] : null;
 
-    const API = 'mtop.user.getUserSimple';
     const VERSION = '1.0';
     const DATA = {};
 
@@ -121,12 +120,12 @@ export const taobaoPlatform: PlatformDef = {
       let signToken = extractH5Token(tokens._m_h5_tk ?? '');
       let cookieStr = cookieString;
 
-      let { ret, h5tk, h5tkEnc, fullData } = await callMtop(API, VERSION, DATA, cookieStr, signToken);
+      let { ret, h5tk, h5tkEnc, fullData } = await callMtop(TAOBAO_USER_PROBE_API, VERSION, DATA, cookieStr, signToken);
 
       if (TOKEN_FAIL_RE.test(ret) && h5tk) {
         signToken = extractH5Token(h5tk);
         cookieStr = replaceTokensInCookie(cookieString, h5tk, h5tkEnc);
-        ({ ret, h5tk, h5tkEnc, fullData } = await callMtop(API, VERSION, DATA, cookieStr, signToken));
+        ({ ret, h5tk, h5tkEnc, fullData } = await callMtop(TAOBAO_USER_PROBE_API, VERSION, DATA, cookieStr, signToken));
       }
 
       if (ret.startsWith('SUCCESS')) {
