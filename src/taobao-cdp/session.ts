@@ -10,21 +10,23 @@
  * - tab 被用户关 / Chrome 重启时，下次 ensure 自动重建
  */
 
-import CDP from 'chrome-remote-interface';
+import type CDP from 'chrome-remote-interface';
 import { CDP_PORT } from '../config.js';
 import { connectBrowserTarget, ensureCdpAvailable } from '../cookie/cdp.js';
+import { connectPageTarget, createOwnedBrowserContext, disposeOwnedBrowserContext } from '../cookie/cdp-browser.js';
 import { getPlatform } from '../cookie/platform-registry.js';
 import { loadLatestTaobaoBuyerCookie } from '../cookie/manager.js';
 import { TaobaoError } from '../taobao/api/errors.js';
+import { TAOBAO_WORKER_TAB_URL } from '../taobao/config.js';
 
-export const WORKER_TAB_URL = 'https://www.taobao.com/#eshop-mcp-taobao-worker';
+export const WORKER_TAB_URL = TAOBAO_WORKER_TAB_URL;
 
 /** 页面加载 + lib.mtop 就绪超时 */
 const READY_TIMEOUT_MS = 20_000;
 export interface WorkerSession {
   client: CDP.Client;
   targetId: string;
-  browserContextId?: string;
+  browserContextId: string;
 }
 
 let sessionPromise: Promise<WorkerSession> | null = null;
@@ -68,9 +70,10 @@ async function createSession(): Promise<WorkerSession> {
 
   const { browserContextId, targetId } = await createIsolatedWorkerTargetWithCookies();
 
-  const client = await CDP({ port: CDP_PORT, target: targetId });
+  let client: CDP.Client | undefined;
 
   try {
+    client = await connectPageTarget(targetId);
     await client.Runtime.enable();
     await client.Network.enable();
     await client.Page.enable();
@@ -81,7 +84,7 @@ async function createSession(): Promise<WorkerSession> {
 
     return { client, targetId, browserContextId };
   } catch (err) {
-    await client.close().catch(() => {});
+    await client?.close().catch(() => {});
     await disposeBrowserContext(browserContextId).catch(() => {});
     throw err;
   }
@@ -93,26 +96,23 @@ async function ensureChromeUp(): Promise<void> {
 }
 
 async function createIsolatedWorkerTargetWithCookies(): Promise<{
-  browserContextId?: string;
+  browserContextId: string;
   targetId: string;
 }> {
   const client = await connectBrowserTarget();
   try {
-    const target = client.Target as any;
-    const context = await target.createBrowserContext?.();
-    const browserContextId = context?.browserContextId as string | undefined;
+    const { browserContextId } = await createOwnedBrowserContext(client);
+    if (!browserContextId) throw new TaobaoError('NETWORK', 'Chrome 未创建隔离的淘宝工作环境');
     try {
       await injectTaobaoCookies(client, browserContextId);
 
       const { targetId } = await client.Target.createTarget({
         url: WORKER_TAB_URL,
-        ...(browserContextId ? { browserContextId } : {}),
+        browserContextId,
       });
       return { browserContextId, targetId };
     } catch (err) {
-      if (browserContextId) {
-        await target.disposeBrowserContext?.({ browserContextId }).catch(() => {});
-      }
+      await disposeOwnedBrowserContext(client, browserContextId).catch(() => {});
       throw err;
     }
   } finally {
@@ -122,7 +122,7 @@ async function createIsolatedWorkerTargetWithCookies(): Promise<{
 
 async function injectTaobaoCookies(
   client: CDP.Client,
-  browserContextId?: string,
+  browserContextId: string,
 ): Promise<void> {
   const cookie = await loadLatestTaobaoBuyerCookie();
   if (!cookie) {
@@ -152,17 +152,16 @@ async function injectTaobaoCookies(
     throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 为空，请先调用 tb_login 登录个人淘宝账号');
   }
 
-  await (client.Storage as any).setCookies({
+  await client.Storage.setCookies({
     cookies,
-    ...(browserContextId ? { browserContextId } : {}),
+    browserContextId,
   });
 }
 
-async function disposeBrowserContext(browserContextId?: string): Promise<void> {
-  if (!browserContextId) return;
+async function disposeBrowserContext(browserContextId: string): Promise<void> {
   const client = await connectBrowserTarget();
   try {
-    await (client.Target as any).disposeBrowserContext?.({ browserContextId });
+    await disposeOwnedBrowserContext(client, browserContextId);
   } finally {
     await client.close().catch(() => {});
   }
