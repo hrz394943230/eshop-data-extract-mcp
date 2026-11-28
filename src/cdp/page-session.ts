@@ -12,7 +12,7 @@ export interface PageIdentity {
 }
 
 export interface PageProbe {
-  evaluate(expression: string, world?: 'isolated' | 'main'): Promise<unknown>;
+  evaluate(expression: string, world?: 'isolated' | 'main', maxResultChars?: number): Promise<unknown>;
 }
 
 export interface PageDefinition {
@@ -24,12 +24,15 @@ interface PageSelection {
   tabId?: string;
   expectedIdentity?: PageIdentity;
   workUrl?: URL;
+  matchesWorkUrl?: (url: URL) => boolean;
+  onSourceAuthorized?: () => void;
 }
 
 type Target = Protocol.Target.TargetInfo;
 type Frame = Protocol.Page.Frame;
 const WORLD_NAME = 'eshop-mcp-read-only';
 const MAX_PAGE_RESULT_CHARS = 100_000;
+const MAX_BOUNDED_RESULT_CHARS = 2_000_000;
 
 async function connect(): Promise<CDP.Client> {
   try {
@@ -205,14 +208,18 @@ async function bindPage(tab: ConnectedTab, definition: PageDefinition, selectedU
 
   return {
     probe: {
-      async evaluate(expression, world = 'isolated') {
+      async evaluate(expression, world = 'isolated', maxResultChars = MAX_PAGE_RESULT_CHARS) {
         await assertCurrent();
+        const resultLimit = Math.min(
+          MAX_BOUNDED_RESULT_CHARS,
+          Number.isSafeInteger(maxResultChars) && maxResultChars > 0 ? maxResultChars : MAX_PAGE_RESULT_CHARS,
+        );
         try {
           const { result, exceptionDetails } = await withTimeout(client.Runtime.evaluate({
             expression: `(async () => {
               if (location.href !== ${JSON.stringify(url)}) return { state: 'changed' };
               const value = await (${expression});
-              if ((JSON.stringify(value)?.length ?? 0) > ${MAX_PAGE_RESULT_CHARS}) {
+              if ((JSON.stringify(value)?.length ?? 0) > ${resultLimit}) {
                 return { state: 'too_large' };
               }
               return { state: 'ok', value };
@@ -282,7 +289,7 @@ async function identify(definition: PageDefinition, page: PageProbe): Promise<Pa
   return identity;
 }
 
-async function navigate(tab: ConnectedTab, definition: PageDefinition, url: URL): Promise<void> {
+async function navigate(tab: ConnectedTab, url: URL, confirmDestination: (url: string) => void): Promise<void> {
   const { client, disconnection } = tab;
   const loaded = new Set<string>();
   let loaderId: string | undefined;
@@ -301,7 +308,7 @@ async function navigate(tab: ConnectedTab, definition: PageDefinition, url: URL)
       unsubscribeNavigate = client.Page.frameNavigated(({ frame }) => {
         if (frame.parentId) return;
         try {
-          assertSameUrl(definition, frameUrl(frame), url.href);
+          confirmDestination(frameUrl(frame));
         } catch (error) {
           reject(error);
         }
@@ -327,17 +334,26 @@ async function withWorkPage<T>(
   definition: PageDefinition,
   browserContextId: string | undefined,
   url: URL,
+  matchesWorkUrl: PageSelection['matchesWorkUrl'],
   read: (page: BoundPage) => Promise<T>,
 ): Promise<T> {
   assertSupported(definition, url.href);
+  function confirmDestination(observed: string): void {
+    const parsed = parseUrl(observed);
+    if (parsed && classify(definition, observed) === 'supported' && matchesWorkUrl?.(parsed)) return;
+    assertSameUrl(definition, observed, url.href);
+  }
   const targetId = await createOwnedPageTarget(browser, { url: 'about:blank', browserContextId, background: true });
   let tab: ConnectedTab | undefined;
   try {
     tab = await attachTab(targetId);
     const { targetInfo } = await withTimeout(browser.Target.getTargetInfo({ targetId }), tab.disconnection);
     if (targetInfo.browserContextId !== browserContextId) throw new CdpPageError('IDENTITY_MISMATCH');
-    await navigate(tab, definition, url);
-    return await read(await bindPage(tab, definition, url.href));
+    await navigate(tab, url, confirmDestination);
+    const { frameTree } = await withTimeout(tab.client.Page.getFrameTree(), tab.disconnection);
+    const observed = frameUrl(frameTree.frame);
+    confirmDestination(observed);
+    return await read(await bindPage(tab, definition, observed));
   } catch (error) {
     throw tab?.disconnection.aborted ? new CdpPageError('PAGE_CHANGED') : error;
   } finally {
@@ -360,17 +376,18 @@ export async function readAuthorizedPage<T>(
   try {
     const target = await selectPage(browser, definition, selection.tabId);
     assertSupported(definition, target.url);
-    const { expectedIdentity, workUrl } = selection;
+    const { expectedIdentity, workUrl, matchesWorkUrl, onSourceAuthorized } = selection;
     return await withTab(definition, target, async source => {
       const identity = await identify(definition, source.probe);
       if (expectedIdentity) confirmIdentity(identity, expectedIdentity);
+      onSourceAuthorized?.();
       async function readBound(page: BoundPage): Promise<T> {
         const result = await read(page.probe, target.targetId);
         confirmIdentity(await identify(definition, page.probe), identity);
         return result;
       }
       if (!workUrl) return await readBound(source);
-      return await withWorkPage(browser, definition, target.browserContextId, workUrl, async work => {
+      return await withWorkPage(browser, definition, target.browserContextId, workUrl, matchesWorkUrl, async work => {
         confirmIdentity(await identify(definition, work.probe), identity);
         const result = await readBound(work);
         confirmIdentity(await identify(definition, source.probe), identity);

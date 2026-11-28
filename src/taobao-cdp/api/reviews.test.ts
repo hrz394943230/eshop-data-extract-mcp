@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const callMtop = vi.fn();
 const verifyItemId = vi.fn();
 
-vi.mock('../evaluate.js', () => ({ callMtop }));
+vi.mock('../evaluate.js', () => ({ openWorkerMtopSession: async () => ({ request: callMtop }) }));
 vi.mock('./detail.js', () => ({ verifyItemId }));
 
 const { getItemReviews } = await import('./reviews.js');
@@ -65,7 +65,7 @@ describe('CDP 商品评价', () => {
       max_count: 1,
     });
 
-    expect(verifyItemId).toHaveBeenCalledWith('1056610191762');
+    expect(verifyItemId).toHaveBeenCalledWith('1056610191762', callMtop);
     expect(result.reviews).toEqual([]);
     expect(result.total).toBe(0);
   });

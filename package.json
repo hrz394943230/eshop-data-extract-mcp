@@ -21,6 +21,7 @@
   "files": [
     "dist",
     "docs/tool-contracts/cdp-first-batch.md",
+    "docs/tool-contracts/taobao-consumer.md",
     "README.md",
     "LICENSE"
   ],
@@ -50,11 +51,13 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "chrome-remote-interface": "^0.34.0",
     "e2b": "^2.19.0",
+    "proper-lockfile": "^4.1.2",
     "zod": "^4.3.6"
   },
   "devDependencies": {
     "@types/chrome-remote-interface": "^0.33.0",
     "@types/node": "^25.6.0",
+    "@types/proper-lockfile": "^4.1.4",
     "tsx": "^4.21.0",
     "typescript": "^6.0.2",
     "vitest": "^3.2.4"

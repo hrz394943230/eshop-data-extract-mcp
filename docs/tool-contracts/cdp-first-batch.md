@@ -61,7 +61,7 @@
 | 工具及用途 | 最小请求及可选输入 |
 | --- | --- |
 | `tb_search`，按关键词取单页商品 | `{"keyword":"运动鞋"}`。关键词为必填字符串。`sort` 为可选枚举 `default`、`sales`、`price_asc`、`price_desc`（默认 `default`），`price_min`、`price_max` 为可选人民币数值，`page` 为可选数值（默认 1）。 |
-| `tb_item_detail`，按 ID 取商品资料 | `{"item_id":"123"}`。ID 为必填字符串，传入数字 ID。 |
+| `tb_item_detail`，按 ID 取商品资料 | `{"item_id":"123"}`。当前页模式及新增字段见[消费者工具契约](taobao-consumer.md)。 |
 | `tb_item_reviews`，读取评价和追评 | `{"item_id":"123"}`。ID 为必填字符串。`max_count` 为可选数值（默认 50，程序限在 0–100），`filter` 为可选枚举 `all`、`good`、`neutral`、`bad`、`with_pic`（默认 `all`），`page` 为可选起始页（默认 1）。 |
 | `tb_item_qa`，读取问大家 | `{"item_id":"123"}`。ID 为必填字符串。`max_count` 为可选数值（默认 20，硬上限 50），`page` 为可选起始页（默认 1），`include_all_answers` 为可选布尔值（默认 `false`，返回接口给出的置顶回答）。 |
 | `tb_login`，建立隔离的淘宝买家会话 | `{}`。由工具开启 Chrome 登录流程，用户在页面上登录。 |
@@ -78,12 +78,16 @@
 
 ### tb_item_detail
 
+以下为首批按 ID 契约和示例。当前页模式、补充字段及来源状态见[消费者工具契约](taobao-consumer.md#tb_item_detail)。
+
 `item_id`、`title`、`subtitle`、`price`、`category_id`、`sku_text`、`seller_id`、`detail_url` 为字符串。基础详情 MTop 提供商品标识、标题与副标题、展示价格、类目 ID、规格选择提示，描述接口提供卖家 ID。`detail_url` 由请求商品 ID 构造。`favcount` 和 `comment_count` 为收藏和评价条数（缺失为 0）。`images` 和 `desc_images` 分别是主图和从描述提取的详情图 URL 数组。`properties` 为描述接口的商品属性列表，每项 `name` 和 `value` 为字符串。`skus` 为商品 PC 详情的规格列表，每项含字符串 `sku_id`、`name`（规格组合）、`price` 和 `image`（规格图），以及数值 `quantity`（库存件数，缺失为 0）。
 
 成功 `{"item_id":"123","title":"示例商品","subtitle":"","price":"39.9","favcount":0,"comment_count":2,"category_id":"888","sku_text":"","images":[],"seller_id":"","properties":[],"desc_images":[],"detail_url":"https://item.taobao.com/item.htm?id=123","skus":[]}`。
 部分结果使用同一形态，描述或规格接口失败时相关列表为空。基础详情不可用时返回原有 `ITEM_NOT_FOUND` 或 `API_ERROR`。
 
 ### tb_item_reviews
+
+以下为首批计数和字段示例。新版分页终止字段见[消费者工具契约](taobao-consumer.md#tb_item_reviews)。
 
 `reviews` 为 PC 评价接口的评价数组。每项 `rate_id`、`content`、`date`、`user_nick`、`sku`、`append_content` 为字符串，分别表示评价 ID、正文、平台时间文案、昵称、所购规格和追评正文。`photos`、`append_photos` 为评价和追评图片 URL 数组。`days_after_confirm` 为收货后追评天数（数值，缺失为 0）。
 
@@ -93,6 +97,8 @@
 空页 `{"reviews":[],"total":0,"total_fuzzy":"0","current_page":1,"max_page":1,"fetched_count":0}`。
 
 ### tb_item_qa
+
+以下为首批问题和回答示例。新版分页终止与回答覆盖字段见[消费者工具契约](taobao-consumer.md#tb_item_qa)。
 
 `questions` 为问大家接口的问题数组。每项 `question_id`、`question`、`question_date` 为字符串，分别为问题 ID、正文和平台时间值。`answer_count` 为平台报告的回答条数（数值），`answers` 是已取得的回答数组。每条 `answer_id`、`content`、`user_nick`、`user_logo`、`sku` 和 `publish_time` 均为字符串，分别用于识别回答、阅读正文、辨认作者、定位头像 URL、了解已购规格和查看平台时间文案。
 

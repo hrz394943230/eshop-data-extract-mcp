@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   collectItemReviews,
   buildPcReviewRequestData,
+  parsePcReviewItem,
   parsePcReviewPage,
   PC_REVIEW_API,
   PC_REVIEW_VERSION,
@@ -92,6 +93,25 @@ describe('淘宝 PC 评价 MTop v6', () => {
     }
   });
 
+  it('只给模糊计数时依据每页条数继续取数，也接受指定起始页', async () => {
+    const first = parsePcReviewPage({ total: 20, totalFuzzy: '100+', rateList: Array.from({ length: 20 }, (_, id) => ({ id })) });
+    const second = parsePcReviewPage({ totalFuzzy: '100+', rateList: [{ id: 20 }] });
+    const fetchPage = vi.fn(async (_item: string, page: number) => page === 1 ? first : second);
+    const all = await collectItemReviews({ item_id: '123' }, fetchPage, async () => {});
+    expect(all).toMatchObject({ fetched_count: 21, max_page: 2, max_page_known: false, stop_reason: 'end' });
+    const fromSecond = await collectItemReviews({ item_id: '123', page: 2 }, fetchPage, async () => {});
+    expect(fromSecond).toMatchObject({ fetched_count: 1, current_page: 2, max_page_known: false });
+  });
+
+  it('小数条数向下取整后不会发起多余分页', async () => {
+    const fetchPage = vi.fn(async () => parsePcReviewPage({
+      totalPage: 5000, rateList: Array.from({ length: 20 }, (_, id) => ({ id })),
+    }));
+    const result = await collectItemReviews({ item_id: '123', max_count: 0.5 }, fetchPage, async () => {});
+    expect(result).toMatchObject({ fetched_count: 0, stop_reason: 'limit' });
+    expect(fetchPage).toHaveBeenCalledOnce();
+  });
+
   it('翻页时固定使用第一页统计，后续页失败则返回已获取数据', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce({
@@ -173,7 +193,19 @@ describe('淘宝 PC 评价 MTop v6', () => {
       current_page: 2,
       max_page: 3,
       fetched_count: 2,
+      stop_reason: 'end',
     });
     expect(result.reviews.map((review) => review.rate_id)).toEqual(['page-2', 'page-3']);
+  });
+
+  it('起始页为空但平台还有后续页时保留后续评价', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce({ total: 1, totalFuzzy: '1', maxPage: 2, reviews: [] })
+      .mockResolvedValueOnce({ total: 1, totalFuzzy: '1', maxPage: 2, reviews: [parsePcReviewItem({
+        id: 'page-2', feedback: '第二页的评价',
+      })] });
+    const result = await collectItemReviews({ item_id: '123' }, fetchPage, async () => {});
+    expect(fetchPage.mock.calls.map(([, page]) => page)).toEqual([1, 2]);
+    expect(result).toMatchObject({ fetched_count: 1, stop_reason: 'end', reviews: [{ rate_id: 'page-2' }] });
   });
 });

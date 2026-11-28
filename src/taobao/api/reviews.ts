@@ -7,7 +7,7 @@
 
 import { verifyItemId } from './detail.js';
 import { TaobaoError } from './errors.js';
-import { mtopRequest } from './mtop.js';
+import { openMtopBuyerSession } from './mtop.js';
 
 export const PC_REVIEW_API = 'mtop.taobao.rate.detaillist.get';
 export const PC_REVIEW_VERSION = '6.0';
@@ -65,14 +65,17 @@ export interface ReviewsResult {
   current_page: number;
   /** 最大页码 */
   max_page: number;
+  max_page_known: boolean;
   /** 实际获取条数 */
   fetched_count: number;
+  stop_reason: 'limit' | 'end' | 'empty_page' | 'out_of_range' | 'page_error' | 'repeated_page';
 }
 
 export interface ReviewPage {
   total: number;
   totalFuzzy: string;
   maxPage: number;
+  maxPageKnown?: boolean;
   reviews: ReviewItem[];
 }
 
@@ -118,17 +121,18 @@ export function parsePcReviewPage(raw: unknown): ReviewPage {
   }
   const total = toNonNegativeNumber(data.total);
   const totalFuzzy = String(data.totalFuzzy ?? data.total ?? '0');
-  const maxPage = Math.max(
-    1,
-    toNonNegativeNumber(data.totalPage)
-      || Math.ceil(total / REVIEW_PAGE_SIZE),
-  );
   const rateList = Array.isArray(data.rateList) ? data.rateList : [];
+  const reportedPages = toNonNegativeNumber(data.totalPage);
+  const exactTotal = (typeof data.total === 'number' || typeof data.total === 'string') &&
+    /^\d+$/.test(String(data.total).trim()) && total >= rateList.length &&
+    (data.totalFuzzy == null || String(data.totalFuzzy).trim() === String(total));
+  const maxPage = Math.max(1, reportedPages || Math.ceil(total / REVIEW_PAGE_SIZE));
 
   return {
     total,
     totalFuzzy,
     maxPage,
+    maxPageKnown: reportedPages > 0 || exactTotal,
     reviews: rateList.map(parsePcReviewItem),
   };
 }
@@ -190,9 +194,10 @@ export async function collectItemReviews(
     filter = 'all',
     page = 1,
   } = params;
-  const effectiveMax = Math.max(0, Math.min(max_count, MAX_REVIEW_HARD_LIMIT));
+  const effectiveMax = Math.max(0, Math.min(Math.floor(max_count), MAX_REVIEW_HARD_LIMIT));
 
   const metadataPage = await fetchPage(item_id, 1, filter);
+  const pageBound = metadataPage.maxPageKnown === false ? undefined : metadataPage.maxPage;
   if (metadataPage.total === 0 && metadataPage.reviews.length === 0) {
     // 评价接口对无效商品也可能返回空成功响应，需要详情接口消除歧义。
     await verifyItem(item_id);
@@ -200,7 +205,7 @@ export async function collectItemReviews(
 
   let requestedPage = metadataPage;
   if (page !== 1) {
-    if (page <= metadataPage.maxPage) {
+    if (pageBound === undefined || page <= pageBound) {
       await delay();
       // 请求的起始页失败应冒泡，不能伪装成成功的空/部分结果。
       requestedPage = await fetchPage(item_id, page, filter);
@@ -209,10 +214,26 @@ export async function collectItemReviews(
     }
   }
 
-  const reviews: ReviewItem[] = requestedPage.reviews.slice(0, effectiveMax);
-  let nextPage = page + 1;
+  const seen = new Set<string>();
+  function newReviews(rows: ReviewItem[]): ReviewItem[] {
+    return rows.filter(row => {
+      if (!row.rate_id) return true;
+      if (seen.has(row.rate_id)) return false;
+      seen.add(row.rate_id);
+      return true;
+    });
+  }
 
-  while (reviews.length < effectiveMax && nextPage <= metadataPage.maxPage) {
+  const initial = newReviews(requestedPage.reviews);
+  const reviews = initial.slice(0, effectiveMax);
+  let nextPage = page + 1;
+  let latestPage = requestedPage;
+  let lastPopulatedPage = requestedPage.reviews.length ? page : 1;
+  const canAdvance = () => pageBound === undefined ? latestPage.reviews.length >= REVIEW_PAGE_SIZE : nextPage <= pageBound;
+  let stopReason: ReviewsResult['stop_reason'] = pageBound !== undefined && page > pageBound ? 'out_of_range'
+    : initial.length === 0 && !canAdvance() ? 'empty_page' : 'end';
+
+  while (stopReason === 'end' && reviews.length < effectiveMax && canAdvance()) {
     await delay();
 
     let next: ReviewPage;
@@ -220,35 +241,48 @@ export async function collectItemReviews(
       next = await fetchPage(item_id, nextPage, filter);
     } catch {
       // 与既有行为一致：第一页失败冒泡；后续页失败时返回已经获得的数据。
+      stopReason = 'page_error';
       break;
     }
-    if (next.reviews.length === 0) break;
-
-    reviews.push(...next.reviews.slice(0, effectiveMax - reviews.length));
+    const fresh = newReviews(next.reviews);
+    if (fresh.length === 0) {
+      stopReason = next.reviews.length === 0 ? 'empty_page' : 'repeated_page';
+      break;
+    }
+    const remaining = effectiveMax - reviews.length;
+    reviews.push(...fresh.slice(0, remaining));
+    if (fresh.length > remaining) stopReason = 'limit';
+    latestPage = next;
+    lastPopulatedPage = nextPage;
     nextPage++;
   }
+  if (stopReason === 'end' && reviews.length >= effectiveMax &&
+      (initial.length > effectiveMax || canAdvance())) stopReason = 'limit';
 
   return {
     reviews,
     total: metadataPage.total,
     total_fuzzy: metadataPage.totalFuzzy,
     current_page: page,
-    max_page: metadataPage.maxPage,
+    max_page: pageBound ?? lastPopulatedPage,
+    max_page_known: pageBound !== undefined,
     fetched_count: reviews.length,
+    stop_reason: stopReason,
   };
 }
 
 /** Node backend：用本地 cookie 对 MTop 请求签名。 */
 export async function getItemReviews(params: ReviewsParams): Promise<ReviewsResult> {
+  const { request } = await openMtopBuyerSession();
   return collectItemReviews(params, async (itemId, page, filter) => {
-    const response = await mtopRequest(
+    const response = await request(
       PC_REVIEW_API,
       PC_REVIEW_VERSION,
       buildPcReviewRequestData(itemId, page, filter),
       { extraParams: { ecode: '1' } },
     );
     return parsePcReviewPage(response.data);
-  });
+  }, undefined, id => verifyItemId(id, request));
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

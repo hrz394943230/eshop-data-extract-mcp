@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 
 let mockAccessValid = false;
 let mockAccountId = 'test-user';
@@ -235,6 +237,55 @@ describe('cookie 过期场景', () => {
 });
 
 describe('saveCookie', () => {
+  it('跨 MCP 进程的同账号登录保留完整快照，并拒绝旧续签', async () => {
+    const { saveCookie, saveCookieIfUnchanged, loadLatestTaobaoBuyerCookie } = await import('./manager.js');
+    const original = {
+      platformId: 'taobao', accountId: 'test-buyer', authSource: 'tb_login' as const,
+      cookieString: 'unb=100; _m_h5_tk=old', csrfId: '', tokens: { _m_h5_tk: 'old' }, cookies: [],
+      updatedAt: '2026-11-28T12:00:00.000Z',
+    };
+    const renewed = { ...original, cookieString: 'unb=100; _m_h5_tk=renewed', tokens: { _m_h5_tk: 'renewed' } };
+    await saveCookie(original);
+    expect(await saveCookieIfUnchanged(renewed, original)).toBe(true);
+
+    const relogged = {
+      ...original, cookieString: 'unb=100; _m_h5_tk=new', tokens: { _m_h5_tk: 'new' },
+      updatedAt: '2026-11-28T13:00:00.000Z',
+    };
+    const script = `
+      import fs from 'node:fs/promises';
+      import { once } from 'node:events';
+      const rename = fs.rename;
+      fs.rename = async (...args) => {
+        process.stdout.write('staged\\n');
+        for await (const input of process.stdin) break;
+        await rename(...args);
+      };
+      const { saveCookie } = await import(process.argv[1]);
+      await saveCookie(JSON.parse(process.argv[2]));
+    `;
+    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script,
+      new URL('./manager.ts', import.meta.url).href, JSON.stringify(relogged)], {
+      env: { ...process.env, ESHOP_MCP_DATA_DIR: tmpDir }, stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    const exited = once(child, 'exit');
+    try {
+      await Promise.race([
+        once(child.stdout, 'data').then(([chunk]) => expect(String(chunk)).toBe('staged\n')),
+        exited.then(([code]) => { throw new Error(`Cookie writer exited early (${code})`); }),
+      ]);
+      const renewal = saveCookieIfUnchanged({ ...renewed, cookieString: 'unb=100; _m_h5_tk=stale' }, renewed);
+      expect(await loadLatestTaobaoBuyerCookie()).toEqual(renewed);
+      child.stdin.end('continue');
+      expect((await exited)[0]).toBe(0);
+      expect(await renewal).toBe(false);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await exited.catch(() => {});
+    }
+    expect(await loadLatestTaobaoBuyerCookie()).toEqual(relogged);
+  });
+
   it('保存后能读取，包含 platformId 和 tokens', async () => {
     const { saveCookie, loadLatestCookie } = await import('./manager.js');
 

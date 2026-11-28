@@ -14,14 +14,15 @@ import {
   type ReviewsParams,
   type ReviewsResult,
 } from '../../taobao/api/reviews.js';
-import { callMtop } from '../evaluate.js';
+import { openWorkerMtopSession } from '../evaluate.js';
 import { verifyItemId } from './detail.js';
 
 export async function getItemReviews(params: ReviewsParams): Promise<ReviewsResult> {
+  const { request } = await openWorkerMtopSession();
   return collectItemReviews(
     params,
     async (itemId, page, filter) => {
-      const response = await callMtop(
+      const response = await request(
         PC_REVIEW_API,
         PC_REVIEW_VERSION,
         buildPcReviewRequestData(itemId, page, filter),
@@ -29,6 +30,6 @@ export async function getItemReviews(params: ReviewsParams): Promise<ReviewsResu
       return parsePcReviewPage(response.data);
     },
     undefined,
-    verifyItemId,
+    id => verifyItemId(id, request),
   );
 }

@@ -13,7 +13,8 @@ import { createHash } from 'node:crypto';
 import { REQUEST_TIMEOUT, MAX_CONCURRENCY } from '../../config.js';
 import { MTOP_BASE, APP_KEY, MTOP_HEADERS } from '../config.js';
 import { RateLimiter } from '../../wxt/api/rate-limiter.js';
-import { saveCookie, loadLatestTaobaoBuyerCookie } from '../../cookie/manager.js';
+import { loadLatestTaobaoBuyerCookie, saveCookieIfUnchanged } from '../../cookie/manager.js';
+import type { StoredCookie } from '../../cookie/types.js';
 import { TaobaoError } from './errors.js';
 import type { MtopResponse } from './types.js';
 
@@ -45,8 +46,13 @@ const limiter = new RateLimiter(MAX_CONCURRENCY);
 
 // ─── token 缓存（进程内） ───
 
-let cachedToken: string | null = null;
-let cachedCookieString: string | null = null;
+interface MtopAuth {
+  snapshot: StoredCookie;
+  token: string;
+  cookieString: string;
+}
+
+let cachedAuth: MtopAuth | undefined;
 
 function extractToken(m_h5_tk: string): string {
   // _m_h5_tk 格式: "32位hex_时间戳"，取前 32 位
@@ -63,15 +69,14 @@ function buildSign(token: string, t: string, appKey: string, data: string): stri
 
 /** 重置 token 缓存（cookie 刷新后调用） */
 export function resetTokenCache(): void {
-  cachedToken = null;
-  cachedCookieString = null;
+  cachedAuth = undefined;
 }
 
-async function getAuth(): Promise<{ token: string; cookieString: string }> {
-  if (cachedToken && cachedCookieString) {
-    return { token: cachedToken, cookieString: cachedCookieString };
-  }
+function sameSnapshot(a: StoredCookie, b: StoredCookie): boolean {
+  return a.accountId === b.accountId && a.updatedAt === b.updatedAt && a.cookieString === b.cookieString;
+}
 
+async function getAuth(): Promise<MtopAuth> {
   const cookie = await loadLatestTaobaoBuyerCookie();
   if (!cookie) {
     throw new Error('TAOBAO_NO_BUYER_COOKIE: 请使用 tb_login 登录个人淘宝账号');
@@ -80,10 +85,10 @@ async function getAuth(): Promise<{ token: string; cookieString: string }> {
   if (!m_h5_tk) {
     throw new Error('TAOBAO_NO_TOKEN: _m_h5_tk 不存在，请使用 tb_login 登录');
   }
+  if (cachedAuth && sameSnapshot(cachedAuth.snapshot, cookie)) return cachedAuth;
 
-  cachedToken = extractToken(m_h5_tk);
-  cachedCookieString = cookie.cookieString;
-  return { token: cachedToken!, cookieString: cachedCookieString! };
+  cachedAuth = { snapshot: cookie, token: extractToken(m_h5_tk), cookieString: cookie.cookieString };
+  return cachedAuth;
 }
 
 /** 用响应里下发的新 token 替换 cookie 串中的 _m_h5_tk / _m_h5_tk_enc。 */
@@ -100,10 +105,10 @@ function replaceTokensInCookieString(cookieString: string, h5tk: string, h5tkEnc
 }
 
 /** 把响应下发的新 token 持久化到本地 cookie 文件，下次进程启动可直接复用。 */
-async function persistRefreshedTokens(h5tk: string, h5tkEnc: string): Promise<void> {
+async function persistRefreshedTokens(auth: MtopAuth, h5tk: string, h5tkEnc: string): Promise<void> {
   try {
     const cookie = await loadLatestTaobaoBuyerCookie();
-    if (!cookie) return;
+    if (!cookie || !sameSnapshot(auth.snapshot, cookie)) return;
 
     const updatedCookies = cookie.cookies.map((c) => {
       if (c.name === '_m_h5_tk') return { ...c, value: h5tk };
@@ -111,7 +116,7 @@ async function persistRefreshedTokens(h5tk: string, h5tkEnc: string): Promise<vo
       return c;
     });
 
-    await saveCookie({
+    const updated = {
       ...cookie,
       cookies: updatedCookies,
       cookieString: replaceTokensInCookieString(cookie.cookieString, h5tk, h5tkEnc),
@@ -120,8 +125,10 @@ async function persistRefreshedTokens(h5tk: string, h5tkEnc: string): Promise<vo
         _m_h5_tk: h5tk,
         ...(h5tkEnc ? { _m_h5_tk_enc: h5tkEnc } : {}),
       },
-      updatedAt: new Date().toISOString(),
-    });
+      // updatedAt determines which login is selected. A token renewal must
+      // leave the login ordering unchanged when a different buyer signs in.
+    };
+    if (await saveCookieIfUnchanged(updated, cookie)) auth.snapshot = updated;
   } catch {
     // 持久化失败不阻塞请求；下次失败会再刷
   }
@@ -147,6 +154,26 @@ interface DoRequestResult<T> {
  * 自动签名 + token 过期重试（最多 1 次，使用响应内 Set-Cookie 下发的新 token）。
  */
 export async function mtopRequest<T = unknown>(
+  api: string,
+  version: string,
+  data: Record<string, unknown>,
+  opts: MtopRequestOptions = {},
+): Promise<MtopResponse<T>> {
+  return requestWithAuth(await getAuth(), api, version, data, opts);
+}
+
+/** Keep pagination, fallback requests and userId on the selected buyer snapshot. */
+export async function openMtopBuyerSession() {
+  const auth = await getAuth();
+  const request: typeof mtopRequest = (api, version, data, opts) => requestWithAuth(auth, api, version, data, opts);
+  return {
+    request,
+    userId: /(?:^|;\s*)unb=(\d+)(?=;|$)/.exec(auth.cookieString)?.[1] ?? '',
+  };
+}
+
+async function requestWithAuth<T>(
+  session: MtopAuth,
   api: string,
   version: string,
   data: Record<string, unknown>,
@@ -209,7 +236,7 @@ export async function mtopRequest<T = unknown>(
   }
 
   // 首次尝试
-  const auth = await getAuth();
+  const auth = { token: session.token, cookieString: session.cookieString };
   let { response, h5tk, h5tkEnc } = await doRequest(auth);
 
   // token 过期 + 响应里下发了新 token → 用新 token 重试一次
@@ -218,9 +245,11 @@ export async function mtopRequest<T = unknown>(
     const newCookieString = replaceTokensInCookieString(auth.cookieString, h5tk, h5tkEnc);
     const newToken = extractToken(h5tk);
 
-    cachedToken = newToken;
-    cachedCookieString = newCookieString;
-    void persistRefreshedTokens(h5tk, h5tkEnc);
+    if (session.token === auth.token) {
+      session.token = newToken;
+      session.cookieString = newCookieString;
+      void persistRefreshedTokens(session, h5tk, h5tkEnc);
+    }
 
     ({ response } = await doRequest({ token: newToken, cookieString: newCookieString }));
   }

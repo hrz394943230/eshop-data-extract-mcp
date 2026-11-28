@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import "./env.js"; // loads .env into process.env if present (no-op otherwise)
+import { randomUUID } from 'node:crypto';
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { alimamaLoginTool } from "./tools/alimama-login.js";
 import { checkCookieStatusTool } from "./tools/check-cookie-status.js";
 import { registerBrowserPageTools } from "./tools/browser-page.js";
+import { registerTaobaoSearchPageTool } from './tools/tb-search-page.js';
 import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
 import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
 import {
@@ -234,14 +236,19 @@ server.tool(
   }),
 );
 
-server.tool(
+registerTaobaoSearchPageTool(server);
+
+server.registerTool(
   "tb_item_detail",
-  `获取淘宝商品详情（消费者视角）：标题、价格、主图列表、SKU文本、商品属性、详情描述图片URL。需要先用 tb_search 获取 item_id。${taobaoCdpNote}`.trim(),
-  tbItemDetailSchema,
+  {
+    description: `获取淘宝／天猫商品详情，包括店铺、展示销量、SKU、主图视频和详情图。可以按商品 ID 或从已打开的商品页读取。${taobaoCdpNote}`.trim(),
+    inputSchema: z.object(tbItemDetailSchema),
+    annotations: { readOnlyHint: true },
+  },
   withOutputFormat(tbItemDetailTool, {
     module: 'taobao',
     save: true,
-    fileNameFn: (p) => `tb_detail_${p.item_id}`,
+    fileNameFn: (p) => `tb_detail_${p.item_id ?? `current_${randomUUID()}`}`,
   }),
 );
 

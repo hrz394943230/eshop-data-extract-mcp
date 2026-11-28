@@ -9,17 +9,19 @@ import { TaobaoError } from '../taobao/api/errors.js';
 
 // 按 vitest 规范：先 vi.mock，再 await import 被测模块
 const runtimeEvaluate = vi.fn();
+const getCookies = vi.fn();
 vi.mock('./session.js', () => ({
   ensureWorkerTab: async () => ({
     client: {
       Runtime: { evaluate: runtimeEvaluate },
+      Network: { getCookies },
     },
     targetId: 'fake',
   }),
   disposeWorkerTab: async () => {},
 }));
 
-const { callMtop } = await import('./evaluate.js');
+const { callMtop, openWorkerMtopSession } = await import('./evaluate.js');
 
 function mockMtopEvalResult(raw: { ret?: string[]; data?: unknown }) {
   runtimeEvaluate.mockResolvedValue({
@@ -29,9 +31,30 @@ function mockMtopEvalResult(raw: { ret?: string[]; data?: unknown }) {
 
 beforeEach(() => {
   runtimeEvaluate.mockReset();
+  getCookies.mockReset();
+});
+
+it('问答使用当前工作会话且只在回答接口范围有唯一买家时提供身份', async () => {
+  const session = await openWorkerMtopSession();
+  getCookies.mockResolvedValueOnce({ cookies: [{ name: 'unb', value: '100' }] })
+    .mockResolvedValueOnce({ cookies: [{ name: 'unb', value: '100' }, { name: 'unb', value: '200' }] });
+  await expect(session.getUserId()).resolves.toBe('100');
+  expect(getCookies).toHaveBeenCalledWith({
+    urls: ['https://h5api.m.taobao.com/h5/mtop.taobao.social.ugc.post.detail/2.0/'],
+  });
+  await expect(session.getUserId()).resolves.toBe('');
 });
 
 describe('callMtop', () => {
+  it('在详情工作页投影后从浏览器侧限制结果大小', async () => {
+    runtimeEvaluate.mockResolvedValue({ result: { value: { tooLarge: true } } });
+    await expect(callMtop('mtop.taobao.detail.getdetail', '6.0', {}))
+      .rejects.toMatchObject({ code: 'PAGE_RESULT_TOO_LARGE' });
+    const { expression } = runtimeEvaluate.mock.calls[0][0];
+    expect(expression).toContain('project');
+    expect(expression).toContain('> 2000000 ? { tooLarge: true }');
+  });
+
   it('SUCCESS → 返回响应对象', async () => {
     mockMtopEvalResult({
       ret: ['SUCCESS::调用成功'],

@@ -163,7 +163,7 @@ function textExpression(resource: 'body' | 'selection'): string {
 const metadataExpression = `({ title: document.title.slice(0, ${MAX_TITLE_CHARS + 1}), url: location.origin + location.pathname })`;
 const metadataValue = z.object({ title: z.string(), url: z.string() });
 
-async function toolResponse<T extends Record<string, unknown>>(run: () => Promise<T>) {
+export async function pageToolResponse<T extends Record<string, unknown>>(run: () => Promise<T>) {
   try {
     const data = await run();
     return { structuredContent: data, content: [{ type: 'text' as const, text: JSON.stringify(data) }] };
@@ -182,7 +182,7 @@ export function registerBrowserPageTools(server: McpServer): void {
     inputSchema: z.strictObject({}).default({}),
     outputSchema: tabList,
     annotations: { readOnlyHint: true },
-  }, () => toolResponse(async () => {
+  }, () => pageToolResponse(async () => {
     const pages = await listSupportedPages(taobaoPageDefinition);
     const tabs = await Promise.all(pages.slice(0, MAX_TABS).map(async page => ({
       tab_id: page.targetId,
@@ -200,7 +200,7 @@ export function registerBrowserPageTools(server: McpServer): void {
     inputSchema: z.strictObject({ resource, tab_id: tabId.optional() }),
     outputSchema: pageResource,
     annotations: { readOnlyHint: true },
-  }, args => toolResponse(async () => {
+  }, args => pageToolResponse(async () => {
     const result = await readAuthorizedPage(taobaoPageDefinition, { tabId: args.tab_id }, async (page, id) => {
       if (args.resource === 'metadata') {
         const { title, url } = metadataValue.parse(await page.evaluate(metadataExpression));

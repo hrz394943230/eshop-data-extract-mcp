@@ -12,6 +12,13 @@ const pathsByHost: Readonly<Record<string, readonly string[]>> = Object.freeze({
   'detail.tmall.com': ['/item.htm'],
 });
 const workerHash = new URL(TAOBAO_WORKER_TAB_URL).hash;
+const verificationRet = /USER_VALIDATE|RGV|CAPTCHA/;
+const expiredRet = /SESSION_EXPIRED|SID_INVALID|FAIL_SYS_AUTH/;
+
+export function taobaoPageAuthFailure(retCode: string): 'AUTH_EXPIRED' | 'PLATFORM_VERIFICATION' | undefined {
+  if (verificationRet.test(retCode)) return 'PLATFORM_VERIFICATION';
+  if (expiredRet.test(retCode)) return 'AUTH_EXPIRED';
+}
 
 // Check session through the page's existing MTop client. Only an identity and
 // a classified outcome cross the CDP boundary, never the MTop payload.
@@ -25,8 +32,8 @@ const identifyTaobaoPage = `(async () => {
     response = error;
   }
   const codes = Array.isArray(response?.ret) ? response.ret.map(value => String(value).split('::', 1)[0]) : [];
-  if (codes.some(code => /USER_VALIDATE|RGV|CAPTCHA/.test(code))) return { state: 'verification' };
-  if (codes.some(code => /SESSION_EXPIRED|SID_INVALID|FAIL_SYS_AUTH/.test(code))) return { state: 'expired' };
+  if (codes.some(code => ${verificationRet}.test(code))) return { state: 'verification' };
+  if (codes.some(code => ${expiredRet}.test(code))) return { state: 'expired' };
   const nick = response?.data?.nick;
   if (codes.includes('SUCCESS') && typeof nick === 'string' && nick.trim() && nick.length <= 256) {
     return { state: 'verified', accountId: nick };
@@ -38,6 +45,8 @@ export const taobaoPageDefinition: PageDefinition = {
   classify(url) {
     if (url.protocol !== 'https:' || url.port || url.username || url.password) return;
     if (loginHosts.has(url.hostname)) return 'login';
+    if ((url.hostname === 'item.taobao.com' || url.hostname === 'detail.tmall.com') &&
+        url.pathname.endsWith('/_____tmd_____/page/login_jump')) return 'login';
     if (verificationHosts.has(url.hostname)) return 'verification';
     if (url.hash !== workerHash && Object.hasOwn(pathsByHost, url.hostname) &&
         pathsByHost[url.hostname].includes(url.pathname)) return 'supported';
@@ -50,5 +59,22 @@ export const taobaoPageDefinition: PageDefinition = {
       return { accountId: result.accountId };
     }
     throw new CdpPageError('AUTH_UNVERIFIED');
+  },
+};
+
+export const taobaoItemPageDefinition: PageDefinition = {
+  ...taobaoPageDefinition,
+  classify(url) {
+    const state = taobaoPageDefinition.classify(url);
+    if (state !== 'supported') return state;
+    if (url.hostname === 'item.taobao.com' || url.hostname === 'detail.tmall.com') return state;
+  },
+};
+
+export const taobaoSearchPageDefinition: PageDefinition = {
+  ...taobaoPageDefinition,
+  classify(url) {
+    const state = taobaoPageDefinition.classify(url);
+    if (state !== 'supported' || url.hostname === 's.taobao.com') return state;
   },
 };

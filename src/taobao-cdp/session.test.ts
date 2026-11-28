@@ -165,7 +165,32 @@ describe('ensureWorkerTab', () => {
     } satisfies Partial<TaobaoError>);
     expect(createTarget).not.toHaveBeenCalled();
     expect(pageNavigate).not.toHaveBeenCalled();
+    expect(createBrowserContext).not.toHaveBeenCalled();
+  });
+
+  it('买家切换后关闭旧工作页，并用最新 tb_login 快照建立隔离会话', async () => {
+    const original = await ensureWorkerTab();
+    expect(await ensureWorkerTab()).toBe(original);
+
+    const secondBuyer = {
+      accountId: 'other-buyer',
+      updatedAt: '2026-11-28T12:00:00.000Z',
+      cookieString: 'unb=200; _m_h5_tk=tk_2',
+      tokens: { _m_h5_tk: 'tk_2' },
+      cookies: [{ name: 'unb', value: '200', domain: '.taobao.com', path: '/', expires: 0 }],
+    };
+    loadLatestTaobaoBuyerCookie.mockResolvedValue(secondBuyer);
+    createBrowserContext.mockResolvedValue({ browserContextId: 'ctx-2' });
+    const [firstCall, secondCall] = await Promise.all([ensureWorkerTab(), ensureWorkerTab()]);
+
+    expect(firstCall).toBe(secondCall);
+    expect(firstCall.browserContextId).toBe('ctx-2');
+    expect(createBrowserContext).toHaveBeenCalledTimes(2);
     expect(disposeBrowserContext).toHaveBeenCalledWith({ browserContextId: 'ctx-1' });
+    expect(setCookies).toHaveBeenLastCalledWith({
+      browserContextId: 'ctx-2',
+      cookies: [{ name: 'unb', value: '200', domain: '.taobao.com', path: '/' }],
+    });
   });
 
   it('无法创建隔离上下文时不会将买家凭据注入默认 Chrome 会话', async () => {
@@ -174,5 +199,20 @@ describe('ensureWorkerTab', () => {
     await expect(ensureWorkerTab()).rejects.toMatchObject({ code: 'NETWORK' });
     expect(setCookies).not.toHaveBeenCalled();
     expect(createTarget).not.toHaveBeenCalled();
+  });
+
+  it('迟到的旧快照不会替换更新请求已选定的买家', async () => {
+    const older = await loadLatestTaobaoBuyerCookie();
+    const newer = { ...older, accountId: 'new-buyer', updatedAt: '2026-11-28T14:00:00.000Z' };
+    let release!: (snapshot: typeof older) => void;
+    const readOld = new Promise(resolve => { release = resolve; });
+    loadLatestTaobaoBuyerCookie.mockResolvedValue(newer).mockReturnValueOnce(readOld);
+
+    const pending = ensureWorkerTab();
+    const current = await ensureWorkerTab();
+    release(older);
+    expect(await pending).toBe(current);
+    expect(createBrowserContext).toHaveBeenCalledOnce();
+    expect(disposeBrowserContext).not.toHaveBeenCalled();
   });
 });

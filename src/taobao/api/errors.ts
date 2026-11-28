@@ -8,6 +8,7 @@
 
 export type TaobaoErrorCode =
   | 'ITEM_NOT_FOUND'
+  | 'IDENTITY_MISMATCH'
   | 'AUTH_EXPIRED'
   | 'RATE_LIMITED'
   | 'API_ERROR'

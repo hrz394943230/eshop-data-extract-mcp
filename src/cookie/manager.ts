@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import lockfile from 'proper-lockfile';
 import { cookieDir, cookiePath, ensureDir } from '../storage/paths.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
 import {
@@ -15,11 +17,39 @@ import { hydrateLegacyCookie } from './types.js';
 // --- 基础 CRUD ---
 
 export async function saveCookie(data: StoredCookie): Promise<void> {
+  await writeCookie(data);
+}
+
+/** A response from an older session may renew its token only in its original snapshot. */
+export function saveCookieIfUnchanged(data: StoredCookie, expected: StoredCookie): Promise<boolean> {
+  return writeCookie(data, expected);
+}
+
+async function writeCookie(data: StoredCookie, expected?: StoredCookie): Promise<boolean> {
+  const file = cookiePath(data.platformId, data.accountId);
   await ensureDir(cookieDir(data.platformId));
-  await fs.writeFile(
-    cookiePath(data.platformId, data.accountId),
-    JSON.stringify(data, null, 2),
-  );
+  const release = await lockfile.lock(file, {
+    realpath: false,
+    retries: { retries: 25, minTimeout: 50, maxTimeout: 500 },
+  });
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    if (expected) {
+      const current = hydrateLegacyCookie(JSON.parse(await fs.readFile(file, 'utf-8')));
+      if (current.platformId !== expected.platformId || current.accountId !== expected.accountId ||
+          current.authSource !== expected.authSource || current.updatedAt !== expected.updatedAt ||
+          current.cookieString !== expected.cookieString) return false;
+    }
+    await fs.writeFile(temporary, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' });
+    await fs.rename(temporary, file);
+    return true;
+  } finally {
+    try {
+      await fs.unlink(temporary).catch(() => {});
+    } finally {
+      await release();
+    }
+  }
 }
 
 export async function loadLatestCookie(platformId: string): Promise<StoredCookie | null> {

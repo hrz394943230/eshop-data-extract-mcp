@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mtopRequest = vi.fn();
 const verifyItemId = vi.fn();
 
-vi.mock('./mtop.js', () => ({ mtopRequest }));
+vi.mock('./mtop.js', () => ({ openMtopBuyerSession: async () => ({ request: mtopRequest }) }));
 vi.mock('./detail.js', () => ({ verifyItemId }));
 
 const { getItemReviews } = await import('./reviews.js');
