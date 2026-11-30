@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import "./env.js"; // loads .env into process.env if present (no-op otherwise)
+import { registerSkillResources } from "./skill-resources.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -456,6 +457,7 @@ server.tool(
 );
 
 async function main() {
+  await registerSkillResources(server);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(`eshop-data-extract MCP server running on stdio (taobao backend: ${TAOBAO_BACKEND})`);
