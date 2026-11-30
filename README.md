@@ -148,6 +148,24 @@ npm run dev
 
 ---
 
+## A2C-SMCP 业务 Skill
+
+本服务通过 MCP 资源发布 11 份电商业务 Skill。运营人员可以提供各平台的等价数据或已有报表。SMCP Computer 发现并注册 Skill 后，Agent 用 `client:get_skills` 查找技能，用 `client:get_skill` 读取入口正文或包内参考。
+
+每份 Skill 的根 URI 为 `skill://io.github.hrz394943230.eshop-mcp/<skill-name>`。根资源声明 `_meta.source: resources`。同一根 URI 下可枚举和读取 `SKILL.md` 与已声明参考文件，例如 `product-diagnosis/references/taobao-product.md`。
+
+`npm run test:skills` 会构建并安装 npm 压缩包，分别通过 stdio 验证资源与现有工具。使用工单指定版本直连 Rust SDK 时，应在 MCP 客户端启动后调用 Computer 的 `restage_mcp_skills` 注册技能。下面的验收程序会执行这一步。请先为该版本建立临时检出，再从本仓库运行下面的命令。 [Rust SDK 提交 335ff5d](https://github.com/A2C-SMCP/rust-sdk/tree/335ff5d88338cd8a711b2187d101c63bb8de7b35)
+
+```bash
+eshop_sdk_dir=/path/to/temporary/rust-sdk
+mkdir -p "$eshop_sdk_dir/examples"
+cp scripts/verify-smcp-skills.rs "$eshop_sdk_dir/examples/verify-smcp-skills.rs"
+cargo build --locked --manifest-path "$eshop_sdk_dir/Cargo.toml" --features full --example verify-smcp-skills
+ESHOP_SMCP_SKILL_PROBE="$eshop_sdk_dir/target/debug/examples/verify-smcp-skills" npm run test:skills
+```
+
+---
+
 ## 架构设计
 
 ```

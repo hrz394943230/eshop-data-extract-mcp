@@ -20,6 +20,19 @@
   },
   "files": [
     "dist",
+    "skills/ad-performance-diagnosis/SKILL.md",
+    "skills/audience-analysis/SKILL.md",
+    "skills/business-anomaly-diagnosis/SKILL.md",
+    "skills/business-review/SKILL.md",
+    "skills/competitor-analysis/SKILL.md",
+    "skills/competitor-analysis/references/taobao-comparison.md",
+    "skills/creative-content-evaluation/SKILL.md",
+    "skills/keyword-analysis/SKILL.md",
+    "skills/market-opportunity-analysis/SKILL.md",
+    "skills/pre-sales-inquiry-diagnosis/SKILL.md",
+    "skills/product-diagnosis/SKILL.md",
+    "skills/product-diagnosis/references/taobao-product.md",
+    "skills/product-operations-risk/SKILL.md",
     "README.md",
     "LICENSE"
   ],
@@ -36,6 +49,7 @@
     "test": "vitest run --exclude '**/*.integration.test.ts'",
     "test:integration": "vitest run src/**/*.integration.test.ts",
     "test:all": "vitest run",
+    "test:skills": "node scripts/verify-skill-resources.mjs",
     "test:watch": "vitest --exclude '**/*.integration.test.ts'"
   },
   "keywords": [
@@ -49,6 +63,7 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "chrome-remote-interface": "^0.34.0",
     "e2b": "^2.19.0",
+    "yaml": "^2.9.1",
     "zod": "^4.3.6"
   },
   "devDependencies": {
