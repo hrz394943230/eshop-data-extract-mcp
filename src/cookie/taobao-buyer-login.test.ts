@@ -123,7 +123,7 @@ describe('淘宝持久化买家登录', () => {
   it('首次从授权本机 Chrome 读取指定账号，仅导入适用的淘宝会话并重新核验', async () => {
     vi.useFakeTimers();
     try {
-      buyer = fixtureBrowser(homeUrl, false);
+      buyer = fixtureBrowser(loginUrl, false);
       local.state.cookies.push(
         { ...buyerCookie, name: 'out-of-scope', domain: '.example.org' },
         { ...buyerCookie, name: 'partitioned', partitionKey: 'https://example.org' },

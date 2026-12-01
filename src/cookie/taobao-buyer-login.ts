@@ -205,7 +205,7 @@ export async function loginTaobaoBuyer(
     const loginUrl = new URL(platform.seedUrl || 'https://login.taobao.com/member/login.jhtml');
     loginUrl.searchParams.set('redirectURL', homeUrl);
     let manualLogin = existing !== undefined && classify(existing.url) === 'login';
-    let mayImport = Boolean(reuseLocalChrome && !manualLogin);
+    let mayImport = Boolean(reuseLocalChrome);
     do {
       const state = await inspectBuyer(tab).catch(err => {
         if (err instanceof CdpPageError && err.code === 'PAGE_CHANGED') return 'loading' as const;
@@ -219,13 +219,13 @@ export async function loginTaobaoBuyer(
         const tokens = platform.extractTokens(new Map(taobaoCookies.map(cookie => [cookie.name, cookie])));
         return { accountId: state.accountId, cookies, cookieString, tokens };
       }
-      if ((state === 'expired' || state === 'login') && !manualLogin) {
+      if (state === 'expired' || state === 'login') {
         if (mayImport && expectedAccountId && !buyerIdCookie(await tab.cookies())) {
           mayImport = false;
           const local = await readLocalBuyer(expectedAccountId);
           await tab.importCookies(local.cookies);
           await tab.navigate(homeUrl);
-        } else {
+        } else if (!manualLogin) {
           manualLogin = true;
           if (state !== 'login') await tab.navigate(loginUrl.href);
         }

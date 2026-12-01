@@ -318,8 +318,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
     let sourceTab: string | undefined;
     try {
       const activePortFile = path.join(buyerProfileDir, 'DevToolsActivePort');
-      await expect.poll(() => existsSync(activePortFile), { timeout: 10_000 }).toBe(true);
-      const [portText, endpoint] = (await fs.readFile(activePortFile, 'utf8')).trim().split(/\r?\n/);
+      const activePort = () => fs.readFile(activePortFile, 'utf8').catch(() => '');
+      await expect.poll(activePort, { timeout: 10_000 }).toMatch(/^\d+\r?\n\/devtools\/browser\/[a-f0-9-]+/i);
+      const [portText, endpoint] = (await activePort()).trim().split(/\r?\n/);
       browser = await CDP({ target: `ws://127.0.0.1:${portText}${endpoint}`, local: true });
       const { targetId } = await browser.Target.createTarget({ url: 'about:blank' });
       page = await CDP({ port: Number(portText), target: targetId });
