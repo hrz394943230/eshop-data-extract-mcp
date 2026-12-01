@@ -70,10 +70,11 @@ vi.mock('chrome-remote-interface', () => {
       close: rootClose,
     };
   });
-  CDP.Version = vi.fn().mockResolvedValue({
-    webSocketDebuggerUrl: 'ws://browser',
-  });
-  return { default: CDP };
+  return {
+    default: Object.assign(CDP, {
+      Version: vi.fn().mockResolvedValue({ webSocketDebuggerUrl: 'ws://browser' }),
+    }),
+  };
 });
 
 const { ensureWorkerTab, disposeWorkerTab } = await import('./session.js');
@@ -165,5 +166,13 @@ describe('ensureWorkerTab', () => {
     expect(createTarget).not.toHaveBeenCalled();
     expect(pageNavigate).not.toHaveBeenCalled();
     expect(disposeBrowserContext).toHaveBeenCalledWith({ browserContextId: 'ctx-1' });
+  });
+
+  it('无法创建隔离上下文时不会将买家凭据注入默认 Chrome 会话', async () => {
+    createBrowserContext.mockResolvedValue({});
+
+    await expect(ensureWorkerTab()).rejects.toMatchObject({ code: 'NETWORK' });
+    expect(setCookies).not.toHaveBeenCalled();
+    expect(createTarget).not.toHaveBeenCalled();
   });
 });

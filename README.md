@@ -219,6 +219,12 @@ eshop-mcp/
    - 过期后重新调用对应登录工具即可
    - `TAOBAO_BACKEND=cdp` 时，商品采集工具只复用淘宝数据工作页；登录页或淘宝自身跳转只应出现在显式登录/刷新工具中
 
+### 读取当前 Chrome 页面
+
+- `browser_list_tabs {}` 列出本机调试 Chrome 上可读取的淘宝／天猫标签。
+- `browser_read_page {"resource":"metadata"}` 从当前受支持的标签读取标题和 URL。将 `resource` 改为 `body` 或 `selection` 可读取正文或选中文本。可传入列表返回的 `tab_id` 指定标签。
+- 请在目标标签的浏览器会话中登录。工具核对该页的账号，输出 URL 时省略参数和片段。具体页面范围、字段和状态见[首批工具契约](docs/tool-contracts/cdp-first-batch.md)。
+
 ### DMP 工具使用顺序
 
 ```typescript
