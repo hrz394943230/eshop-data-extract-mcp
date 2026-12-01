@@ -12,11 +12,11 @@ const pathsByHost: Readonly<Record<string, readonly string[]>> = Object.freeze({
   'detail.tmall.com': ['/item.htm'],
 });
 const workerHash = new URL(TAOBAO_WORKER_TAB_URL).hash;
-const verificationRet = /USER_VALIDATE|RGV|CAPTCHA/;
+export const taobaoVerificationRet = /USER_VALIDATE|RGV|CAPTCHA/;
 const expiredRet = /SESSION_EXPIRED|SID_INVALID|FAIL_SYS_AUTH/;
 
 export function taobaoPageAuthFailure(retCode: string): 'AUTH_EXPIRED' | 'PLATFORM_VERIFICATION' | undefined {
-  if (verificationRet.test(retCode)) return 'PLATFORM_VERIFICATION';
+  if (taobaoVerificationRet.test(retCode)) return 'PLATFORM_VERIFICATION';
   if (expiredRet.test(retCode)) return 'AUTH_EXPIRED';
 }
 
@@ -32,7 +32,7 @@ const identifyTaobaoPage = `(async () => {
     response = error;
   }
   const codes = Array.isArray(response?.ret) ? response.ret.map(value => String(value).split('::', 1)[0]) : [];
-  if (codes.some(code => ${verificationRet}.test(code))) return { state: 'verification' };
+  if (codes.some(code => ${taobaoVerificationRet}.test(code))) return { state: 'verification' };
   if (codes.some(code => ${expiredRet}.test(code))) return { state: 'expired' };
   const nick = response?.data?.nick;
   if (codes.includes('SUCCESS') && typeof nick === 'string' && nick.trim() && nick.length <= 256) {

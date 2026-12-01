@@ -4,19 +4,29 @@ import {
   closeOwnedPageTarget, connectBrowserTarget, connectPageTarget, createOwnedPageTarget, isOwnedBrowserTarget,
 } from '../cookie/cdp-browser.js';
 import { REQUEST_TIMEOUT } from '../config.js';
-import { CdpPageError } from './page-errors.js';
+import { CdpPageError, isPlatformVerification } from './page-errors.js';
 
 export interface PageIdentity {
   accountId: string;
+  masterAccountId?: string;
+  businessId?: string;
   storeId?: string;
+  brandId?: string;
+  /** A live permission scope to recheck within a page operation. */
+  authorizationScope?: string;
 }
 
 export interface PageProbe {
-  evaluate(expression: string, world?: 'isolated' | 'main', maxResultChars?: number): Promise<unknown>;
+  evaluate(expression: string, world?: 'isolated' | 'main', maxResultChars?: number,
+    isVerificationResult?: (value: unknown) => boolean): Promise<unknown>;
 }
 
-export interface PageDefinition {
-  classify(url: URL): 'supported' | 'login' | 'verification' | undefined;
+export interface PageClassifier {
+  classify(url: URL): 'supported' | 'login' | 'verification' | 'permission' | undefined;
+  acceptsImplicitTab?(url: URL): boolean;
+}
+
+export interface PageDefinition extends PageClassifier {
   identify(page: PageProbe): Promise<PageIdentity>;
 }
 
@@ -55,9 +65,15 @@ async function userPages(browser: CDP.Client): Promise<Target[]> {
   return targetInfos.filter(target => isUserPage(target) && !isolated.has(target.browserContextId ?? ''));
 }
 
-function classify(definition: PageDefinition, url: string) {
+function classify(definition: PageClassifier, url: string) {
   const parsed = parseUrl(url);
   return parsed && definition.classify(parsed);
+}
+
+function classifyImplicitTab(definition: PageClassifier, url: string) {
+  const parsed = parseUrl(url);
+  if (!parsed || definition.acceptsImplicitTab?.(parsed) === false) return;
+  return definition.classify(parsed);
 }
 
 function parseUrl(url: string): URL | null {
@@ -68,27 +84,48 @@ function parseUrl(url: string): URL | null {
   }
 }
 
-function assertSupported(definition: PageDefinition, url: string): void {
+function assertSupported(definition: PageClassifier, url: string): void {
   switch (classify(definition, url)) {
     case 'supported': return;
     case 'login': throw new CdpPageError('AUTH_EXPIRED');
     case 'verification': throw new CdpPageError('PLATFORM_VERIFICATION');
+    case 'permission': throw new CdpPageError('PERMISSION_DENIED');
     default: throw new CdpPageError('PAGE_UNSUPPORTED');
   }
 }
 
-function assertSameUrl(definition: PageDefinition, url: string, expected: string): void {
+function assertSameUrl(definition: PageClassifier, url: string, expected: string): void {
   if (url === expected) return;
   const state = classify(definition, url);
   if (state === 'login') throw new CdpPageError('AUTH_EXPIRED');
   if (state === 'verification') throw new CdpPageError('PLATFORM_VERIFICATION');
+  if (state === 'permission') throw new CdpPageError('PERMISSION_DENIED');
   throw new CdpPageError('PAGE_CHANGED');
 }
 
-export async function listSupportedPages(definition: PageDefinition): Promise<Target[]> {
+export async function listSupportedPages(definition: PageClassifier): Promise<Target[]> {
   const browser = await connect();
   try {
     return (await userPages(browser)).filter(target => classify(definition, target.url) === 'supported');
+  } finally {
+    await browser.close();
+  }
+}
+
+export async function resolvePlatformTab(definition: PageClassifier, tabId?: string): Promise<string | undefined> {
+  if (tabId !== undefined) return tabId;
+  const browser = await connect();
+  try {
+    const pages = (await userPages(browser)).map(page => ({ page, state: classifyImplicitTab(definition, page.url) }));
+    const candidates = pages.filter(({ state }) => state === 'supported');
+    if (candidates.length !== 1) return undefined;
+    const supportedOrigin = parseUrl(candidates[0].page.url)?.origin;
+    for (const { page, state } of pages) {
+      // Shared login domains alone cannot associate an error tab with this platform.
+      const sameOriginError = (state === 'verification' || state === 'login') && parseUrl(page.url)?.origin === supportedOrigin;
+      if ((state === 'permission' || sameOriginError) && await getFocusedPage(page)) return page.targetId;
+    }
+    return candidates[0].page.targetId;
   } finally {
     await browser.close();
   }
@@ -133,14 +170,14 @@ async function getFocusedPage(target: Target): Promise<Target | undefined> {
   }
 }
 
-async function selectPage(browser: CDP.Client, definition: PageDefinition, tabId?: string): Promise<Target> {
+async function selectPage(browser: CDP.Client, definition: PageClassifier, tabId?: string): Promise<Target> {
   const pages = await userPages(browser);
   if (tabId) {
     const target = pages.find(page => page.targetId === tabId);
     if (!target) throw new CdpPageError('TAB_NOT_FOUND');
     return target;
   }
-  const candidates = pages.filter(page => classify(definition, page.url));
+  const candidates = pages.filter(page => classifyImplicitTab(definition, page.url));
   const focused: Target[] = [];
   for (const candidate of candidates) {
     const page = await getFocusedPage(candidate);
@@ -173,7 +210,7 @@ async function attachTab(targetId: string): Promise<ConnectedTab> {
   return { client, disconnection: disconnect.signal };
 }
 
-async function bindPage(tab: ConnectedTab, definition: PageDefinition, selectedUrl?: string): Promise<BoundPage> {
+async function bindPage(tab: ConnectedTab, definition: PageClassifier, selectedUrl?: string): Promise<BoundPage> {
   const { client, disconnection } = tab;
   async function topFrame(): Promise<Frame> {
     try {
@@ -208,7 +245,7 @@ async function bindPage(tab: ConnectedTab, definition: PageDefinition, selectedU
 
   return {
     probe: {
-      async evaluate(expression, world = 'isolated', maxResultChars = MAX_PAGE_RESULT_CHARS) {
+      async evaluate(expression, world = 'isolated', maxResultChars = MAX_PAGE_RESULT_CHARS, isVerificationResult?) {
         await assertCurrent();
         const resultLimit = Math.min(
           MAX_BOUNDED_RESULT_CHARS,
@@ -230,13 +267,16 @@ async function bindPage(tab: ConnectedTab, definition: PageDefinition, selectedU
             timeout: REQUEST_TIMEOUT,
           }), disconnection);
           if (exceptionDetails) throw new CdpPageError('PAGE_READ_FAILED');
-          await assertCurrent();
           const envelope = result.value as { state?: string; value?: unknown } | undefined;
+          // A trusted adapter can surface a stop-only verification error. Data still requires the original page.
+          if (envelope?.state === 'ok' && isVerificationResult?.(envelope.value)) throw new CdpPageError('PLATFORM_VERIFICATION');
+          await assertCurrent();
           if (envelope?.state === 'changed') throw new CdpPageError('PAGE_CHANGED');
           if (envelope?.state === 'too_large') throw new CdpPageError('PAGE_RESULT_TOO_LARGE');
           if (envelope?.state !== 'ok') throw new CdpPageError('PAGE_READ_FAILED');
           return envelope.value;
         } catch (error) {
+          if (isPlatformVerification(error)) throw error;
           await assertCurrent();
           throw error instanceof CdpPageError ? error : new CdpPageError('PAGE_READ_FAILED');
         }
@@ -246,7 +286,7 @@ async function bindPage(tab: ConnectedTab, definition: PageDefinition, selectedU
 }
 
 async function withTab<T>(
-  definition: PageDefinition,
+  definition: PageClassifier,
   target: Target,
   use: (page: BoundPage) => Promise<T>,
 ): Promise<T> {
@@ -276,14 +316,19 @@ async function withTimeout<T>(operation: Promise<T>, disconnection: AbortSignal)
 }
 
 function confirmIdentity(identity: PageIdentity, expected: PageIdentity): void {
-  if (identity.accountId !== expected.accountId || identity.storeId !== expected.storeId) {
+  if (identity.accountId !== expected.accountId || identity.masterAccountId !== expected.masterAccountId || identity.businessId !== expected.businessId ||
+      identity.storeId !== expected.storeId || identity.brandId !== expected.brandId) {
     throw new CdpPageError('IDENTITY_MISMATCH');
   }
+  if (identity.authorizationScope !== expected.authorizationScope) throw new CdpPageError('PERMISSION_DENIED');
 }
 
 async function identify(definition: PageDefinition, page: PageProbe): Promise<PageIdentity> {
   const identity = await definition.identify(page);
-  if (!identity.accountId.trim() || (identity.storeId !== undefined && !identity.storeId.trim())) {
+  if (!identity.accountId.trim() || (identity.storeId !== undefined && !identity.storeId.trim()) ||
+      (identity.masterAccountId !== undefined && !identity.masterAccountId.trim()) ||
+      (identity.businessId !== undefined && !identity.businessId.trim()) ||
+      (identity.brandId !== undefined && !identity.brandId.trim())) {
     throw new CdpPageError('AUTH_UNVERIFIED');
   }
   return identity;
@@ -370,7 +415,7 @@ async function withWorkPage<T>(
 export async function readAuthorizedPage<T>(
   definition: PageDefinition,
   selection: PageSelection,
-  read: (page: PageProbe, tabId: string) => Promise<T>,
+  read: (page: PageProbe, tabId: string, identity: PageIdentity) => Promise<T>,
 ): Promise<T> {
   const browser = await connect();
   try {
@@ -382,7 +427,7 @@ export async function readAuthorizedPage<T>(
       if (expectedIdentity) confirmIdentity(identity, expectedIdentity);
       onSourceAuthorized?.();
       async function readBound(page: BoundPage): Promise<T> {
-        const result = await read(page.probe, target.targetId);
+        const result = await read(page.probe, target.targetId, identity);
         confirmIdentity(await identify(definition, page.probe), identity);
         return result;
       }

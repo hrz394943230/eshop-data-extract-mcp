@@ -22,6 +22,7 @@
     "dist",
     "docs/tool-contracts/cdp-first-batch.md",
     "docs/tool-contracts/taobao-consumer.md",
+    "docs/tool-contracts/sycm.md",
     "README.md",
     "LICENSE"
   ],

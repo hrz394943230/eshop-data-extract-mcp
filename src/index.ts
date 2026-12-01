@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+import { registerMerchantReportTools } from './tools/merchant-reports.js';
+import { registerSycmNativeTools } from './tools/sycm-native.js';
+import { registerSycmOverviewTool } from './tools/sycm-overview.js';
+import { registerSycmTableTools } from './tools/sycm-tables.js';
+import { registerSycmRivalTools } from './tools/sycm-rivals.js';
 import "./env.js"; // loads .env into process.env if present (no-op otherwise)
 import { randomUUID } from 'node:crypto';
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -79,6 +84,11 @@ const taobaoCdpNote = TAOBAO_BACKEND === 'cdp'
 // 通用工具
 // ═══════════════════════════════════════════════════════
 
+registerMerchantReportTools(server);
+registerSycmNativeTools(server);
+registerSycmOverviewTool(server);
+registerSycmTableTools(server);
+registerSycmRivalTools(server);
 registerBrowserPageTools(server);
 
 // alimama_login — 阿里妈妈生态统一登录（万相台 + 达摩盘）
@@ -123,7 +133,7 @@ server.tool(
   "检查指定平台（或全部平台）的 cookie 登录状态，返回 VALID/NOT_FOUND/EXPIRED 三态。用于批量任务前预检，不会触发 CDP 刷新或登录",
   {
     platform: z
-      .enum(["wxt", "dmp", "taobao", "all"])
+      .enum(["wxt", "dmp", "taobao", "sycm", "all"])
       .default("all")
       .describe("要检查的平台，默认检查全部"),
   },

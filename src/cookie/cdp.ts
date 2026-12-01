@@ -39,33 +39,40 @@ export async function ensureCdpAvailable(
  * 通用 CDP cookie 提取：一个函数服务所有平台。
  * 根据 PlatformDef 的 cookieUrls 提取 cookie，然后由平台自行解析 csrf/tokens。
  */
-export async function extractCookiesForPlatform(platform: PlatformDef): Promise<{
+export async function extractCookiesForPlatform(platform: PlatformDef, targetId?: string, pageUrl?: string): Promise<{
   cookies: CookieEntry[];
   cookieString: string;
   csrfId: string;
   tokens: Record<string, string>;
 }> {
-  const client = await CDP({ port: CDP_PORT });
+  const client = targetId ? await connectPageTarget(targetId) : await CDP({ port: CDP_PORT });
   try {
     const { Network } = client;
     await Network.enable();
 
-    const { cookies: rawCookies } = await Network.getCookies({
-      urls: platform.cookieUrls,
-    });
-
-    // by-name dedup（keep last 策略）
-    const byName = new Map<string, CookieEntry>();
-    for (const c of rawCookies) {
-      byName.set(c.name, {
-        name: c.name,
-        value: c.value,
-        domain: c.domain,
-        path: c.path,
-        expires: c.expires,
-      });
+    const urls = pageUrl === undefined ? platform.cookieUrls : [pageUrl, ...(
+      typeof platform.merchantRequestUrls === 'function' ? platform.merchantRequestUrls(new URL(pageUrl)) : platform.merchantRequestUrls ?? []
+    )];
+    if (pageUrl !== undefined && platform.merchantScopedCookiePaths?.length) {
+      const scopes = platform.merchantScopedCookiePaths.map(scope => ({ url: new URL(scope.origin), path: scope.path }));
+      // Resolve only the Cookie paths that can apply to a dynamic report endpoint.
+      const { cookies } = await Network.getAllCookies();
+      for (const { domain, path } of cookies) {
+        const host = domain.replace(/^\./, '');
+        for (const scope of scopes) {
+          const hostname = scope.url.hostname;
+          if ((hostname !== host && !(domain.startsWith('.') && hostname.endsWith(`.${host}`))) || !scope.path.test(path)) continue;
+          const scoped = new URL(scope.url);
+          scoped.pathname = path;
+          if (scoped.pathname === path) urls.push(scoped.href);
+        }
+      }
     }
-    const cookies = Array.from(byName.values());
+    const { cookies: rawCookies } = await Network.getCookies({ urls: [...new Set(urls)] });
+
+    const entries = rawCookies.map(({ name, value, domain, path, expires }) => ({ name, value, domain, path, expires }));
+    const byName = new Map(entries.map(entry => [entry.name, entry]));
+    const cookies = pageUrl === undefined ? Array.from(byName.values()) : entries;
     const cookieString = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
 
     const csrfId = platform.extractCsrf(byName);
