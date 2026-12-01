@@ -284,6 +284,121 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
     });
   });
 
+  it('tb_login 保留独立 Chrome 验证标签并核验本机 Chrome 首次接入', async () => {
+    const dataDir = path.join(profileDir, 'buyer-mcp-data');
+    const localHome = path.join(profileDir, 'buyer-fixture-home');
+    const localChromeDir = process.platform === 'darwin'
+      ? path.join(localHome, 'Library', 'Application Support', 'Google', 'Chrome')
+      : process.platform === 'win32'
+        ? path.join(localHome, 'Google', 'Chrome', 'User Data')
+        : path.join(localHome, 'google-chrome');
+    await fs.mkdir(localChromeDir, { recursive: true });
+    const { webSocketDebuggerUrl } = await CDP.Version({ port });
+    await fs.writeFile(path.join(localChromeDir, 'DevToolsActivePort'),
+      `${port}\n${new URL(webSocketDebuggerUrl).pathname}\n`);
+    const buyerProfileDir = path.join(dataDir, 'chrome-taobao-buyer');
+    const buyerChrome = spawn(executable, [
+      '--remote-debugging-port=0', `--user-data-dir=${buyerProfileDir}`,
+      '--headless=new', '--no-startup-window', '--no-first-run', '--no-default-browser-check',
+      ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
+    ], { stdio: 'ignore' });
+    const mcp = new Client({ name: 'buyer-login-integration', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: {
+        CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir,
+        HOME: localHome, LOCALAPPDATA: localHome, XDG_CONFIG_HOME: localHome,
+      },
+      stderr: 'ignore',
+    });
+    let browser: CDP.Client | undefined;
+    let page: CDP.Client | undefined;
+    let sourcePage: CDP.Client | undefined;
+    let sourceTab: string | undefined;
+    try {
+      const activePortFile = path.join(buyerProfileDir, 'DevToolsActivePort');
+      const activePort = () => fs.readFile(activePortFile, 'utf8').catch(() => '');
+      await expect.poll(activePort, { timeout: 10_000 }).toMatch(/^\d+\r?\n\/devtools\/browser\/[a-f0-9-]+/i);
+      const [portText, endpoint] = (await activePort()).trim().split(/\r?\n/);
+      browser = await CDP({ target: `ws://127.0.0.1:${portText}${endpoint}`, local: true });
+      const { targetId } = await browser.Target.createTarget({ url: 'about:blank' });
+      page = await CDP({ port: Number(portText), target: targetId });
+      async function mockHome(client: CDP.Client) {
+        await client.Page.enable();
+        await client.Fetch.enable({ patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
+        client.Fetch.requestPaused(({ requestId }) => {
+          void client.Fetch.fulfillRequest({
+            requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(pageHtml('active', '买家会话')).toString('base64'),
+          });
+        });
+      }
+      async function visit(client: CDP.Client, url: string) {
+        const loaded = client.Page.loadEventFired();
+        await client.Page.navigate({ url });
+        await loaded;
+      }
+
+      await mockHome(page);
+      await visit(page, 'https://sec.taobao.com/verification');
+      await mcp.connect(transport);
+      const request = { name: 'tb_login', arguments: { expected_account_id: 'fixture-private-account' } };
+      const pending = await mcp.callTool(request);
+      expect(pending.isError).not.toBe(true);
+      expect(jsonContent(pending)).toMatchObject({ success: false, status: 'waiting_for_verification' });
+      expect(existsSync(path.join(dataDir, 'cookies', 'taobao'))).toBe(false);
+      expect((await browser.Target.getTargets()).targetInfos).toContainEqual(expect.objectContaining({
+        targetId, url: 'https://sec.taobao.com/verification',
+      }));
+
+      await page.Network.setCookie({
+        name: 'unb', value: 'fixture-buyer-only', domain: '.taobao.com', path: '/', secure: true,
+      });
+      await visit(page, 'https://www.taobao.com/');
+      const ready = await mcp.callTool(request);
+      expect(ready.isError).not.toBe(true);
+      expect(jsonContent(ready)).toMatchObject({ success: true, accountId: 'fixture-private-account' });
+      const snapshot = await fs.readFile(path.join(dataDir, 'cookies', 'taobao', 'fixture-private-account.json'), 'utf8');
+      expect(JSON.parse(snapshot)).toMatchObject({ authSource: 'tb_login', cookieString: 'unb=fixture-buyer-only' });
+      expect((await browser.Target.getTargets()).targetInfos.filter(tab => tab.type === 'page')).toHaveLength(1);
+
+      // A signed-out dedicated profile can be seeded from the same account in local Chrome.
+      await page.Network.deleteCookies({ name: 'unb', domain: '.taobao.com', path: '/' });
+      sourceTab = (await CDP.New({ port, url: 'about:blank' })).id;
+      sourcePage = await CDP({ port, target: sourceTab });
+      await mockHome(sourcePage);
+      await sourcePage.Network.setCookie({
+        name: 'unb', value: 'fixture-local-session', domain: '.taobao.com', path: '/', secure: true, httpOnly: true,
+      });
+      await sourcePage.Network.setCookie({
+        name: 'outside', value: 'fixture-unrelated-cookie', url: 'https://example.org/', secure: true,
+      });
+      await visit(sourcePage, 'https://www.taobao.com/');
+      const reused = await mcp.callTool({
+        ...request, arguments: { ...request.arguments, reuse_local_chrome: true },
+      });
+      expect(reused.isError).not.toBe(true);
+      expect(jsonContent(reused)).toMatchObject({ success: true, accountId: 'fixture-private-account' });
+      const { cookies: buyerCookies } = await page.Network.getCookies({ urls: ['https://www.taobao.com/', 'https://example.org/'] });
+      expect(buyerCookies).toEqual([expect.objectContaining({
+        name: 'unb', value: 'fixture-local-session', domain: '.taobao.com', secure: true, httpOnly: true,
+      })]);
+    } finally {
+      await mcp.close();
+      await sourcePage?.close().catch(() => {});
+      if (sourceTab) await CDP.Close({ port, id: sourceTab }).catch(() => {});
+      await page?.close().catch(() => {});
+      await browser?.Browser.close().catch(() => {});
+      await browser?.close().catch(() => {});
+      if (!(await waitForExit(buyerChrome))) {
+        buyerChrome.kill('SIGTERM');
+        await waitForExit(buyerChrome);
+      }
+    }
+  }, 20_000);
+
   it('通过 MCP stdio 选择真实 Chrome 标签并按契约读取页面资源', async () => {
     const dataDir = path.join(profileDir, 'mcp-data');
     const buyerDir = path.join(dataDir, 'cookies', 'taobao');

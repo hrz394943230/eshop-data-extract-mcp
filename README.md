@@ -186,7 +186,7 @@ eshop-mcp/
 
 ### 登录与 Cookie 管理
 
-1. **启动 Chrome 调试模式**（首次使用前手动启动）：
+1. **商家后台 Chrome 调试模式**（可在首次使用前手动启动）：
    ```bash
    /Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome \
      --remote-debugging-port=9222 \
@@ -203,7 +203,9 @@ eshop-mcp/
    ```
 
 3. **Cookie 管理**：
-   - 买家/卖家账号分离管理
+   - 淘宝买家使用 `ESHOP_MCP_DATA_DIR/chrome-taobao-buyer` 下的独立 Chrome 配置。再次调用 `tb_login` 会先检查该配置中的淘宝买家会话。
+   - 首次可在本机 Chrome 144+ 打开 `chrome://inspect/#remote-debugging` 并启用调试，保留一个已登录的淘宝首页标签，再调用 `tb_login {"reuse_local_chrome":true,"expected_account_id":"你的淘宝买家昵称"}` 并确认 Chrome 的连接提示。也可直接调用 `tb_login {}`，在买家窗口手动登录。
+   - 返回 `waiting_for_verification` 时，在原标签完成人工验证，再用相同参数调用 `tb_login`。
    - Cookie 通常可持续数天
    - 过期后重新调用对应登录工具即可
    - `TAOBAO_BACKEND=cdp` 时，消费者工具使用已登录页面或受控工作页。显式登录和刷新由登录工具管理，读取结果会区分平台跳转到登录或验证的情况。
