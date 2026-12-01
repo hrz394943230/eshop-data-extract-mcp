@@ -1,3 +1,7 @@
+import { readAuthorizedPage, resolvePlatformTab, type PageIdentity, type PageProbe } from '../cdp/page-session.js';
+import { CdpPageError } from '../cdp/page-errors.js';
+import { createReportSanitizer } from '../cdp/report-sanitizer.js';
+import { isSycmReportCredential, readMerchantCookieScope, requireMerchantCookieScope } from './platforms/merchant-report.js';
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import lockfile from 'proper-lockfile';
@@ -11,8 +15,8 @@ import {
   waitForLogin,
   taobaoIsolatedLogin,
 } from './cdp.js';
-import type { StoredCookie } from './types.js';
-import { hydrateLegacyCookie } from './types.js';
+import type { CookieEntry, StoredCookie } from './types.js';
+import { hydrateLegacyCookie, storedAccountIdPattern } from './types.js';
 
 // --- 基础 CRUD ---
 
@@ -83,8 +87,15 @@ export async function loadLatestCookie(platformId: string): Promise<StoredCookie
  * 只读取本地最新 cookie 快照；不校验、不刷新、不打开浏览器。
  * 适合商品采集链路中的弱依赖数据读取（例如淘宝 unb）。
  */
-export async function loadCookieSnapshot(platformId: string): Promise<StoredCookie | null> {
-  return loadLatestCookie(platformId);
+export async function loadCookieSnapshot(platformId: string, accountId?: string): Promise<StoredCookie | null> {
+  if (accountId === undefined) return loadLatestCookie(platformId);
+  if (!storedAccountIdPattern.test(accountId)) return null;
+  try {
+    const stored = hydrateLegacyCookie(JSON.parse(await fs.readFile(cookiePath(platformId, accountId), 'utf-8')));
+    return stored.platformId === platformId && stored.accountId === accountId ? stored : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function loadLatestTaobaoBuyerCookie(): Promise<StoredCookie | null> {
@@ -132,6 +143,7 @@ export async function getValidCookie(
 ): Promise<StoredCookie> {
   const refreshMode = options.refresh ?? 'none';
   const platform = getPlatform(platformId);
+  if (platform.merchantPage) return withRegisteredMerchantPage(platformId, undefined, async (_page, _tab, _identity, stored) => stored);
   const stored = await loadLatestCookie(platformId);
 
   if (stored) {
@@ -257,7 +269,7 @@ export async function loginAndExtract(): Promise<LoginResult> {
   const platformStatuses: PlatformLoginStatus[] = [];
   let primaryAccountId = '';
 
-  for (const platform of PLATFORMS.filter((p) => p.id !== 'taobao')) {
+  for (const platform of PLATFORMS.filter(p => p.id !== 'taobao' && !p.merchantPage)) {
     const status = await extractForPlatform(platform);
     platformStatuses.push(status);
     if (status.success && !primaryAccountId) {
@@ -422,7 +434,7 @@ export async function refreshCookie(): Promise<RefreshResult> {
   const platformStatuses: PlatformLoginStatus[] = [];
   let primaryAccountId = '';
 
-  for (const platform of PLATFORMS) {
+  for (const platform of PLATFORMS.filter(platform => !platform.merchantPage)) {
     const existing = await loadLatestCookie(platform.id);
     const refreshed = await refreshCookieViaCdp(platform.id, {
       mode: 'interactive',
@@ -457,5 +469,63 @@ export async function refreshCookie(): Promise<RefreshResult> {
       : 'Cookie 刷新失败，请使用 alimama_login 重新登录',
     platforms: platformStatuses,
     expiresHint: '',
+  };
+}
+
+/** Read the selected account's verified snapshot and confirm it around the page operation. */
+export async function withRegisteredMerchantPage<T>(
+  platformId: string, tabId: string | undefined,
+  read: (page: PageProbe, tabId: string, identity: PageIdentity, stored: StoredCookie) => Promise<T>,
+  acceptsPage?: (url: URL) => boolean,
+): Promise<T> {
+  const platform = getPlatform(platformId);
+  const merchantPage = platform.merchantPage;
+  if (!merchantPage) throw new CdpPageError('PAGE_UNSUPPORTED');
+  const definition = acceptsPage ? {
+    ...merchantPage,
+    classify(url: URL) {
+      const state = merchantPage.classify(url);
+      return state === 'supported' && !acceptsPage(url) ? undefined : state;
+    },
+  } : merchantPage;
+  if ((await loadCookieSnapshot(platformId))?.authSource !== 'merchant_platform_login') throw new CdpPageError('SESSION_REQUIRED');
+  return readAuthorizedPage(definition, { tabId: await resolvePlatformTab(definition, tabId) },
+    async (page, selectedTab, identity) => {
+      const stored = await loadCookieSnapshot(platformId, identity.accountId);
+      if (stored?.authSource !== 'merchant_platform_login') throw new CdpPageError('IDENTITY_MISMATCH');
+      const rotating = new Map<string, CookieEntry>();
+      const observe = platformId === 'sycm' ? (cookies: CookieEntry[]) => {
+        for (const cookie of cookies) if (isSycmReportCredential(cookie)) rotating.set(cookie.value, cookie);
+      } : undefined;
+      await requireMerchantCookieScope(platform, page, selectedTab, identity, stored, observe);
+      const result = await read(page, selectedTab, identity, stored);
+      await requireMerchantCookieScope(platform, page, selectedTab, identity, stored, observe);
+      if (rotating.size) {
+        const filtered = createReportSanitizer([...rotating.values()]).json(result);
+        if (JSON.stringify(filtered) !== JSON.stringify(result)) throw new CdpPageError('PAGE_READ_FAILED');
+      }
+      return result;
+    });
+}
+
+/** Capture a selected, already logged-in merchant page via the shared store. */
+export async function captureMerchantPlatformSession(platformId: string, tabId?: string): Promise<LoginResult> {
+  const platform = getPlatform(platformId);
+  const definition = platform.merchantPage;
+  if (!definition) throw new CdpPageError('PAGE_UNSUPPORTED');
+  const session = await readAuthorizedPage(definition, { tabId: await resolvePlatformTab(definition, tabId) },
+    async (page, selectedTab, identity) => {
+      const captured = await readMerchantCookieScope(platform, page, selectedTab, identity);
+      if (!captured.cookieString) throw new CdpPageError('AUTH_UNVERIFIED');
+      return { identity, captured };
+    });
+  const { accountId, masterAccountId, businessId, storeId, brandId, authorizationScope } = session.identity;
+  if (platform.merchantPersistAuthorizationScope && !authorizationScope) throw new CdpPageError('AUTH_UNVERIFIED');
+  await saveCookie({ ...session.captured, platformId, accountId, masterAccountId, businessId, storeId, brandId,
+    ...(platform.merchantPersistAuthorizationScope && { authorizationScope }),
+    authSource: 'merchant_platform_login', updatedAt: new Date().toISOString() });
+  return {
+    success: true, accountId, message: '已登记当前商家浏览器会话',
+    platforms: [{ platformId, success: true, accountId, message: '就绪' }],
   };
 }

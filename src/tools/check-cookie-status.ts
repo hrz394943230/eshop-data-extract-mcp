@@ -1,3 +1,4 @@
+import { CdpPageError } from '../cdp/page-errors.js';
 import { loadLatestCookie, getValidCookie } from '../cookie/manager.js';
 import { PLATFORMS } from '../cookie/platform-registry.js';
 
@@ -5,12 +6,14 @@ export interface CookiePlatformStatus {
   platform: string;
   status: 'VALID' | 'NOT_FOUND' | 'EXPIRED';
   accountId?: string;
+  code?: string;
   updatedAt?: string;
   /** 状态为非 VALID 时的行动建议 */
   action?: string;
 }
 
 function loginToolFor(platformId: string): string {
+  if (platformId === 'sycm') return 'merchant_platform_login';
   return platformId === 'taobao' ? 'tb_login' : 'alimama_login';
 }
 
@@ -35,7 +38,10 @@ async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatu
       accountId: valid.accountId,
       updatedAt: valid.updatedAt,
     };
-  } catch {
+  } catch (error) {
+    if (platformId === 'sycm' && error instanceof CdpPageError) {
+      return { platform: platformId, status: 'EXPIRED', code: error.code, action: error.message };
+    }
     // getValidCookie throw → 自动恢复也失败了
     return {
       platform: platformId,

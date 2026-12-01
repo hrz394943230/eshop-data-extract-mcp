@@ -1,3 +1,4 @@
+import { sycmPageDefinition, sycmSpec } from '../cdp/merchant-platforms.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CdpPageError } from '../cdp/page-errors.js';
@@ -178,16 +179,19 @@ export async function pageToolResponse<T extends Record<string, unknown>>(run: (
 
 export function registerBrowserPageTools(server: McpServer): void {
   server.registerTool('browser_list_tabs', {
-    description: '列出本机 Chrome 中支持读取的淘宝／天猫页面，用于选择标签。标题仅在登录核验通过后返回。',
+    description: '列出本机 Chrome 中支持读取的淘宝／天猫和生意参谋页面，用于选择标签。标题仅在登录核验通过后返回。',
     inputSchema: z.strictObject({}).default({}),
     outputSchema: tabList,
     annotations: { readOnlyHint: true },
   }, () => pageToolResponse(async () => {
-    const pages = await listSupportedPages(taobaoPageDefinition);
-    const tabs = await Promise.all(pages.slice(0, MAX_TABS).map(async page => ({
+    const definitions = [taobaoPageDefinition, sycmPageDefinition];
+    const candidates = await Promise.all(definitions.map(async definition =>
+      (await listSupportedPages(definition)).map(page => ({ definition, page }))));
+    const pages = candidates.flat();
+    const tabs = await Promise.all(pages.slice(0, MAX_TABS).map(async ({ definition, page }) => ({
       tab_id: page.targetId,
-      title: boundedTitle(await readTabTitle(taobaoPageDefinition, page, MAX_TITLE_CHARS + 1)),
-      url: safeUrl(page.url),
+      title: boundedTitle(await readTabTitle(definition, page, MAX_TITLE_CHARS + 1)),
+      url: definition === sycmPageDefinition ? sycmSpec.origins[0] : safeUrl(page.url),
     })));
     return tabList.parse({
       tabs,

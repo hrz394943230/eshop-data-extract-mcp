@@ -1,8 +1,27 @@
-import type { CookieEntry } from './types.js';
+import type { CookieEntry, StoredCookie } from './types.js';
+import type { PageDefinition } from '../cdp/page-session.js';
+
+export interface PlatformAccessContext {
+  stored?: StoredCookie;
+  tabId?: string;
+}
 
 export interface PlatformDef {
   /** 平台标识，用于存储目录名和日志 */
   id: string;
+
+  /** 独立商家后台使用已打开的核验页面登记会话。 */
+  merchantPage?: PageDefinition;
+  merchantRequestUrls?: readonly string[] | ((page: URL) => readonly string[]);
+  /** Remember the platform's verified scope when a registered session must retain that role. */
+  merchantPersistAuthorizationScope?: boolean;
+  /** Platform cookies with public account identifiers, used only when checking identity output. */
+  merchantIdentityCookieNames?: readonly string[];
+  /** Additional Cookie paths for report URLs whose concrete paths depend on a selected row. */
+  merchantScopedCookiePaths?: readonly { origin: string; path: RegExp }[];
+
+  /** 阿里妈妈后台使用既有页面会话进行无交互选择与刷新。 */
+  getReportPage?: () => Promise<PageDefinition>;
 
   /** CDP 提取 cookie 时的目标 URL 列表 */
   cookieUrls: string[];
@@ -36,5 +55,6 @@ export interface PlatformDef {
     cookieString: string,
     csrf: string,
     tokens: Record<string, string>,
-  ): Promise<{ valid: boolean; accountId?: string }>;
+    context?: PlatformAccessContext,
+  ): Promise<{ valid: boolean; accountId?: string; storeId?: string }>;
 }
