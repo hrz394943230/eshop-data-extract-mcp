@@ -1,5 +1,5 @@
 import { readAuthorizedPage, resolvePlatformTab, type PageIdentity, type PageProbe } from '../cdp/page-session.js';
-import { CdpPageError } from '../cdp/page-errors.js';
+import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
 import { isSycmReportCredential, readMerchantCookieScope, requireMerchantCookieScope } from './platforms/merchant-report.js';
 import fs from 'node:fs/promises';
@@ -13,9 +13,9 @@ import {
   extractCookies,
   openPage,
   waitForLogin,
-  taobaoIsolatedLogin,
 } from './cdp.js';
 import type { CookieEntry, StoredCookie } from './types.js';
+import { loginTaobaoBuyer, type BuyerLoginOptions } from './taobao-buyer-login.js';
 import { hydrateLegacyCookie, storedAccountIdPattern } from './types.js';
 
 // --- 基础 CRUD ---
@@ -347,49 +347,23 @@ async function extractForPlatform(platform: import('./platform.js').PlatformDef)
   }
 }
 
-/**
- * 淘宝 C 端独立登录（隔离上下文）：
- * 在独立的浏览器上下文中打开淘宝 → 用户登录 → 提取 cookie。
- * 不影响主上下文中的 DMP/WXT 卖家登录态。
- */
-export async function taobaoLogin(): Promise<LoginResult> {
-  if (!(await ensureCdpAvailable())) {
+export interface BuyerLoginResult extends LoginResult {
+  status?: 'waiting_for_verification';
+}
+
+let buyerLoginActive = false;
+
+export async function taobaoLogin(options: BuyerLoginOptions = {}): Promise<BuyerLoginResult> {
+  if (buyerLoginActive) {
     return {
-      success: false,
-      accountId: '',
-      message: 'CDP_UNAVAILABLE: 无法启动 Chrome，请手动启动带调试端口的 Chrome',
-      platforms: [],
+      success: false, accountId: '', message: '淘宝买家登录已在进行，请在原 Chrome 窗口完成操作', platforms: [],
     };
   }
 
-  const platform = getPlatform('taobao');
-
+  buyerLoginActive = true;
   try {
-    // 在隔离上下文中完成登录 + 提取 cookie
-    const { cookies, cookieString, tokens } = await taobaoIsolatedLogin(platform);
-
-    if (!cookieString) {
-      return {
-        success: false,
-        accountId: '',
-        message: '淘宝 cookie 提取为空',
-        platforms: [{ platformId: 'taobao', success: false, accountId: '', message: 'cookie 为空' }],
-      };
-    }
-
-    // 验证登录态
-    const res = await platform.checkAccess(cookieString, '', tokens);
-    if (!res.valid) {
-      return {
-        success: false,
-        accountId: '',
-        message: '淘宝 cookie 验证失败，登录态可能无效',
-        platforms: [{ platformId: 'taobao', success: false, accountId: '', message: '验证失败' }],
-      };
-    }
-
-    const accountId = res.accountId || 'default';
-
+    const platform = getPlatform('taobao');
+    const { accountId, cookies, cookieString, tokens } = await loginTaobaoBuyer(platform, options);
     await saveCookie({
       platformId: 'taobao',
       accountId,
@@ -400,20 +374,26 @@ export async function taobaoLogin(): Promise<LoginResult> {
       cookies,
       updatedAt: new Date().toISOString(),
     });
-
     return {
       success: true,
       accountId,
-      message: `淘宝登录成功，账号: ${accountId}（隔离上下文，不影响卖家登录态）`,
+      message: `淘宝买家登录已登记（${accountId}）`,
       platforms: [{ platformId: 'taobao', success: true, accountId, message: '就绪' }],
     };
   } catch (err) {
+    const verifying = isPlatformVerification(err);
+    const message = verifying
+      ? '等待人工验证。请在原 Chrome 标签完成淘宝验证，然后再次调用 tb_login'
+      : err instanceof Error ? err.message : String(err);
     return {
       success: false,
+      ...(verifying && { status: 'waiting_for_verification' as const }),
       accountId: '',
-      message: err instanceof Error ? err.message : String(err),
-      platforms: [{ platformId: 'taobao', success: false, accountId: '', message: String(err) }],
+      message,
+      platforms: [{ platformId: 'taobao', success: false, accountId: '', message }],
     };
+  } finally {
+    buyerLoginActive = false;
   }
 }
 

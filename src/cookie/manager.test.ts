@@ -15,7 +15,10 @@ vi.mock('./cdp.js', () => ({
   extractCookies: vi.fn(),
   openPage: vi.fn(),
   waitForLogin: vi.fn(),
-  taobaoIsolatedLogin: vi.fn(),
+}));
+
+vi.mock('./taobao-buyer-login.js', () => ({
+  loginTaobaoBuyer: vi.fn(),
 }));
 
 vi.mock('./platform-registry.js', async () => {
@@ -359,27 +362,34 @@ describe('淘宝买家 cookie 来源', () => {
     expect(loaded?.authSource).toBe('tb_login');
   });
 
-  it('taobaoLogin 保存的 cookie 标记为 tb_login 来源', async () => {
-    mockAccessValid = true;
-    mockAccountId = 'buyer';
-    const { ensureCdpAvailable, taobaoIsolatedLogin } = await import('./cdp.js');
-    (ensureCdpAvailable as any).mockResolvedValue(true);
-    (taobaoIsolatedLogin as any).mockResolvedValue({
-      cookies: [{ name: 'unb', value: 'buyer', domain: '.taobao.com', path: '/', expires: 0 }],
-      cookieString: 'unb=buyer',
-      tokens: { _m_h5_tk: 'tk' },
+  it('taobaoLogin 保存浏览器核验的买家身份和 tb_login 来源', async () => {
+    const { loginTaobaoBuyer } = await import('./taobao-buyer-login.js');
+    vi.mocked(loginTaobaoBuyer).mockResolvedValueOnce({
+      accountId: 'buyer', cookieString: 'unb=123', tokens: {},
+      cookies: [{ name: 'unb', value: '123', domain: '.taobao.com', path: '/', expires: 0 }],
     });
 
     const { taobaoLogin, loadLatestCookie } = await import('./manager.js');
-    const result = await taobaoLogin();
+    const options = { expectedAccountId: 'buyer', reuseLocalChrome: true };
+    const result = await taobaoLogin(options);
 
-    expect(result.success).toBe(true);
-    const loaded = await loadLatestCookie('taobao');
-    expect(loaded?.authSource).toBe('tb_login');
+    expect(result).toMatchObject({ success: true, accountId: 'buyer' });
+    expect(loginTaobaoBuyer).toHaveBeenCalledWith(expect.objectContaining({ id: 'taobao' }), options);
+    const stored = await loadLatestCookie('taobao');
+    expect(stored).toMatchObject({ authSource: 'tb_login', accountId: 'buyer' });
   });
-});
 
-describe('legacy cookie 兼容', () => {
+  it('需要验证时返回等待状态且不登记新快照', async () => {
+    const { loginTaobaoBuyer } = await import('./taobao-buyer-login.js');
+    const { CdpPageError } = await import('../cdp/page-errors.js');
+    vi.mocked(loginTaobaoBuyer).mockRejectedValueOnce(new CdpPageError('PLATFORM_VERIFICATION'));
+    const { taobaoLogin, loadLatestCookie } = await import('./manager.js');
+    expect(await taobaoLogin()).toMatchObject({
+      success: false, status: 'waiting_for_verification', message: expect.stringContaining('等待人工验证'),
+    });
+    expect(await loadLatestCookie('taobao')).toBeNull();
+  });
+
   it('缺少 platformId 和 tokens 的旧文件能正常读取', async () => {
     const cookiesDir = path.join(tmpDir, 'cookies', 'wxt');
     await fs.mkdir(cookiesDir, { recursive: true });

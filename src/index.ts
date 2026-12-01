@@ -202,11 +202,14 @@ server.tool(
 // 保持与 alimama_login 相同的特殊错误格式，不走 withOutputFormat
 server.tool(
   "tb_login",
-  "淘宝 C 端登录：通过 CDP 打开 Chrome，引导用户完成淘宝登录后自动提取 cookie（与阿里妈妈登录分开管理，支持不同账号）",
-  {},
-  async () => {
+  "淘宝买家登录：复用独立 Chrome 配置，核对账号后登记买家会话。遇到验证时保留原标签，人工完成后再次调用。",
+  {
+    expected_account_id: z.string().trim().min(1).max(128).optional().describe("预期淘宝买家昵称"),
+    reuse_local_chrome: z.boolean().optional().describe("首次可从本机已授权的 Chrome 淘宝首页接入，须提供 expected_account_id"),
+  },
+  async ({ expected_account_id, reuse_local_chrome }) => {
     try {
-      const result = await tbLoginTool();
+      const result = await tbLoginTool({ expectedAccountId: expected_account_id, reuseLocalChrome: reuse_local_chrome });
       return {
         content: [
           {
@@ -214,7 +217,7 @@ server.tool(
             text: JSON.stringify(result, null, 2),
           },
         ],
-        isError: !result.success,
+        isError: !result.success && result.status !== "waiting_for_verification",
       };
     } catch (err) {
       return {
