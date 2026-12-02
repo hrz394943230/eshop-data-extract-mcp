@@ -982,7 +982,10 @@ function liveAccountScope(author: Record<string, unknown> | undefined) {
 }
 
 function historicalLiveRoom(cells: Record<string, unknown> | undefined, shopId: string, clean: CleanText) {
-  const info = reportPart(cells?.room_info, shopId);
+  // Both published table schemas wrap the same room entity under one explicit cell.
+  const containers = [cells?.room_info, cells?.room].filter(value => value !== undefined);
+  if (containers.length > 1) throw new CdpPageError('PAGE_READ_FAILED');
+  const info = reportPart(containers[0], shopId);
   const room = reportPart(info?.room, shopId);
   if (!room) return null;
   const id = cleanIdentifier(room.live_room_id, clean);
@@ -1197,7 +1200,8 @@ export async function listCompassLiveRoomReports(page: PageProbe, shopId: string
     verifyReport(row, shopId, params);
     const cells = reportPart(row.cell_info, shopId);
     const room = historicalLiveRoom(cells, shopId, clean);
-    if (!room) return [];
+    // Nonempty source rows with unknown identities are schema failures, not an empty report.
+    if (!room) throw new CdpPageError('PAGE_READ_FAILED');
     if (scope.author_id && room.author?.id && room.author.id !== scope.author_id) throw new CdpPageError('IDENTITY_MISMATCH');
     return [{ ...room, metrics: reportMetrics(effective, row, clean, 'traffic') }];
   });

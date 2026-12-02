@@ -1080,6 +1080,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     let reply: 'normal' | 'empty' | 'verification' | 'wrong_page' = 'normal';
     let videoScopeEcho: string | undefined;
     let liveRoomAuthor = authorId;
+    let historicalRoomShape: 'room_info' | 'room' | 'ambiguous' | 'missing' | 'empty' | 'mixed' = 'room_info';
     let roomShop: string | undefined;
     let recentTableShop: string | undefined;
     let roomReportLayer: 'module_data' | 'module' | 'cell_info' | 'room_info' | undefined;
@@ -1175,15 +1176,24 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
             }] } } } });
         }
         if (url.pathname === liveRoomsPath) {
-          return void ok({ shop_id: responseShop, a_type: query.a_type, module_data: { shop_id: layeredRoomShop('module_data'),
-            shop_live_list_room_detail: { shop_id: layeredRoomShop('module'), compass_general_table_value: {
-            basic_meta: [{ index_name: 'watch_cnt', index_display: '观看次数' }, { index_name: 'pay_amt', index_display: '用户支付金额' }],
-            data: [{ cell_info: { shop_id: layeredRoomShop('cell_info'), room_info: { shop_id: layeredRoomShop('room_info'),
-              room: { shop_id: roomShop, live_room_id: liveId, live_room_title: '历史场次', live_status: 2,
-              live_start_ts: start, live_end_ts: end, live_duration: 3600, author: { author_id: liveRoomAuthor, short_id: 'abc123' },
-            } }, watch_cnt: { cell_type: 2, index_values: { value: { unit: 5, value: 0 } } } } }],
-            page_result: { page_no: query.page_no, page_size: 10, total: 11 },
-          } } } });
+          const room = { shop_id: roomShop, live_room_id: historicalRoomShape === 'missing' ? undefined : liveId,
+            live_room_title: '历史场次', live_status: 2, live_start_ts: start, live_end_ts: end, live_duration: 3600,
+            author: { author_id: liveRoomAuthor, short_id: 'abc123' } };
+          const cell_info = { shop_id: layeredRoomShop('cell_info'),
+            [historicalRoomShape === 'room' ? 'room' : 'room_info']: { shop_id: layeredRoomShop('room_info'), room },
+            ...(historicalRoomShape === 'ambiguous' && { room: { room: { ...room, live_room_id: '900719925474099399' } } }),
+            watch_cnt: { cell_type: 2, index_values: { value: { unit: 5, value: 0 } } } };
+          const data = historicalRoomShape === 'empty' ? [] : [{ cell_info },
+            ...(historicalRoomShape === 'mixed' ? [{ cell_info: { room: { room: {} } } }] : [])];
+          const payload = { st: 0, data: { shop_id: responseShop, a_type: query.a_type,
+            module_data: { shop_id: layeredRoomShop('module_data'), shop_live_list_room_detail: {
+              shop_id: layeredRoomShop('module'), compass_general_table_value: {
+                basic_meta: [{ index_name: 'watch_cnt', index_display: '观看次数' }, { index_name: 'pay_amt', index_display: '用户支付金额' }],
+                data, page_result: { page_no: query.page_no, page_size: 10, total: historicalRoomShape === 'empty' ? 0 : historicalRoomShape === 'mixed' ? 12 : 11 },
+              },
+            } },
+          } };
+          return void respond(JSON.stringify(payload).replace(`"live_room_id":"${liveId}"`, `"live_room_id":${liveId}`));
         }
         if (url.pathname === videoPath) {
           return void ok({ shop_id: responseShop, account_type: videoScopeEcho ?? query.account_type, cart_type: query.cart_type,
@@ -1303,6 +1313,15 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(lastLiveQuery(videoConfig)).toEqual({ scene_identity: 'live_overview_live_list' });
       expect(lastLiveQuery(videoDates)).toEqual({ data_type: 'live_overview_live_list', path: live });
       expect(lastLiveQuery(liveRoomsPath)).toMatchObject({ a_type: '1', author_id: authorId, page_no: '2', sort_field: 'live_start_ts', is_asc: 'true' });
+      historicalRoomShape = 'room';
+      expect((await call(history, historyArgs)).structuredContent).toEqual(historic.structuredContent);
+      for (const shape of ['ambiguous', 'missing', 'mixed'] as const) {
+        historicalRoomShape = shape;
+        expect(resultCode(await call(history, historyArgs)), shape).toBe('PAGE_READ_FAILED');
+      }
+      historicalRoomShape = 'empty';
+      expect((await call(history, historyArgs)).structuredContent).toMatchObject({ status: 'empty', rooms: [] });
+      historicalRoomShape = 'room';
       reply = 'normal';
       for (const layer of ['module_data', 'module', 'cell_info', 'room_info'] as const) {
         roomReportLayer = layer;
