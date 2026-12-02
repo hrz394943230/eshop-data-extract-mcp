@@ -11769,7 +11769,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     }
   }, 25_000);
 
-  it('读取罗盘经营版当前商品榜单和已加载分页', async () => {
+  it.each(['ecom', 'aurora'])('读取罗盘经营版当前商品榜单和已加载分页（%s组件）', async (componentPrefix) => {
     const origin = 'https://compass.jinritemai.com';
     const rankPath = '/shop/chance/product-rank';
     const accountPath = '/ecomauth/loginv1/get_account_info';
@@ -11807,9 +11807,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           <button role="tab" aria-selected="true">${active}</button><button role="tab" aria-selected="false">直播榜</button>
           <div class="datePicker-VHnAy2">${dateControl}</div>
         </div><div class="filterArea-xjtmjq">${filters}</div></div><div class="rankContent-tmzPMF">${body}</div></div>
-        <table><tr><th>商品</th></tr><tr><td>旁路商品</td></tr></table></main>`;
+        <table><tr><th>商品</th></tr><tr><td>旁路商品</td></tr></table></main>`.replace(/\becom-/g, componentPrefix + '-').replaceAll('aurora-select-selection-item', 'aurora-select-content-value');
     }
-    const dataDir = path.join(profileDir, 'compass-product-ranking-mcp');
+    const dataDir = path.join(profileDir, 'compass-product-ranking-mcp-' + componentPrefix);
     const target = await CDP.New({ port, url: 'about:blank' });
     const page = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'compass-rank-test', version: '1.0.0' });
@@ -11888,6 +11888,52 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       '<div class="ecom-dorami-date-picker-picker-display">近7日</div>');
       expect((await read()).structuredContent).toMatchObject({ status: 'results', period_text: '近7日', start_date: null, end_date: null,
         pagination: { page: 3, total: null, has_next: false }, rows: [{ rank: 21, item_id: item }] });
+      // Sticky edge cells may have clipped borders while all label glyphs remain visible.
+      await render(rankTable.replace('<div><table>', '<div style="overflow:hidden"><table>')
+        .replace('<th>排名</th>', '<th style="position:relative;left:-4px;padding-left:12px">排名</th>'));
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', rows: [{ item_id: item, rank: 1 }] });
+      const ellipsisName = rankTable.replace('class="name-_RjZ_K"',
+        'class="name-_RjZ_K" style="width:18px;font-size:12px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"');
+      await render(ellipsisName);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', rows: [{ item_id: item, item_name: '榜样商品' }] });
+      await render(ellipsisName.replace('榜样商品', '榜样商品' + cookie));
+      const secretName = await read();
+      expect(JSON.stringify(secretName)).not.toContain(cookie);
+      expect((secretName.structuredContent as { rows: unknown[] }).rows).toEqual([]);
+      for (const rejectedName of [
+        ellipsisName.replace('line-height:20px;', 'line-height:normal;'),
+        ellipsisName.replace('width:18px;', 'box-sizing:border-box;height:20px;padding:8px 0;width:18px;'),
+        ellipsisName.replace('width:18px;', 'height:1px;line-height:20px;width:18px;'),
+        ellipsisName.replace('<td><div class="name-_RjZ_K"', '<td><div style="width:1px;overflow:hidden"><div class="name-_RjZ_K"')
+          .replace('榜样商品</div>', '榜样商品</div></div>'),
+        ellipsisName.replace('<td><div class="name-_RjZ_K"', '<td><div style="height:1px;overflow:hidden"><div class="name-_RjZ_K"')
+          .replace('榜样商品</div>', '榜样商品</div></div>'),
+      ]) {
+        await render(rejectedName);
+        expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      }
+      const categoryValue = '家居 / 家居用品';
+      const categoryLeaf = '<div class="aurora-select-content-value" title="' + categoryValue +
+        '" style="width:18px;font-size:12px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + categoryValue + '</div>';
+      for (const [leaf, expected] of [
+        [categoryLeaf, categoryValue],
+        [categoryLeaf.replace('line-height:20px;', 'line-height:normal;'), null],
+        [categoryLeaf.replace('width:18px;', 'box-sizing:border-box;height:20px;padding:8px 0;width:18px;'), null],
+        [categoryLeaf.replace(categoryValue + '</div>', '<span hidden>' + categoryValue + '</span></div>'), null],
+        [categoryLeaf.replace('width:18px;', 'color:transparent;width:18px;'), null],
+        [categoryLeaf.replace('width:18px;', 'clip-path:inset(0 50%);width:18px;'), null],
+        [categoryLeaf.replace('text-overflow:ellipsis;', ''), null],
+        [categoryLeaf.replace('width:18px;', 'height:1px;line-height:20px;width:18px;'), null],
+        ['<div style="width:1px;overflow:hidden">' + categoryLeaf + '</div>', null],
+        ['<div style="height:1px;overflow:hidden">' + categoryLeaf + '</div>', null],
+        [categoryLeaf.replace('title="' + categoryValue + '"', 'title="其他类目"'), null],
+      ]) {
+        await render(rankTable);
+        await page.Runtime.evaluate({ expression: `document.querySelector('.filterItem-_rK5gf > div:nth-child(2)').innerHTML = ${JSON.stringify(leaf)}` });
+        expect((await read()).structuredContent).toMatchObject({ filters: { industry_category: expected } });
+      }
+      await render(ellipsisName.replace('width:18px;', 'display:none;width:18px;'));
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
       const clippedTable = rankTable.replaceAll('<div><table>', '<div style="width:280px;overflow:hidden"><table style="width:550px;table-layout:fixed">');
       await render(clippedTable);
       expect((await read()).structuredContent).toMatchObject({ status: 'results',
@@ -12019,7 +12065,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await page.close();
       await CDP.Close({ port, id: target.id });
     }
-  }, 20_000);
+  }, 40_000);
 
   it('通过共用商家会话读取罗盘活动目录和店铺概览', async () => {
     const origin = 'https://compass.jinritemai.com';

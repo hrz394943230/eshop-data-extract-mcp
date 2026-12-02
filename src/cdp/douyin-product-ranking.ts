@@ -47,7 +47,9 @@ export async function readCompassProductRanking(page: PageProbe, sanitize: (text
     const itemId = ${compassIdentifier};
     const hasRankingVerification = ${browserHasCompassRankingVerification};
     const unknown = { status: 'unrecognized' };
-    const nodes = (root, selector) => root ? [...root.querySelectorAll(selector)].filter(visible) : [];
+    // Both component libraries expose the same report semantics; keep all scope checks shared.
+    const componentSelector = selector => selector.replace(/\\.ecom-([a-zA-Z0-9_-]+)/g, ':is(.ecom-$1,.aurora-$1)');
+    const nodes = (root, selector) => root ? [...root.querySelectorAll(componentSelector(selector))].filter(visible) : [];
     function only(root, selector) {
       const matches = nodes(root, selector);
       return matches.length === 1 ? matches[0] : null;
@@ -57,8 +59,35 @@ export async function readCompassProductRanking(page: PageProbe, sanitize: (text
       return value && value.length <= cap ? value : null;
     }
     function cellText(cell, cap) {
-      const rects = [...cell.getClientRects()];
-      return rects.length && rects.every(rect => hasVisibleArea(rect, cell, true)) ? shown(cell, cap) : null;
+      // A sticky cell border can be clipped while every glyph is visible.
+      // visibleText already rejects clipped or ellipsized text itself.
+      return shown(cell, cap);
+    }
+    function semanticEllipsisLeaf(node, cap) {
+      // Only the leaf's own horizontal ellipsis may hide semantic label characters.
+      // Ancestor clipping, incomplete text height and hidden descendants remain rejected.
+      if (!node || node.childElementCount || !visible(node) || hasUnmodelledClip(node)) return null;
+      const style = styleFor(node);
+      if (style.textOverflow !== 'ellipsis' || !/^(hidden|clip)$/.test(style.overflowX) ||
+          style.whiteSpace !== 'nowrap' || node.scrollWidth <= node.clientWidth || hidesText(style) ||
+          style.writingMode !== 'horizontal-tb' || node.scrollTop !== 0 || node.scrollLeft !== 0) return null;
+      const bounds = node.getBoundingClientRect();
+      if (!node.parentElement || !hasVisibleArea(bounds, node.parentElement, true)) return null;
+      // Range rectangles include font leading which can extend outside an intact CSS
+      // line box (the official 12px font / 16px line reports a 16.5px font box).
+      // Require the complete line box and all vertical scroll content instead.
+      const lineHeight = Number.parseFloat(style.lineHeight);
+      const contentHeight = node.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+      // Unresolved line-height:normal is intentionally not inferred from font metrics.
+      const requiredHeight = Math.max(lineHeight, Number.parseFloat(style.fontSize));
+      if (!Number.isFinite(requiredHeight) || contentHeight < requiredHeight ||
+          node.scrollHeight > node.clientHeight) return null;
+      const value = node.textContent?.trim();
+      return value && value.length <= cap ? value : null;
+    }
+    function productName(node) {
+      // Unlike numeric intervals, the product-name field represents the full semantic label.
+      return shown(node) ?? semanticEllipsisLeaf(node, 240);
     }
     function positive(value) {
       return /^[1-9]\\d*$/.test(value || '') && Number.isSafeInteger(Number(value)) ? Number(value) : null;
@@ -83,15 +112,21 @@ export async function readCompassProductRanking(page: PageProbe, sanitize: (text
     function selectedFilter(root, label) {
       const fields = [...new Set(nodes(root, '.label-s7z121,.label-sO7j4R,.ecom-form-item-label,label')
         .filter(node => shown(node, 32)?.replace(/[：:]$/, '') === label)
-        .map(node => node.closest('.filterItem-_rK5gf,.ecom-form-item,.wrapper-YLyoaJ')).filter(Boolean))];
+        .map(node => node.closest(componentSelector('.filterItem-_rK5gf,.ecom-form-item,.wrapper-YLyoaJ'))).filter(Boolean))];
       if (fields.length !== 1) return null;
       const field = fields[0];
       const selection = nodes(field, '.activeItem-L7As5w,.activeItem-eBkSoc,.ecom-select-selection-item,.ecom-cascader-selection-item,' +
-        '.ecom-cascader-picker-label,' +
+        '.ecom-cascader-picker-label,.aurora-select-content-value,' +
         '[role="option"][aria-selected="true"],[role="radio"][aria-checked="true"]');
       // Only the explicit current choice is read. Option pop-ups and editable drafts are excluded.
-      const values = [...new Set(selection.filter(node => !node.closest('[role="listbox"],.ecom-select-dropdown'))
-        .map(node => shown(node, 96)).filter(Boolean))];
+      const values = [...new Set(selection.filter(node => !node.closest(componentSelector('[role="listbox"],.ecom-select-dropdown')))
+        .map(node => {
+          const displayed = shown(node, 96);
+          if (displayed) return displayed;
+          if (label !== '行业类目' || !node.matches('.aurora-select-content-value')) return null;
+          const semantic = semanticEllipsisLeaf(node, 96);
+          return semantic && node.getAttribute('title') === semantic ? semantic : null;
+        }).filter(Boolean))];
       // The custom price control becomes highlighted before its confirmation dialog submits any bounds.
       if (label === '价格带' && values.includes('自定义')) return null;
       if (values.length) return values.join(' / ').length <= 160 ? values.join(' / ') : null;
@@ -107,7 +142,7 @@ export async function readCompassProductRanking(page: PageProbe, sanitize: (text
       const totalText = shown(only(pager, '.ecom-pagination-total-text'), 32);
       const total = /^共\\s*(0|[1-9]\\d*)\\s*条$/.exec(totalText || '')?.[1];
       return { page, total: total !== undefined && Number.isSafeInteger(Number(total)) ? Number(total) : null,
-        has_next: next ? !next.matches('.ecom-pagination-disabled,[aria-disabled="true"],:disabled') &&
+        has_next: next ? !next.matches(componentSelector('.ecom-pagination-disabled,[aria-disabled="true"],:disabled')) &&
           !next.querySelector('button:disabled,[aria-disabled="true"]') : null };
     }
     function reportDate(header) {
@@ -184,7 +219,7 @@ export async function readCompassProductRanking(page: PageProbe, sanitize: (text
       if (board === 'real_time_hot_products' && only(body, '.wrapper-wB4nBi')) return realtime(body, board, filters);
       const refund = board === 'post_refund_purchase' || board === 'peer_low_refund';
       const tableArea = refund ? only(body, '.buyAfterRefundRank-U4O9W0 .tableSection-iuYqyI') : body;
-      const wrappers = nodes(tableArea, '.ecom-table-wrapper').filter(node => !node.parentElement.closest('.ecom-table-wrapper'));
+      const wrappers = nodes(tableArea, '.ecom-table-wrapper').filter(node => !node.parentElement.closest(componentSelector('.ecom-table-wrapper')));
       const wrapper = wrappers.length === 1 ? wrappers[0] : null;
       if (!wrapper) {
         if (wrappers.length) return unknown;
@@ -196,7 +231,7 @@ export async function readCompassProductRanking(page: PageProbe, sanitize: (text
         }
         return unknown;
       }
-      const own = selector => nodes(wrapper, selector).filter(node => node.closest('.ecom-table-wrapper') === wrapper);
+      const own = selector => nodes(wrapper, selector).filter(node => node.closest(componentSelector('.ecom-table-wrapper')) === wrapper);
       const headings = own('thead tr').map(row => [...row.cells]).filter(cells => {
         const labels = cells.map(cell => cellText(cell, 48));
         return labels.some(label => ['排名','序号'].includes(label)) && labels.some(label => ['商品','商品信息','商品名称'].includes(label));
@@ -216,7 +251,7 @@ export async function readCompassProductRanking(page: PageProbe, sanitize: (text
       const sorted = cells.map((cell, index) => ({ column: labels[index], direction: cell.getAttribute('aria-sort') }))
         .filter(info => ['ascending', 'descending'].includes(info.direction));
       const sort = sorted.length === 1 && metricLabels.has(sorted[0].column) ? sorted[0] : null;
-      const dataRows = own('tbody tr').filter(row => !row.matches('.ecom-table-placeholder,.ecom-table-measure-row,.ecom-table-expanded-row'));
+      const dataRows = own('tbody tr').filter(row => !row.matches(componentSelector('.ecom-table-placeholder,.ecom-table-measure-row,.ecom-table-expanded-row')));
       if (!dataRows.length) {
         const empty = own('.ecom-table-placeholder').some(row => /暂无数据|暂无相关数据|暂无商品/.test(shown(row) ?? ''));
         return empty ? { status: 'empty', board, mode, period, filters, sort, pagination: pagination(wrapper) } : unknown;
@@ -227,7 +262,7 @@ export async function readCompassProductRanking(page: PageProbe, sanitize: (text
         if (row.cells.length !== cells.length || [...row.cells].some(cell => cell.colSpan !== 1 || cell.rowSpan !== 1)) { skipped++; continue; }
         const product = row.cells[productCol];
         const refundRow = refund ? refundProduct(product) : null;
-        const name = refund ? refundRow?.name : shown(only(product, '.name-_RjZ_K,.title-Ce386W,.productTitle-P7mUnV'));
+        const name = refund ? refundRow?.name : productName(only(product, '.name-_RjZ_K,.title-Ce386W,.productTitle-P7mUnV'));
         if (!name || /^(?:-|—|暂无数据)$/.test(name)) { skipped++; continue; }
         const key = row.getAttribute('data-row-key') || '';
         const groupedKey = ['total','live','creator','short_video'].includes(board) ? /^([1-9]\\d{0,31})_(\\d+)$/.exec(key) : null;
