@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { pageReadMarkerHeader, type PageRequestGuard } from './page-request-guard.js';
 import { browserHasVerificationNotice, browserHasVerificationPayload, CdpPageError,
   isBrowserOpaqueRedirect, isBrowserVerificationResult } from './page-errors.js';
 import { visibleFunctions } from './merchant-page.js';
@@ -105,10 +107,24 @@ type BusinessRoute = typeof reportRoutes[number];
 const businessRoutes: ReadonlySet<keyof typeof routes> = new Set(reportRoutes);
 const longIdFields = ['account_id', 'shop_id', 'activity_id', 'product_id', 'category_id', 'author_id', 'live_room_id', 'video_id', 'sku_id', 'channel_id'];
 
+const classifyCompassResponse: PageRequestGuard['classifyResponse'] = value => {
+  const envelope = object(value);
+  const packets = [envelope, object(envelope?.data)];
+  if (packets.some(packet => packet?.verify_center_decision_conf || packet?.verify_center_secondary_decision_conf ||
+      String(packet?.error_code) === '2046') || String(envelope?.st) === '600005') return 'PLATFORM_VERIFICATION';
+  if (envelope?.code === '10001010A') return 'PLATFORM_RISK_CONTROL';
+  const status = String(envelope?.st);
+  if (['10005', '62110005'].includes(status)) return 'AUTH_EXPIRED';
+  if (['10012', '600004'].includes(status)) return 'PERMISSION_DENIED';
+  if (['10017', '10018'].includes(status)) return 'AUTH_UNVERIFIED';
+};
+
 async function get(page: PageProbe, route: keyof typeof routes, query: Record<string, string> = {}) {
   const url = new URL(routes[route], compassOrigin);
   url.search = new URLSearchParams(query).toString();
-  const headers = businessRoutes.has(route) ? { 'Agw-Js-Conv': 'str', 'x-e2e-platform': 'compass' } :
+  const native = businessRoutes.has(route);
+  const marker = randomUUID();
+  const headers = native ? { 'Agw-Js-Conv': 'str', 'x-e2e-platform': 'compass', [pageReadMarkerHeader]: marker } :
     route === 'account' ? { 'Agw-Js-Conv': 'str' } : {};
   const identityField = route === 'account' ? 'account_id' : route === 'shop' ? 'shop_id' : undefined;
   const allowedPaths = routeScopes[route];
@@ -143,11 +159,21 @@ async function get(page: PageProbe, route: keyof typeof routes, query: Record<st
     const envelope = identityField && payload ? { st: typeof payload.st === 'number' || typeof payload.st === 'string' ? payload.st : null,
       data: { [identityField]: typeof identity === 'number' || typeof identity === 'string' ? identity : null } } : payload;
     return { envelope };
-  })()`, 'isolated', ['trafficTrend', 'trafficSourceDetail', 'trafficLossProducts', 'trafficConversionProducts', 'productList',
+  })()`, native ? 'main' : 'isolated', ['trafficTrend', 'trafficSourceDetail', 'trafficLossProducts', 'trafficConversionProducts', 'productList',
     'videoList', 'liveOverviewTrend', 'liveRoomReports', 'productSalesBreakdown', 'productSkuTrend'].includes(route)
-    ? 400_000 : undefined, isBrowserVerificationResult, isBrowserOpaqueRedirect));
+    ? 400_000 : undefined, isBrowserVerificationResult, isBrowserOpaqueRedirect, undefined, native ? {
+      urls: [url.origin + url.pathname], method: 'GET', marker, checkInitiator: true, query,
+      // Only keys observed on the official page are allowed; no authentication values are copied or constructed.
+      optionalQueryKeys: ['_lid', 'verifyFp', 'fp', 'msToken', 'a_bogus'],
+      classifyResponse: classifyCompassResponse,
+      expectedResponses(value) {
+        const result = object(value);
+        return result && !result.outsidePage && !result.verification ? 1 : undefined;
+      },
+    } : undefined));
   const envelope = object(result?.envelope);
   if (result?.outsidePage) throw new CdpPageError('PAGE_UNSUPPORTED');
+  if (envelope?.code === '10001010A') throw new CdpPageError('PLATFORM_RISK_CONTROL');
   const status = typeof envelope?.st === 'string' && /^\d+$/.test(envelope.st) ? Number(envelope.st) : envelope?.st;
   if (result?.httpStatus === 401 || status === 10005 || status === 62110005) {
     throw new CdpPageError('AUTH_EXPIRED');

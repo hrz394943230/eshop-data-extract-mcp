@@ -432,7 +432,9 @@ async function bindPage(tab: ConnectedTab, definition: PageClassifier, selectedU
           if (envelope?.state !== 'ok') throw new CdpPageError('PAGE_READ_FAILED');
           return envelope.value;
         } catch (error) {
-          if (guarded?.stopCode === 'PLATFORM_VERIFICATION') throw new CdpPageError('PLATFORM_VERIFICATION');
+          if (guarded?.stopCode === 'PLATFORM_VERIFICATION' || guarded?.stopCode === 'PLATFORM_RISK_CONTROL') {
+            throw new CdpPageError(guarded.stopCode);
+          }
           if (isPlatformVerification(error)) throw error;
           await assertCurrent();
           throw error instanceof CdpPageError ? error : new CdpPageError('PAGE_READ_FAILED');

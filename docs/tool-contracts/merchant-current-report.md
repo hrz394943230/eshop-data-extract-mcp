@@ -104,6 +104,7 @@
 | `PERMISSION_DENIED`、`PLATFORM_VERIFICATION` | 当前报表权限不足，或需在浏览器内完成人工验证 |
 | `REPORT_REQUIRED` | 有多个匹配的报表，需要更明确的标题或切换到单表页面 |
 | `TAB_REQUIRED`、`TAB_NOT_FOUND`、`PAGE_UNSUPPORTED` | 需选择正确且仍打开的后台标签 |
+| `PLATFORM_RISK_CONTROL` | 平台明确以当前环境风险拒绝读取；停止本次操作，在官网查看提示并等待平台恢复，不假定存在验证码。罗盘 `10001010A` 使用此状态。 |
 | `CDP_UNAVAILABLE`、`PAGE_CHANGED`、`PAGE_READ_FAILED`、`PAGE_RESULT_TOO_LARGE` | Chrome 连接或读页失败 |
 
 ## 验证范围
@@ -1090,6 +1091,8 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘当前商品榜单
 
+支持官网旧版 Ecom 与新版 Aurora 表格、筛选和分页组件。`item_name` 是商品名：当明确可见的商品名称纯文本叶节点仅由 CSS 单行省略号截断时，取该字段的完整原文并检查凭据脱敏；隐藏节点或其他裁剪不使用此方式。金额、比例、区间等指标仍只读取完整可见文案。新版行业类目选择框仅在可见纯文本叶节点自身横向省略、文字高度完整且祖先未额外裁剪时，核对原生 `title` 与文本一致后回显完整类目；其他筛选字段不使用此回退。
+
 打开经营版「商品排行」或「商品榜单」页面，用 `merchant_platform_login` 传入 `platform: "douyin_compass"` 和页面的 `tab_id`。工具沿用活动大屏使用的店铺校验及 Cookie 快照。登记同时核对两类报表的固定页面和接口路径。`shop_id` 是观看榜单的店铺，行内 `shop_name` 是上榜商品的来源。 [商品排行](https://compass.jinritemai.com/shop/chance/product-rank) · [商品榜单](https://compass.jinritemai.com/shop/chance/rank-product) · [官方页面路由](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_market/static/js/main.4a2e8063.js)
 
 `douyin_compass_read_current_product_ranking` 的最小请求为 `{}`，可传 `tab_id` 指定已登记标签。活动大屏和商品榜单可以同时打开，省略 `tab_id` 时各工具会选择支持本报表的标签。支持九种榜单。先在页面选择筛选和排序，翻页或加载更多后再次调用。工具读取页面上已加载的表格或实时播报卡片。 [官方榜单表格和筛选组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_market/static/js/1244.bc8014f2.js)
@@ -1135,6 +1138,10 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 ```
 
 ## 抖音罗盘店铺成交与商品流量
+
+店铺经营、商品、直播和短视频报表的固定只读 GET 复用当前官网页面的原生 `fetch`，由官网处理浏览器认证，不复制或构造签名。请求拦截器要求业务路径、方法与全部业务参数保持一致且键唯一，仅允许官网追加已观察到的认证参数名；未知附加参数、重复键及伪造无请求结果均拒绝。验证、登录、权限和环境风险响应在交付原生客户端前停止，避免其自动重试；普通用户页面请求不带工具标记且不属于工具调用链时不受影响。账号身份读取继续使用隔离环境，Cookie/主体校验保持一致。
+
+金额指标按平台编码区分：`income_amt` 为成交金额，`pay_amt` 为用户支付金额；`refund_amt` 为成交退款金额（退款时间），`rfndsuc_amt` 为退款金额（退款时间）。金额保留 `currency_fen` 单位，展示人民币元时除以 100。2026-12-02 授权新版首页核对了这些字段的昨日金额；编码与数值保持不变，仅纠正无展示名时的标签回退，避免把不同口径误认为同一指标。
 
 在项目管理的 Chrome 中打开罗盘经营首页或商品流量分析页，选择店铺，通过 `merchant_platform_login` 登记 `douyin_compass` 会话。工具与活动大屏和商品榜单共用店铺及 Cookie 快照，各自选择匹配的报表标签。新报表路径的 Cookie 与本机快照不一致时，在对应标签重新登记。 [罗盘经营首页](https://compass.jinritemai.com/shop) · [商品流量分析](https://compass.jinritemai.com/shop/commodity/traffic-analysis)
 
@@ -1412,6 +1419,8 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
     "nickname":"样本主播","account_type":"self"}]
 }
 ```
+
+历史场次兼容原生 `cell_info.room_info.room` 与 `cell_info.room.room` 两种明确房间结构，均保留长 ID 精度、店铺和作者核对。两容器同时存在或非空行缺少可靠房间身份时返回 `PAGE_READ_FAILED`，不把无法解析的原始行误报为 `empty`。场次元数据缺少展示名时，仅按精确指标编码复用同一场景已核验且已清洗的已选指标标签，保留元数据顺序、原始单位和值；未知编码不加入，显式无效或脱敏标签不回填。
 
 `douyin_compass_get_live_overview_metrics` 返回范围字段、`metrics` 与 `trend_metrics`。`metrics` 是核心指标的 `code`、`label`、`unit`、`value` 及 `value_text`。`trend_metrics` 含平台开放的 `code` 和 `label`。金额以分表示，比例用小数。值缺失为 `null`，明确的零值保留。
 

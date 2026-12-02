@@ -13,9 +13,11 @@ export interface PageRequestGuard {
   allowsUnmarkedRequest?(request: Protocol.Network.Request): boolean;
   method?: 'GET' | 'POST';
   query?: Readonly<Record<string, string>>;
+  /** Native clients may append only these authentication keys; every key remains unique. */
+  optionalQueryKeys?: readonly string[];
   acceptPathWithQuery?: boolean;
   body?: Readonly<Record<string, unknown>>;
-  classifyResponse(body: unknown): 'PLATFORM_VERIFICATION' | 'AUTH_EXPIRED' | 'PERMISSION_DENIED' | undefined;
+  classifyResponse(body: unknown): StopCode | undefined;
   classifyText?(body: string): 'PLATFORM_VERIFICATION' | undefined;
   classifyStatus?(status: number, headers: readonly Protocol.Fetch.HeaderEntry[]): StopCode | undefined;
   classifyRedirect(url: URL): 'supported' | 'login' | 'verification' | 'permission' | undefined;
@@ -23,7 +25,7 @@ export interface PageRequestGuard {
 
 const maxInspectableResponseBytes = 16 * 1024 * 1024;
 type StopCode = Extract<CdpPageError['code'], 'PLATFORM_VERIFICATION' | 'AUTH_EXPIRED' |
-  'PERMISSION_DENIED' | 'AUTH_UNVERIFIED' | 'PAGE_READ_FAILED' | 'PAGE_RESULT_TOO_LARGE'>;
+  'PERMISSION_DENIED' | 'AUTH_UNVERIFIED' | 'PAGE_READ_FAILED' | 'PAGE_RESULT_TOO_LARGE' | 'PLATFORM_RISK_CONTROL'>;
 
 function redirectStatus(status: number) {
   return [301, 302, 303, 307, 308].includes(status);
@@ -74,10 +76,14 @@ export async function guardPageRequests(client: CDP.Client, frameId: string, gua
     const url = new URL(request.url);
     if (url.username || url.password || url.hash || !urls.has(url.origin + url.pathname)) return false;
     const allowed = Object.entries(guard.query);
-    return url.searchParams.size === allowed.length && allowed.every(([key,value]) => {
+    const mandatoryKeys = new Set(allowed.map(([key]) => key));
+    const optionalKeys = new Set(guard.optionalQueryKeys ?? []);
+    return allowed.every(([key,value]) => {
       const actual = url.searchParams.getAll(key);
       return actual.length === 1 && actual[0] === value;
-    });
+    }) && [...url.searchParams.keys()].every(key =>
+      (mandatoryKeys.has(key) || optionalKeys.has(key)) && url.searchParams.getAll(key).length === 1);
+
   }
   async function stop(requestId: string, code: StopCode) {
     stopCode ??= code;

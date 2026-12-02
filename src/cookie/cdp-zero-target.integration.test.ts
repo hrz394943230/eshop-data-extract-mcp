@@ -402,9 +402,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     let wrongTransactionLayer: 'modules' | 'module' | 'format' | undefined;
     let switchDashboardOnRead = false;
     let switchOnTrend = false;
-    let sourceReply: 'normal' | 'empty' | 'wrong_page' | 'wrong_shop' | 'verification' = 'normal';
+    let sourceReply: 'normal' | 'empty' | 'wrong_page' | 'wrong_shop' | 'verification' | 'risk' | 'network' = 'normal';
     let lossCategoryShop = shopId;
     let lossProductPage: number | undefined;
+    let lossReply: 'normal' | 'risk' | 'verification' | 'risk-navigation' = 'normal';
     let conversionFilterEcho: string | undefined;
     let productSellerShop = shopId;
     let productDetailReply: 'normal' | 'wrong_id' | 'navigate' | 'empty' = 'normal';
@@ -455,7 +456,26 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           const hidden = `<div style="opacity:0">${v1}</div>`;
           const homeMarkup = { v3: hidden + v3, both: v1 + v3, duplicate: v3 + v3, hidden, missing: '' };
           const markup = url.pathname === home ? homeMarkup[variant as keyof typeof homeMarkup] ?? v1 : '';
-          return void respond(`<!doctype html><title>罗盘经营报表</title>${markup}`, 200, 'text/html; charset=utf-8');
+          const nativeFetch = `<script>const originalFetch=window.fetch;
+            window.fetch=async(input,options)=>{const target=new URL(input,location.href);
+              if(target.pathname!==${JSON.stringify(lossProductsPath)}) return originalFetch(input,options);
+              for(const key of ['_lid','verifyFp','fp','msToken','a_bogus']) target.searchParams.set(key,'fixture-native-auth');
+              const mode=window.fixtureFetchMode;
+              if(mode==='changed') target.searchParams.set('page_no','99');
+              if(mode==='missing') target.searchParams.delete('page_no');
+              if(mode==='unknown') target.searchParams.set('unexpected_scope','99');
+              if(mode==='duplicate-business') target.searchParams.append('page_no',target.searchParams.get('page_no'));
+              if(mode==='duplicate-auth') target.searchParams.append('a_bogus','fixture-native-auth');
+              if(mode==='path') target.pathname='/compass_api/unknown';
+              if(mode==='method') options={...options,method:'POST'};
+              if(mode==='unmarked') options={...options,headers:{}};
+              if(mode==='fabricated') return new Response(JSON.stringify({st:0,data:[]}));
+              const response=await originalFetch(target.href,options);
+              const payload=await response.clone().json();
+              if(payload.code==='10001010A'||payload.st===600005){window.fixtureNativeReplay=true;
+                return originalFetch(target.href,options);}
+              return response;};</script>`;
+          return void respond(`<!doctype html><title>罗盘经营报表</title>${markup}${nativeFetch}`, 200, 'text/html; charset=utf-8');
         }
         if (url.pathname === '/favicon.ico') return void respond({}, 404);
         const params = Object.fromEntries(url.searchParams.entries());
@@ -485,7 +505,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
             selected_index_list: [selected('pay_cnt', '成交订单数'), selected('trans_amt', '用户支付金额')],
           });
           if (params.scene_identity === 'homepage_shop_trade_overview_v3') return void ok({ shop_id: shopId,
-            selected_index_list: [selected('pay_amt', '用户支付金额'), selected('refund_order_cnt', '退款订单数(退款时间)')],
+            selected_index_list: [selected('pay_amt', '用户支付金额'), selected('refund_order_cnt', '退款订单数(退款时间)'),
+              selected('income_amt', '成交金额'), selected('refund_amt', '成交退款金额(退款时间)')],
             index_group_list: [{ is_leaf: true, index_list: [selected('pay_ucnt', '成交人数')] }],
           });
           const data = params.scene_identity === 'homepage_core_data_qianchuan'
@@ -503,8 +524,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
               module_data: { shop_id: declaredShop('modules'), homepage_core_index: { shop_id: declaredShop('module'), compass_general_multi_index_card_value: {
                 shop_id: declaredShop('format'),
                 basic_meta: [indicator('pay_amt', '用户支付金额'), indicator('pay_ucnt', '成交人数'),
-                  indicator('refund_order_cnt', '退款订单数(退款时间)')],
-                data: [{ shop_id: responseShop, pay_amt: index(3, '22499'), pay_ucnt: index(5, 14), refund_order_cnt: index(5, 2) }],
+                  indicator('refund_order_cnt', '退款订单数(退款时间)'), { index_name: 'income_amt' }, { index_name: 'refund_amt' }],
+                data: [{ shop_id: responseShop, pay_amt: index(3, '22499'), pay_ucnt: index(5, 14), refund_order_cnt: index(5, 2),
+                  income_amt: index(3, '23500'), refund_amt: index(3, '2500') }],
               } } } };
             if (switchDashboardOnRead) return void page.Runtime.evaluate({ expression: `document.body.insertAdjacentHTML(
               'beforeend', '<main data-dynamic-module-component="main_data_dashboard_v1">经营概况</main>')`,
@@ -553,6 +575,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           { shop_id: shopId, content_type: Number(params.content_type), meta: metrics });
         }
         if (url.pathname === sourceDetailPath) {
+          if (sourceReply === 'risk') return void respond({ st: -1, code: '10001010A', msg: '当前环境存在风险，请稍后重试', data: null });
+          if (sourceReply === 'network') return void respond({ st: -1, code: 11001, msg: '当前网络不稳定，请稍后再试', data: null });
           if (sourceReply === 'verification') return void respond({ st: 0, data: { error_code: 2046 } }, 403);
           if (sourceReply === 'empty') return void ok([]);
           const name = (value: string, children?: unknown[]) => ({ compass_entrance_prd_show_name: {
@@ -584,6 +608,11 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
             { category_id: 12, category_name: token }] }] });
         }
         if (url.pathname === lossProductsPath) {
+          if (params.a_bogus !== 'fixture-native-auth') return void respond({ st: -1, code: 11001, data: null });
+          if (lossReply === 'risk-navigation') return void page.Runtime.evaluate({ expression: "history.replaceState(null, '', '#changed')" })
+            .then(() => respond({ st: -1, code: '10001010A', data: null }));
+          if (lossReply === 'risk') return void respond({ st: -1, code: '10001010A', data: null });
+          if (lossReply === 'verification') return void respond({ st: 600005, data: null });
           const product = (id: string, name: string, price: unknown) => ({
             product_id: { value: { unit: 1, value_str: id } }, product_name: { value: { unit: 'str', value_str: name } },
             product_price: { value: price },
@@ -718,11 +747,13 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         start_date: '2026-11-27', end_date: '2026-11-27', latest_available_date: '2026-11-27', metrics: [
           { code: 'pay_amt', label: '用户支付金额', unit: 'currency_fen', value: 22499, value_text: null },
           { code: 'refund_order_cnt', label: '退款订单数(退款时间)', unit: 'number', value: 2, value_text: null },
+          { code: 'income_amt', label: '成交金额', unit: 'currency_fen', value: 23500, value_text: null },
+          { code: 'refund_amt', label: '成交退款金额(退款时间)', unit: 'currency_fen', value: 2500, value_text: null },
         ] });
       expect(lastRequest(datePath)).toEqual({ data_type: 'shop_transaction_overview_v3', path: home });
       expect(lastRequest(configPath)).toEqual({ scene_identity: 'homepage_shop_trade_overview_v3' });
       expect(lastRequest(transactionV3Path)).toEqual({ begin_date: reportDate('2026-11-27'), end_date: reportDate('2026-11-27'),
-        date_type: '20', operate_type: '1', index_selected: 'pay_amt,refund_order_cnt', activity_id: '' });
+        date_type: '20', operate_type: '1', index_selected: 'pay_amt,refund_order_cnt,income_amt,refund_amt', activity_id: '' });
       for (const layer of ['modules', 'module', 'format'] as const) {
         wrongTransactionLayer = layer;
         const rejected = await call(transactionTool);
@@ -828,6 +859,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(resultCode(await call(sourceDetailTool, videoArgs))).toBe('PLATFORM_VERIFICATION');
       expect(requests.at(-1)?.route).toBe(sourceDetailPath);
 
+      sourceReply = 'risk';
+      expect(resultCode(await call(sourceDetailTool, videoArgs))).toBe('PLATFORM_RISK_CONTROL');
+      expect(requests.at(-1)?.route).toBe(sourceDetailPath);
+      sourceReply = 'network';
+      expect(resultCode(await call(sourceDetailTool, videoArgs))).toBe('PAGE_READ_FAILED');
+
       const totalLoss = await call(lossSummaryTool, { period: 'last_7_days' });
       expect(totalLoss.structuredContent).toMatchObject({ ...scope, status: 'results', start_date: '2026-11-20', end_date: '2026-11-26',
         metric: { code: 'flow_out_ucnt', unit: 'number', value: 0 },
@@ -846,6 +883,20 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         }] });
       expect(lastRequest(lossProductsPath)).toMatchObject({ page_no: '2', page_size: '5', category_id_selected: '900719925474099309',
         sort_field: 'flow_out_ucnt', is_asc: 'true' });
+      expect(JSON.stringify(products)).not.toContain('fixture-native-auth');
+      expect(businessHeaders.every(headers => !('x-eshop-cdp-read' in headers))).toBe(true);
+      for (const mode of ['changed', 'missing', 'unknown', 'duplicate-business', 'duplicate-auth', 'path', 'method', 'unmarked', 'fabricated']) {
+        await page.Runtime.evaluate({ expression: `window.fixtureFetchMode=${JSON.stringify(mode)}` });
+        expect(resultCode(await call(lossProductsTool, lossArgs)), mode).toBe('PAGE_READ_FAILED');
+      }
+      await page.Runtime.evaluate({ expression: 'window.fixtureFetchMode=undefined' });
+      for (const reply of ['risk', 'verification', 'risk-navigation'] as const) {
+        lossReply = reply;
+        expect(resultCode(await call(lossProductsTool, lossArgs))).toBe(reply === 'verification' ? 'PLATFORM_VERIFICATION' : 'PLATFORM_RISK_CONTROL');
+        expect((await page.Runtime.evaluate({ expression: 'Boolean(window.fixtureNativeReplay)', returnByValue: true })).result.value).toBe(false);
+      }
+      await page.Runtime.evaluate({ expression: "history.replaceState(null, '', location.pathname)" });
+      lossReply = 'normal';
       expect(JSON.stringify(categories)).not.toContain(token);
       const beforeUnknownCategory = requests.length;
       expect(resultCode(await call(lossProductsTool, { category_ids: ['99'] }))).toBe('REPORT_FILTER_INVALID');
@@ -1029,6 +1080,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     let reply: 'normal' | 'empty' | 'verification' | 'wrong_page' = 'normal';
     let videoScopeEcho: string | undefined;
     let liveRoomAuthor = authorId;
+    let historicalRoomShape: 'room_info' | 'room' | 'ambiguous' | 'missing' | 'empty' | 'mixed' = 'room_info';
+    let historicalMeta: 'full' | 'names' | 'unknown_duplicate' | 'unsafe' | 'ordered' = 'full';
     let roomShop: string | undefined;
     let recentTableShop: string | undefined;
     let roomReportLayer: 'module_data' | 'module' | 'cell_info' | 'room_info' | undefined;
@@ -1124,15 +1177,29 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
             }] } } } });
         }
         if (url.pathname === liveRoomsPath) {
-          return void ok({ shop_id: responseShop, a_type: query.a_type, module_data: { shop_id: layeredRoomShop('module_data'),
-            shop_live_list_room_detail: { shop_id: layeredRoomShop('module'), compass_general_table_value: {
-            basic_meta: [{ index_name: 'watch_cnt', index_display: '观看次数' }, { index_name: 'pay_amt', index_display: '用户支付金额' }],
-            data: [{ cell_info: { shop_id: layeredRoomShop('cell_info'), room_info: { shop_id: layeredRoomShop('room_info'),
-              room: { shop_id: roomShop, live_room_id: liveId, live_room_title: '历史场次', live_status: 2,
-              live_start_ts: start, live_end_ts: end, live_duration: 3600, author: { author_id: liveRoomAuthor, short_id: 'abc123' },
-            } }, watch_cnt: { cell_type: 2, index_values: { value: { unit: 5, value: 0 } } } } }],
-            page_result: { page_no: query.page_no, page_size: 10, total: 11 },
-          } } } });
+          const room = { shop_id: roomShop, live_room_id: historicalRoomShape === 'missing' ? undefined : liveId,
+            live_room_title: '历史场次', live_status: 2, live_start_ts: start, live_end_ts: end, live_duration: 3600,
+            author: { author_id: liveRoomAuthor, short_id: 'abc123' } };
+          const cell_info = { shop_id: layeredRoomShop('cell_info'),
+            [historicalRoomShape === 'room' ? 'room' : 'room_info']: { shop_id: layeredRoomShop('room_info'), room },
+            ...(historicalRoomShape === 'ambiguous' && { room: { room: { ...room, live_room_id: '900719925474099399' } } }),
+            watch_cnt: { cell_type: 2, index_values: { value: { unit: 5, value: 0 } } },
+            ...(historicalMeta === 'ordered' && { pay_amt: { cell_type: 2, index_values: { value: { unit: 3, value: 19900 } } } }) };
+          const data = historicalRoomShape === 'empty' ? [] : [{ cell_info },
+            ...(historicalRoomShape === 'mixed' ? [{ cell_info: { room: { room: {} } } }] : [])];
+          const payload = { st: 0, data: { shop_id: responseShop, a_type: query.a_type,
+            module_data: { shop_id: layeredRoomShop('module_data'), shop_live_list_room_detail: {
+              shop_id: layeredRoomShop('module'), compass_general_table_value: {
+                basic_meta: historicalMeta === 'full'
+                  ? [{ index_name: 'watch_cnt', index_display: '观看次数' }, { index_name: 'pay_amt', index_display: '用户支付金额' }]
+                  : historicalMeta === 'ordered' ? [{ index_name: 'pay_amt' }, { index_name: 'watch_cnt' }, { index_name: 'watch_cnt' }]
+                  : historicalMeta === 'unknown_duplicate' ? [{ index_name: 'unknown_code' }, { index_name: 'watch_cnt' }, { index_name: 'watch_cnt' }]
+                  : [{ index_name: 'watch_cnt', ...(historicalMeta === 'unsafe' && { index_display: token }) }, { index_name: 'pay_amt' }],
+                data, page_result: { page_no: query.page_no, page_size: 10, total: historicalRoomShape === 'empty' ? 0 : historicalRoomShape === 'mixed' ? 12 : 11 },
+              },
+            } },
+          } };
+          return void respond(JSON.stringify(payload).replace(`"live_room_id":"${liveId}"`, `"live_room_id":${liveId}`));
         }
         if (url.pathname === videoPath) {
           return void ok({ shop_id: responseShop, account_type: videoScopeEcho ?? query.account_type, cart_type: query.cart_type,
@@ -1252,6 +1319,29 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(lastLiveQuery(videoConfig)).toEqual({ scene_identity: 'live_overview_live_list' });
       expect(lastLiveQuery(videoDates)).toEqual({ data_type: 'live_overview_live_list', path: live });
       expect(lastLiveQuery(liveRoomsPath)).toMatchObject({ a_type: '1', author_id: authorId, page_no: '2', sort_field: 'live_start_ts', is_asc: 'true' });
+      historicalRoomShape = 'room';
+      expect((await call(history, historyArgs)).structuredContent).toEqual(historic.structuredContent);
+      for (const meta of ['names', 'unknown_duplicate'] as const) {
+        historicalMeta = meta;
+        expect((await call(history, historyArgs)).structuredContent).toEqual(historic.structuredContent);
+      }
+      historicalMeta = 'ordered';
+      expect((await call(history, historyArgs)).structuredContent).toMatchObject({ rooms: [{ metrics: [
+        { code: 'pay_amt', label: '用户支付金额', unit: 'currency_fen', value: 19900 },
+        { code: 'watch_cnt', label: '观看次数', unit: 'number', value: 0 },
+      ] }] });
+      historicalMeta = 'unsafe';
+      const unsafeMeta = await call(history, historyArgs);
+      expect(unsafeMeta.structuredContent).toMatchObject({ rooms: [{ metrics: [] }] });
+      expect(JSON.stringify(unsafeMeta)).not.toContain(token);
+      historicalMeta = 'names';
+      for (const shape of ['ambiguous', 'missing', 'mixed'] as const) {
+        historicalRoomShape = shape;
+        expect(resultCode(await call(history, historyArgs)), shape).toBe('PAGE_READ_FAILED');
+      }
+      historicalRoomShape = 'empty';
+      expect((await call(history, historyArgs)).structuredContent).toMatchObject({ status: 'empty', rooms: [] });
+      historicalRoomShape = 'room';
       reply = 'normal';
       for (const layer of ['module_data', 'module', 'cell_info', 'room_info'] as const) {
         roomReportLayer = layer;
@@ -11757,7 +11847,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     }
   }, 25_000);
 
-  it('读取罗盘经营版当前商品榜单和已加载分页', async () => {
+  it.each(['ecom', 'aurora'])('读取罗盘经营版当前商品榜单和已加载分页（%s组件）', async (componentPrefix) => {
     const origin = 'https://compass.jinritemai.com';
     const rankPath = '/shop/chance/product-rank';
     const accountPath = '/ecomauth/loginv1/get_account_info';
@@ -11795,9 +11885,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           <button role="tab" aria-selected="true">${active}</button><button role="tab" aria-selected="false">直播榜</button>
           <div class="datePicker-VHnAy2">${dateControl}</div>
         </div><div class="filterArea-xjtmjq">${filters}</div></div><div class="rankContent-tmzPMF">${body}</div></div>
-        <table><tr><th>商品</th></tr><tr><td>旁路商品</td></tr></table></main>`;
+        <table><tr><th>商品</th></tr><tr><td>旁路商品</td></tr></table></main>`.replace(/\becom-/g, componentPrefix + '-').replaceAll('aurora-select-selection-item', 'aurora-select-content-value');
     }
-    const dataDir = path.join(profileDir, 'compass-product-ranking-mcp');
+    const dataDir = path.join(profileDir, 'compass-product-ranking-mcp-' + componentPrefix);
     const target = await CDP.New({ port, url: 'about:blank' });
     const page = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'compass-rank-test', version: '1.0.0' });
@@ -11876,6 +11966,52 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       '<div class="ecom-dorami-date-picker-picker-display">近7日</div>');
       expect((await read()).structuredContent).toMatchObject({ status: 'results', period_text: '近7日', start_date: null, end_date: null,
         pagination: { page: 3, total: null, has_next: false }, rows: [{ rank: 21, item_id: item }] });
+      // Sticky edge cells may have clipped borders while all label glyphs remain visible.
+      await render(rankTable.replace('<div><table>', '<div style="overflow:hidden"><table>')
+        .replace('<th>排名</th>', '<th style="position:relative;left:-4px;padding-left:12px">排名</th>'));
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', rows: [{ item_id: item, rank: 1 }] });
+      const ellipsisName = rankTable.replace('class="name-_RjZ_K"',
+        'class="name-_RjZ_K" style="width:18px;font-size:12px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"');
+      await render(ellipsisName);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', rows: [{ item_id: item, item_name: '榜样商品' }] });
+      await render(ellipsisName.replace('榜样商品', '榜样商品' + cookie));
+      const secretName = await read();
+      expect(JSON.stringify(secretName)).not.toContain(cookie);
+      expect((secretName.structuredContent as { rows: unknown[] }).rows).toEqual([]);
+      for (const rejectedName of [
+        ellipsisName.replace('line-height:20px;', 'line-height:normal;'),
+        ellipsisName.replace('width:18px;', 'box-sizing:border-box;height:20px;padding:8px 0;width:18px;'),
+        ellipsisName.replace('width:18px;', 'height:1px;line-height:20px;width:18px;'),
+        ellipsisName.replace('<td><div class="name-_RjZ_K"', '<td><div style="width:1px;overflow:hidden"><div class="name-_RjZ_K"')
+          .replace('榜样商品</div>', '榜样商品</div></div>'),
+        ellipsisName.replace('<td><div class="name-_RjZ_K"', '<td><div style="height:1px;overflow:hidden"><div class="name-_RjZ_K"')
+          .replace('榜样商品</div>', '榜样商品</div></div>'),
+      ]) {
+        await render(rejectedName);
+        expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      }
+      const categoryValue = '家居 / 家居用品';
+      const categoryLeaf = '<div class="aurora-select-content-value" title="' + categoryValue +
+        '" style="width:18px;font-size:12px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + categoryValue + '</div>';
+      for (const [leaf, expected] of [
+        [categoryLeaf, categoryValue],
+        [categoryLeaf.replace('line-height:20px;', 'line-height:normal;'), null],
+        [categoryLeaf.replace('width:18px;', 'box-sizing:border-box;height:20px;padding:8px 0;width:18px;'), null],
+        [categoryLeaf.replace(categoryValue + '</div>', '<span hidden>' + categoryValue + '</span></div>'), null],
+        [categoryLeaf.replace('width:18px;', 'color:transparent;width:18px;'), null],
+        [categoryLeaf.replace('width:18px;', 'clip-path:inset(0 50%);width:18px;'), null],
+        [categoryLeaf.replace('text-overflow:ellipsis;', ''), null],
+        [categoryLeaf.replace('width:18px;', 'height:1px;line-height:20px;width:18px;'), null],
+        ['<div style="width:1px;overflow:hidden">' + categoryLeaf + '</div>', null],
+        ['<div style="height:1px;overflow:hidden">' + categoryLeaf + '</div>', null],
+        [categoryLeaf.replace('title="' + categoryValue + '"', 'title="其他类目"'), null],
+      ]) {
+        await render(rankTable);
+        await page.Runtime.evaluate({ expression: `document.querySelector('.filterItem-_rK5gf > div:nth-child(2)').innerHTML = ${JSON.stringify(leaf)}` });
+        expect((await read()).structuredContent).toMatchObject({ filters: { industry_category: expected } });
+      }
+      await render(ellipsisName.replace('width:18px;', 'display:none;width:18px;'));
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
       const clippedTable = rankTable.replaceAll('<div><table>', '<div style="width:280px;overflow:hidden"><table style="width:550px;table-layout:fixed">');
       await render(clippedTable);
       expect((await read()).structuredContent).toMatchObject({ status: 'results',
@@ -12007,7 +12143,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await page.close();
       await CDP.Close({ port, id: target.id });
     }
-  }, 20_000);
+  }, 40_000);
 
   it('通过共用商家会话读取罗盘活动目录和店铺概览', async () => {
     const origin = 'https://compass.jinritemai.com';

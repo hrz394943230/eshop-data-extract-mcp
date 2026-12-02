@@ -63,10 +63,10 @@ const secondsPerDay = 86_400;
 const transactionIndicators: Record<string, string> = {
   pay_amt: '用户支付金额', pay_cnt: '成交订单数', pay_ucnt: '成交人数', per_usr_pay_amt: '客单价',
   product_show_ucnt: '商品曝光人数', product_click_ucnt: '商品点击人数',
-  refund_amt: '退款金额(退款时间)', refund_amt_pay_time: '退款金额(支付时间)',
+  refund_amt: '成交退款金额(退款时间)', refund_amt_pay_time: '退款金额(支付时间)',
   rfndsuc_amt: '退款金额(退款时间)', rfndsuc_amt_pay_time: '退款金额(支付时间)',
   refund_order_cnt: '退款订单数(退款时间)', refund_order_cnt_pay_time: '退款订单数(支付时间)',
-  income_amt: '用户支付金额', pay_qc_plat_coupon_amt: '千川智能优惠券金额', pay_plat_cost_amt: '电商平台补贴金额',
+  income_amt: '成交金额', pay_qc_plat_coupon_amt: '千川智能优惠券金额', pay_plat_cost_amt: '电商平台补贴金额',
   deposit_pay_amt: '预售定金', refund_amt_rate: '退款率(支付时间)', refund_cnt: '退款订单数(退款时间)',
   product_click_show_ratio: '商品点击率(次数)', product_pay_click_ratio: '商品点击-成交转化率(次数)',
   saling_refund_amt_rate: '发货前退款率', saled_and_return_refund_amt_rate: '发货后退款率',
@@ -171,14 +171,18 @@ function verifyReport(envelope: Record<string, unknown>, shopId: string, query?:
 }
 
 type Indicator = { code: string; label: string };
-function indicators(items: unknown[], clean: CleanText, source: 'config' | Report = 'config'): Indicator[] {
+function indicators(items: unknown[], clean: CleanText, source: 'config' | Report = 'config', configured: readonly Indicator[] = []): Indicator[] {
   const unique = new Map<string, string>();
   for (const item of items) {
     const entry = record(item);
     const code = safeText(source === 'config' ? entry?.index_code : source === 'transactions'
       ? entry?.data_key ?? entry?.index_name : entry?.index_name, clean, 64);
     const label = safeText(source === 'config' ? entry?.index_name : entry?.index_display, clean) ??
-      (source === 'transactions' && code && Object.hasOwn(transactionIndicators, code) ? transactionIndicators[code] : null);
+      (source === 'transactions' && code && Object.hasOwn(transactionIndicators, code) ? transactionIndicators[code] : null) ??
+      // Some report metadata only names the code. Reuse this scene's verified selected label,
+      // but never replace an explicitly supplied invalid or redacted report label.
+      (source !== 'config' && entry?.index_display === undefined && code
+        ? safeText(configured.find(metric => metric.code === code)?.label, clean) : null);
     if (code && label && compassMetricCode.test(code) && !unique.has(code)) unique.set(code, label);
   }
   if (unique.size > 80) throw new CdpPageError('PAGE_RESULT_TOO_LARGE');
@@ -982,7 +986,10 @@ function liveAccountScope(author: Record<string, unknown> | undefined) {
 }
 
 function historicalLiveRoom(cells: Record<string, unknown> | undefined, shopId: string, clean: CleanText) {
-  const info = reportPart(cells?.room_info, shopId);
+  // Both published table schemas wrap the same room entity under one explicit cell.
+  const containers = [cells?.room_info, cells?.room].filter(value => value !== undefined);
+  if (containers.length > 1) throw new CdpPageError('PAGE_READ_FAILED');
+  const info = reportPart(containers[0], shopId);
   const room = reportPart(info?.room, shopId);
   if (!room) return null;
   const id = cleanIdentifier(room.live_room_id, clean);
@@ -1188,7 +1195,7 @@ export async function listCompassLiveRoomReports(page: PageProbe, shopId: string
   const items = list(table?.data);
   const meta = table?.basic_meta ?? table?.meta;
   if (items.length && !Array.isArray(meta)) throw new CdpPageError('PAGE_READ_FAILED');
-  const effective = indicators(list(meta), clean, 'traffic').filter(metric => available.some(config => config.code === metric.code));
+  const effective = indicators(list(meta), clean, 'traffic', available).filter(metric => available.some(config => config.code === metric.code));
   const pagination = readReportPagination({ page_result: table?.page_result ?? record(response.data)?.page_result ?? response.page_result },
     items.length, shopId, params, pageNumber, 10);
   const rooms = items.flatMap(item => {
@@ -1197,7 +1204,8 @@ export async function listCompassLiveRoomReports(page: PageProbe, shopId: string
     verifyReport(row, shopId, params);
     const cells = reportPart(row.cell_info, shopId);
     const room = historicalLiveRoom(cells, shopId, clean);
-    if (!room) return [];
+    // Nonempty source rows with unknown identities are schema failures, not an empty report.
+    if (!room) throw new CdpPageError('PAGE_READ_FAILED');
     if (scope.author_id && room.author?.id && room.author.id !== scope.author_id) throw new CdpPageError('IDENTITY_MISMATCH');
     return [{ ...room, metrics: reportMetrics(effective, row, clean, 'traffic') }];
   });
