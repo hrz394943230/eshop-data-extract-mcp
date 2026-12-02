@@ -1,4 +1,4 @@
-import { assertMerchantPageAccessNotice, assertPlatformVerifiedMerchantDom } from './merchant-page.js';
+import { assertMerchantPageAccessNotice, assertPlatformVerifiedMerchantDom, visibleFunctions } from './merchant-page.js';
 import { browserHasVerificationNotice, browserHasVerificationPayload, CdpPageError,
   isBrowserOpaqueRedirect, isBrowserVerificationResult, isPlatformVerification } from './page-errors.js';
 import type { PageDefinition, PageIdentity, PageProbe } from './page-session.js';
@@ -6,7 +6,7 @@ import type { PageDefinition, PageIdentity, PageProbe } from './page-session.js'
 export const fxgOrigin = 'https://fxg.jinritemai.com';
 const profileUrl = new URL('/common/index/index?appid=1', fxgOrigin);
 export const fxgInventorySurface = {
-  paths:['/ffa/g/stock-manage/list'],
+  paths:['/ffa/g/stock-manage/list','/ffa/morder/stock-manage/list'],
   requests:['/stock/index/list_new'],
   client:{appid:'1',_bid:'ffa_goods'},
 } as const;
@@ -15,7 +15,8 @@ export const fxgAftersaleSurface = {
   requests:['/shopuser/aftersale/getAfterSaleListShowConfig','/after_sale/pc/list'],
   client:{appid:'1',_bid:'ffa_aftersale',aid:'4272',aftersale_platform_source:'fxg'},
 } as const;
-type Surface = typeof fxgInventorySurface | typeof fxgAftersaleSurface;
+const fxgHomeSurface = { paths: ['/ffa/mshop/homepage/index'], requests: [], client: { appid: '1' } } as const;
+type Surface = typeof fxgInventorySurface | typeof fxgAftersaleSurface | typeof fxgHomeSurface;
 
 function pagePaths(surface: Surface) {
   return surface.paths.flatMap(path => [path,path+'/']);
@@ -24,7 +25,7 @@ export function isFxgSurface(url: URL, surface: Surface) {
   return url.origin === fxgOrigin && !url.username && !url.password && pagePaths(surface).includes(url.pathname);
 }
 function fxgSurface(url: URL) {
-  return [fxgInventorySurface,fxgAftersaleSurface].find(surface => isFxgSurface(url,surface));
+  return [fxgInventorySurface,fxgAftersaleSurface,fxgHomeSurface].find(surface => isFxgSurface(url,surface));
 }
 function requestUrls(surface?: Surface) {
   return [profileUrl.origin + profileUrl.pathname,...(surface?.requests ?? []).map(path => fxgOrigin + path)];
@@ -168,6 +169,16 @@ export function fxgShopPageDefinition(base: PageDefinition): PageDefinition {
       const href = await page.evaluate('location.href');
       const surface = typeof href === 'string' ? fxgSurface(new URL(href)) : undefined;
       if (!surface) return base.identify(page);
+      if (new URL(href as string).pathname.replace(/\/$/,'') === '/ffa/morder/stock-manage/list') {
+        const denied = await page.evaluate(`(() => {
+          ${visibleFunctions}
+          return [...document.querySelectorAll('[class*="noAuthWrapper"] [class*="headerTitle"]')]
+            .some(node => visible(node) && node.textContent.trim() === '抱歉，你所属的岗位没有访问该页面的权限');
+        })()`);
+        if (denied) throw new CdpPageError('PERMISSION_DENIED');
+        // A readable sample of the new inventory application is still required.
+        throw new CdpPageError('PAGE_UNSUPPORTED');
+      }
       await requireSameFxgCookies(page,surface);
       const profile = await request(page,surface,null,'',1000);
       const accountId = fxgId(profile.accountId);
