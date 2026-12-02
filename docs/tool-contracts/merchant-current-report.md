@@ -1420,7 +1420,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-历史场次兼容原生 `cell_info.room_info.room` 与 `cell_info.room.room` 两种明确房间结构，均保留长 ID 精度、店铺和作者核对。两容器同时存在或非空行缺少可靠房间身份时返回 `PAGE_READ_FAILED`，不把无法解析的原始行误报为 `empty`。
+历史场次兼容原生 `cell_info.room_info.room` 与 `cell_info.room.room` 两种明确房间结构，均保留长 ID 精度、店铺和作者核对。两容器同时存在或非空行缺少可靠房间身份时返回 `PAGE_READ_FAILED`，不把无法解析的原始行误报为 `empty`。场次元数据缺少展示名时，仅按精确指标编码复用同一场景已核验且已清洗的已选指标标签，保留元数据顺序、原始单位和值；未知编码不加入，显式无效或脱敏标签不回填。
 
 `douyin_compass_get_live_overview_metrics` 返回范围字段、`metrics` 与 `trend_metrics`。`metrics` 是核心指标的 `code`、`label`、`unit`、`value` 及 `value_text`。`trend_metrics` 含平台开放的 `code` 和 `label`。金额以分表示，比例用小数。值缺失为 `null`，明确的零值保留。
 

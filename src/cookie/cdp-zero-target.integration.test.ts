@@ -1081,6 +1081,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     let videoScopeEcho: string | undefined;
     let liveRoomAuthor = authorId;
     let historicalRoomShape: 'room_info' | 'room' | 'ambiguous' | 'missing' | 'empty' | 'mixed' = 'room_info';
+    let historicalMeta: 'full' | 'names' | 'unknown_duplicate' | 'unsafe' | 'ordered' = 'full';
     let roomShop: string | undefined;
     let recentTableShop: string | undefined;
     let roomReportLayer: 'module_data' | 'module' | 'cell_info' | 'room_info' | undefined;
@@ -1182,13 +1183,18 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           const cell_info = { shop_id: layeredRoomShop('cell_info'),
             [historicalRoomShape === 'room' ? 'room' : 'room_info']: { shop_id: layeredRoomShop('room_info'), room },
             ...(historicalRoomShape === 'ambiguous' && { room: { room: { ...room, live_room_id: '900719925474099399' } } }),
-            watch_cnt: { cell_type: 2, index_values: { value: { unit: 5, value: 0 } } } };
+            watch_cnt: { cell_type: 2, index_values: { value: { unit: 5, value: 0 } } },
+            ...(historicalMeta === 'ordered' && { pay_amt: { cell_type: 2, index_values: { value: { unit: 3, value: 19900 } } } }) };
           const data = historicalRoomShape === 'empty' ? [] : [{ cell_info },
             ...(historicalRoomShape === 'mixed' ? [{ cell_info: { room: { room: {} } } }] : [])];
           const payload = { st: 0, data: { shop_id: responseShop, a_type: query.a_type,
             module_data: { shop_id: layeredRoomShop('module_data'), shop_live_list_room_detail: {
               shop_id: layeredRoomShop('module'), compass_general_table_value: {
-                basic_meta: [{ index_name: 'watch_cnt', index_display: '观看次数' }, { index_name: 'pay_amt', index_display: '用户支付金额' }],
+                basic_meta: historicalMeta === 'full'
+                  ? [{ index_name: 'watch_cnt', index_display: '观看次数' }, { index_name: 'pay_amt', index_display: '用户支付金额' }]
+                  : historicalMeta === 'ordered' ? [{ index_name: 'pay_amt' }, { index_name: 'watch_cnt' }, { index_name: 'watch_cnt' }]
+                  : historicalMeta === 'unknown_duplicate' ? [{ index_name: 'unknown_code' }, { index_name: 'watch_cnt' }, { index_name: 'watch_cnt' }]
+                  : [{ index_name: 'watch_cnt', ...(historicalMeta === 'unsafe' && { index_display: token }) }, { index_name: 'pay_amt' }],
                 data, page_result: { page_no: query.page_no, page_size: 10, total: historicalRoomShape === 'empty' ? 0 : historicalRoomShape === 'mixed' ? 12 : 11 },
               },
             } },
@@ -1315,6 +1321,20 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(lastLiveQuery(liveRoomsPath)).toMatchObject({ a_type: '1', author_id: authorId, page_no: '2', sort_field: 'live_start_ts', is_asc: 'true' });
       historicalRoomShape = 'room';
       expect((await call(history, historyArgs)).structuredContent).toEqual(historic.structuredContent);
+      for (const meta of ['names', 'unknown_duplicate'] as const) {
+        historicalMeta = meta;
+        expect((await call(history, historyArgs)).structuredContent).toEqual(historic.structuredContent);
+      }
+      historicalMeta = 'ordered';
+      expect((await call(history, historyArgs)).structuredContent).toMatchObject({ rooms: [{ metrics: [
+        { code: 'pay_amt', label: '用户支付金额', unit: 'currency_fen', value: 19900 },
+        { code: 'watch_cnt', label: '观看次数', unit: 'number', value: 0 },
+      ] }] });
+      historicalMeta = 'unsafe';
+      const unsafeMeta = await call(history, historyArgs);
+      expect(unsafeMeta.structuredContent).toMatchObject({ rooms: [{ metrics: [] }] });
+      expect(JSON.stringify(unsafeMeta)).not.toContain(token);
+      historicalMeta = 'names';
       for (const shape of ['ambiguous', 'missing', 'mixed'] as const) {
         historicalRoomShape = shape;
         expect(resultCode(await call(history, historyArgs)), shape).toBe('PAGE_READ_FAILED');

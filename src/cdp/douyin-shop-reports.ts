@@ -171,14 +171,18 @@ function verifyReport(envelope: Record<string, unknown>, shopId: string, query?:
 }
 
 type Indicator = { code: string; label: string };
-function indicators(items: unknown[], clean: CleanText, source: 'config' | Report = 'config'): Indicator[] {
+function indicators(items: unknown[], clean: CleanText, source: 'config' | Report = 'config', configured: readonly Indicator[] = []): Indicator[] {
   const unique = new Map<string, string>();
   for (const item of items) {
     const entry = record(item);
     const code = safeText(source === 'config' ? entry?.index_code : source === 'transactions'
       ? entry?.data_key ?? entry?.index_name : entry?.index_name, clean, 64);
     const label = safeText(source === 'config' ? entry?.index_name : entry?.index_display, clean) ??
-      (source === 'transactions' && code && Object.hasOwn(transactionIndicators, code) ? transactionIndicators[code] : null);
+      (source === 'transactions' && code && Object.hasOwn(transactionIndicators, code) ? transactionIndicators[code] : null) ??
+      // Some report metadata only names the code. Reuse this scene's verified selected label,
+      // but never replace an explicitly supplied invalid or redacted report label.
+      (source !== 'config' && entry?.index_display === undefined && code
+        ? safeText(configured.find(metric => metric.code === code)?.label, clean) : null);
     if (code && label && compassMetricCode.test(code) && !unique.has(code)) unique.set(code, label);
   }
   if (unique.size > 80) throw new CdpPageError('PAGE_RESULT_TOO_LARGE');
@@ -1191,7 +1195,7 @@ export async function listCompassLiveRoomReports(page: PageProbe, shopId: string
   const items = list(table?.data);
   const meta = table?.basic_meta ?? table?.meta;
   if (items.length && !Array.isArray(meta)) throw new CdpPageError('PAGE_READ_FAILED');
-  const effective = indicators(list(meta), clean, 'traffic').filter(metric => available.some(config => config.code === metric.code));
+  const effective = indicators(list(meta), clean, 'traffic', available).filter(metric => available.some(config => config.code === metric.code));
   const pagination = readReportPagination({ page_result: table?.page_result ?? record(response.data)?.page_result ?? response.page_result },
     items.length, shopId, params, pageNumber, 10);
   const rooms = items.flatMap(item => {
