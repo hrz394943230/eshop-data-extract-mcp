@@ -74,7 +74,7 @@ function requestExpression(request?: DmpRequest, expectedIdentity?: PageIdentity
       }
       const reason = reported.filter(value => typeof value === 'string').join(' ');
       if (/LOGIN|SESSION|CSRF|DMP_AVAILABLE_USER|登录/i.test(reason)) return 'auth';
-      if (/PERMISSION|权限|未授权/i.test(reason)) return 'permission';
+      if (/PERMISSION|权限|未授权|数据集未向商家开放/i.test(reason)) return 'permission';
       if (failed) return 'failed';
     }
     async function read(url, options) {

@@ -15243,6 +15243,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         { status: 200, body: { info: { ok: false }, data: { url: 'https://sec.taobao.com/verify' } }, code: 'PLATFORM_VERIFICATION' },
         { status: 200, body: { success: false, errorCode: 'SESSION_EXPIRED', data: null }, code: 'AUTH_EXPIRED' },
         { status: 403, body: { success: false, code: 'PERMISSION_DENIED', data: null }, code: 'PERMISSION_DENIED' },
+        { status: 200, body: { info: { ok: false, code: 1, message: '当前数据集未向商家开放' } }, code: 'PERMISSION_DENIED' },
       ];
       for (const errorCase of errorCases) {
         reportError = errorCase;
@@ -15417,6 +15418,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       { optionValue: 'unlabeled', rate: 0.55 },
     ] };
     const audiencePeerItem = '9007199254742017';
+    let itemCoverageSelection = false;
     const audienceMainCategory = '9007199254740993';
     const audiencePeerCategory = '9007199254742018';
     const audiencePeerSeed = { selectTagOptionSet: [
@@ -15705,7 +15707,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         if (url.pathname === audiencePath + '/crowd') {
           const filters = JSON.parse(request.postData ?? '{}');
           if ((filters.type === '1' && (filters.subjectId === audiencePeerCategory || filters.channelBehaviorList?.[0]?.channelValue === 'app')) ||
-              (filters.type === '3' && filters.subjectId === audiencePeerItem)) {
+              (filters.type === '3' && (filters.subjectId === audiencePeerItem || itemCoverageSelection))) {
             return void json(200, { info: { ok: true }, data: { selectTagOptionSet: audiencePeerSeed } });
           }
           if (filters.type === '1') return void json(200, { info: { ok: true }, data: audienceSelectionReply });
@@ -17844,8 +17846,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(jsonContent(await call('dmp_insight_get_crowd_analysis', legacyArgs))).toEqual({
         portraitLatestDay: { latestDate: '2026-10-02' }, featureLatestDay: { latestDate: '2026-10-01' },
         portraitChannels: emptyReport, compareChannels: emptyReport, crowd: { list: [{ name: '商品详情浏览人群', unknownField }] },
-        coverage: { code: 'PERMISSION_DENIED', error: expect.any(String) }, feature: featureFixture,
+        coverage: { code: 'PAGE_READ_FAILED', error: expect.any(String) }, feature: featureFixture,
       });
+      itemCoverageSelection = true;
+      const selectedCoverage = jsonContent(await call('dmp_insight_get_crowd_analysis', legacyArgs));
+      expect(selectedCoverage.coverage).toEqual(audiencePeerCoverage);
+      itemCoverageSelection = false;
       const beforeLegacyKeywords = observed.length;
       expect(jsonContent(await call('dmp_insight_get_keyword_analysis', legacyArgs))).toEqual({
         dateRange: { minDate: '2026-09-28', maxDate: '2026-10-02' }, deliveredKeywords: keywordPageFixture,
