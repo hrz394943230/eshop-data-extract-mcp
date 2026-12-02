@@ -1136,6 +1136,8 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘店铺成交与商品流量
 
+金额指标按平台编码区分：`income_amt` 为成交金额，`pay_amt` 为用户支付金额；`refund_amt` 为成交退款金额（退款时间），`rfndsuc_amt` 为退款金额（退款时间）。金额保留 `currency_fen` 单位，展示人民币元时除以 100。2026-12-02 授权新版首页核对了这些字段的昨日金额；编码与数值保持不变，仅纠正无展示名时的标签回退，避免把不同口径误认为同一指标。
+
 在项目管理的 Chrome 中打开罗盘经营首页或商品流量分析页，选择店铺，通过 `merchant_platform_login` 登记 `douyin_compass` 会话。工具与活动大屏和商品榜单共用店铺及 Cookie 快照，各自选择匹配的报表标签。新报表路径的 Cookie 与本机快照不一致时，在对应标签重新登记。 [罗盘经营首页](https://compass.jinritemai.com/shop) · [商品流量分析](https://compass.jinritemai.com/shop/commodity/traffic-analysis)
 
 三个工具的最小请求是 `{}`。可传 `tab_id` 指定对应报表标签。`period` 可选 `last_day`、`last_7_days`、`last_30_days`，默认 `last_day`。也可成对提供 `start_date`、`end_date` 指定同一自然日或获该报表支持的自定义范围。明确日期使用 `YYYY-MM-DD`，与 `period` 二选一。统计日按北京时间计算。自定义范围的人数指标按平台规则逐日相加。各报表独立查询可用日期和周期，越界或平台未开放的周期返回 `REPORT_FILTER_INVALID`。 [经营首页周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=homepage_core_data_qianchuan&path=%2Fshop) · [新版经营首页周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=shop_transaction_overview_v3&path=%2Fshop) · [商品流量周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=product_flow_analysis&path=%2Fshop%2Fcommodity%2Ftraffic-analysis)

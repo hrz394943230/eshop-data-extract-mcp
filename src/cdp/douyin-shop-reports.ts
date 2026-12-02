@@ -63,10 +63,10 @@ const secondsPerDay = 86_400;
 const transactionIndicators: Record<string, string> = {
   pay_amt: '用户支付金额', pay_cnt: '成交订单数', pay_ucnt: '成交人数', per_usr_pay_amt: '客单价',
   product_show_ucnt: '商品曝光人数', product_click_ucnt: '商品点击人数',
-  refund_amt: '退款金额(退款时间)', refund_amt_pay_time: '退款金额(支付时间)',
+  refund_amt: '成交退款金额(退款时间)', refund_amt_pay_time: '退款金额(支付时间)',
   rfndsuc_amt: '退款金额(退款时间)', rfndsuc_amt_pay_time: '退款金额(支付时间)',
   refund_order_cnt: '退款订单数(退款时间)', refund_order_cnt_pay_time: '退款订单数(支付时间)',
-  income_amt: '用户支付金额', pay_qc_plat_coupon_amt: '千川智能优惠券金额', pay_plat_cost_amt: '电商平台补贴金额',
+  income_amt: '成交金额', pay_qc_plat_coupon_amt: '千川智能优惠券金额', pay_plat_cost_amt: '电商平台补贴金额',
   deposit_pay_amt: '预售定金', refund_amt_rate: '退款率(支付时间)', refund_cnt: '退款订单数(退款时间)',
   product_click_show_ratio: '商品点击率(次数)', product_pay_click_ratio: '商品点击-成交转化率(次数)',
   saling_refund_amt_rate: '发货前退款率', saled_and_return_refund_amt_rate: '发货后退款率',

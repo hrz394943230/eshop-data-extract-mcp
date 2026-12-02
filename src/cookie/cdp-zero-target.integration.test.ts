@@ -485,7 +485,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
             selected_index_list: [selected('pay_cnt', '成交订单数'), selected('trans_amt', '用户支付金额')],
           });
           if (params.scene_identity === 'homepage_shop_trade_overview_v3') return void ok({ shop_id: shopId,
-            selected_index_list: [selected('pay_amt', '用户支付金额'), selected('refund_order_cnt', '退款订单数(退款时间)')],
+            selected_index_list: [selected('pay_amt', '用户支付金额'), selected('refund_order_cnt', '退款订单数(退款时间)'),
+              selected('income_amt', '成交金额'), selected('refund_amt', '成交退款金额(退款时间)')],
             index_group_list: [{ is_leaf: true, index_list: [selected('pay_ucnt', '成交人数')] }],
           });
           const data = params.scene_identity === 'homepage_core_data_qianchuan'
@@ -503,8 +504,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
               module_data: { shop_id: declaredShop('modules'), homepage_core_index: { shop_id: declaredShop('module'), compass_general_multi_index_card_value: {
                 shop_id: declaredShop('format'),
                 basic_meta: [indicator('pay_amt', '用户支付金额'), indicator('pay_ucnt', '成交人数'),
-                  indicator('refund_order_cnt', '退款订单数(退款时间)')],
-                data: [{ shop_id: responseShop, pay_amt: index(3, '22499'), pay_ucnt: index(5, 14), refund_order_cnt: index(5, 2) }],
+                  indicator('refund_order_cnt', '退款订单数(退款时间)'), { index_name: 'income_amt' }, { index_name: 'refund_amt' }],
+                data: [{ shop_id: responseShop, pay_amt: index(3, '22499'), pay_ucnt: index(5, 14), refund_order_cnt: index(5, 2),
+                  income_amt: index(3, '23500'), refund_amt: index(3, '2500') }],
               } } } };
             if (switchDashboardOnRead) return void page.Runtime.evaluate({ expression: `document.body.insertAdjacentHTML(
               'beforeend', '<main data-dynamic-module-component="main_data_dashboard_v1">经营概况</main>')`,
@@ -718,11 +720,13 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         start_date: '2026-11-27', end_date: '2026-11-27', latest_available_date: '2026-11-27', metrics: [
           { code: 'pay_amt', label: '用户支付金额', unit: 'currency_fen', value: 22499, value_text: null },
           { code: 'refund_order_cnt', label: '退款订单数(退款时间)', unit: 'number', value: 2, value_text: null },
+          { code: 'income_amt', label: '成交金额', unit: 'currency_fen', value: 23500, value_text: null },
+          { code: 'refund_amt', label: '成交退款金额(退款时间)', unit: 'currency_fen', value: 2500, value_text: null },
         ] });
       expect(lastRequest(datePath)).toEqual({ data_type: 'shop_transaction_overview_v3', path: home });
       expect(lastRequest(configPath)).toEqual({ scene_identity: 'homepage_shop_trade_overview_v3' });
       expect(lastRequest(transactionV3Path)).toEqual({ begin_date: reportDate('2026-11-27'), end_date: reportDate('2026-11-27'),
-        date_type: '20', operate_type: '1', index_selected: 'pay_amt,refund_order_cnt', activity_id: '' });
+        date_type: '20', operate_type: '1', index_selected: 'pay_amt,refund_order_cnt,income_amt,refund_amt', activity_id: '' });
       for (const layer of ['modules', 'module', 'format'] as const) {
         wrongTransactionLayer = layer;
         const rejected = await call(transactionTool);
