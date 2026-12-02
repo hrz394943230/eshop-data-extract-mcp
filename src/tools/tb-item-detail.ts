@@ -12,7 +12,7 @@ import { loadLatestTaobaoBuyerCookie } from '../cookie/manager.js';
 
 export const tbItemDetailSchema = {
   item_id: z.string().trim().optional().describe('商品数字 ID，省略时读取已打开的商品页'),
-  tab_id: z.string().min(1).max(128).optional().describe('读取已打开商品页时可指定标签，由 browser_list_tabs 获取'),
+  tab_id: z.string().min(1).max(128).optional().describe('读取已打开商品页时可指定标签（可选；省略时自动选择页面）'),
 };
 
 export async function tbItemDetailTool(params: { item_id?: string; tab_id?: string }) {

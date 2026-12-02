@@ -1,62 +1,12 @@
 # CDP 首批工具契约
 
-本批新增 `browser_list_tabs` 和 `browser_read_page` 两项。浏览器连接使用 `CDP_PORT` 指定的本机 Chrome。新工具的成功结果同时提供 MCP `structuredContent` 和等价的 JSON 文本。
+> 当前版本仅对外开放淘宝／天猫前后台及抖音工具。京东、拼多多、小红书暂不注册到 MCP，登录与 Cookie／登录状态查询也不接受这些平台；相关实现和契约保留，待真实平台验证后再开放。
 
-`browser_read_page` 支持淘宝首页 `www.taobao.com/`、`www.taobao.com/index.php`、搜索 `s.taobao.com/search`、商品 `item.taobao.com/item.htm`，以及天猫首页 `www.tmall.com/`、商品 `detail.tmall.com/item.htm`。读取使用页面所在会话，要求该页的 MTop 会话检查能验证同一账号。用户须在调试 Chrome 的目标标签中登录。使用 `tb_login` 生成的隔离会话用于按 ID 等消费者操作。
-
-`browser_list_tabs` 也能发现小红书笔记，以及万相台、达摩盘和[多平台当前页报表](merchant-current-report.md)的商家标签。小红书笔记和商家取数各有对应工具。
-
-## browser_list_tabs
-
-用于确认可以选择哪个标签。调用可省略 `arguments`，也可传入 `{}`。列出浏览器用户会话的候选标签。通过 DevTools 创建的隔离环境用于自动化工作，候选列表排除这些环境。淘宝、天猫、生意参谋和万相台的主文档标题需通过登录核验。其他商家报表和小红书笔记标签提供固定名称。
-
-| 字段 | 类型 | 来源与用途 |
-| --- | --- | --- |
-| `tabs` | 对象数组，最多 50 项 | Chrome 已打开的支持页面。无候选时为空数组。 |
-| `tabs[].tab_id` | 1–128 字符的字符串 | Chrome 页面目标标识。传给读取工具以消除歧义。有效期为该标签存续期间。 |
-| `tabs[].title` | 最多 512 个 UTF-16 代码单元的字符串 | 已核验的主文档标题，或小红书笔记和其他商家报表的固定名称。需要核验主文档标题时，核验未通过或标签已变化返回 `""`。 |
-| `tabs[].url` | 最多 512 字符的字符串 | 标签 URL 的协议、主机和路径。多平台报表标签仅返回协议和主机。查询参数与片段均省略。 |
-| `truncated` | 布尔值 | 有超过 50 个候选时为 `true`。 |
-
-成功 `{"tabs":[{"tab_id":"ABC123","title":"测试商品","url":"https://item.taobao.com/item.htm"}],"truncated":false}`。
-空结果 `{"tabs":[],"truncated":false}`。
-
-## browser_read_page
-
-用于读取当前页面的某一种资源。最小请求为 `{"resource":"metadata"}`。
-
-| 字段 | 类型 | 有效值、默认值和用途 |
-| --- | --- | --- |
-| `resource` | 必填枚举 | `metadata` 读标题和 URL，`body` 读可见正文，`selection` 读已选文本。 |
-| `tab_id` | 可选，1–128 字符的字符串 | 省略时使用 Chrome 当前唯一可见且获焦的受支持标签。无法确定时，请传入列表返回的标识。 |
-
-`result` 是一个对象，`result.resource` 回显所选资源，`result.tab_id` 返回本次固定的页面目标标识。
-
-| 资源 | 其余输出字段 | 来源与缺失语义 |
-| --- | --- | --- |
-| `metadata` | `title`（字符串，最多 512 个 UTF-16 代码单元），`url`（字符串，最多 512 字符） | 主页面标题及 URL 的协议、主机和路径。标题缺失时为 `""`。 |
-| `body` | `text`（字符串，最多 12,000 个 UTF-16 代码单元），`truncated`（布尔值） | 根据主文档中 DOM 文本节点的布局读取正文。只要节点有可见区域，就会提取该节点的文本。无正文时为 `""`。超长时返回开头并置 `truncated` 为 `true`。 |
-| `selection` | `text`（字符串，最多 12,000 个 UTF-16 代码单元），`truncated`（布尔值） | 主文档当前选中文本。没有文本选区时为 `""`。超长时返回开头并置 `truncated` 为 `true`。 |
-
-成功 `{"result":{"resource":"metadata","tab_id":"ABC123","title":"测试商品","url":"https://item.taobao.com/item.htm"}}`。
-空选区 `{"result":{"resource":"selection","tab_id":"ABC123","text":"","truncated":false}}`。
-部分结果形态 `{"result":{"resource":"body","tab_id":"ABC123","text":"……较长正文的前缀……","truncated":true}}`。
-
-工具执行失败时设置 `isError: true`，文本载荷为 `{"code":"AUTH_EXPIRED","error":"浏览器登录已失效，请在对应页面重新登录"}` 这类 JSON 对象。客户端可按 `code` 判断处理方式。参数校验失败也设置 `isError: true`，由 MCP SDK 返回以 `Input validation error` 开头的文本。
-
-| 状态 | 含义 |
-| --- | --- |
-| `CDP_UNAVAILABLE` | 无法连接本机调试 Chrome |
-| `TAB_REQUIRED`、`TAB_NOT_FOUND` | 需要指定目标，或已指定的标签不存在 |
-| `PAGE_UNSUPPORTED`、`PAGE_CHANGED` | 页面超出支持范围，或读取期间页面发生变化 |
-| `AUTH_EXPIRED`、`AUTH_UNVERIFIED` | 已知登录失效，或无法确认有效身份 |
-| `IDENTITY_MISMATCH` | 读前读后账号变动，或工作页的账号、店铺与来源不一致 |
-| `PLATFORM_VERIFICATION` | 页面进入平台验证流程 |
-| `PAGE_READ_FAILED`、`PAGE_RESULT_TOO_LARGE`、`WORK_PAGE_CLEANUP_FAILED` | 读取失败或超时、读取结果超过上限、内部工作页清理失败 |
+浏览器连接使用 `CDP_PORT` 指定的本机 Chrome。使用对应平台的取数工具读取已登录页面。
 
 ## 小红书当前笔记
 
-打开本机调试 Chrome 中的笔记。两项工具的最小请求均为 `{}`。可传 `tab_id` 选择 `browser_list_tabs` 中的「小红书笔记」，省略时优先选取唯一候选。有多个候选时使用当前唯一获焦的标签。支持小红书和 Rednote 的 `/explore/<笔记 ID>`、`/discovery/item/<笔记 ID>`，以及官网外链跳转后带唯一 `target_note_id` 的 `/explore`，该入口统一用 `/explore/<笔记 ID>` 标识。读取页面已展示的内容。发生登录或平台验证提示时，由浏览器用户完成相应流程。 [小红书笔记分享说明](https://school.xiaohongshu.com/helper/detail/993?jumpFrom=zhaoshang)
+打开本机调试 Chrome 中的笔记。两项工具的最小请求均为 `{}`。可传 `tab_id` 指定笔记标签，省略时优先选取唯一候选。有多个候选时使用当前唯一获焦的标签。支持小红书和 Rednote 的 `/explore/<笔记 ID>`、`/discovery/item/<笔记 ID>`，以及官网外链跳转后带唯一 `target_note_id` 的 `/explore`，该入口统一用 `/explore/<笔记 ID>` 标识。读取页面已展示的内容。发生登录或平台验证提示时，由浏览器用户完成相应流程。 [小红书笔记分享说明](https://school.xiaohongshu.com/helper/detail/993?jumpFrom=zhaoshang)
 
 两项工具均返回 `platform`（`xiaohongshu`）、`tab_id`、`note_id` 和 `note_url`。笔记 ID 是 24 位十六进制字符串，URL 仅含公开的协议、主机和路径。工具核对当前 URL 和活动笔记组件，首屏未装载组件时核对文档地址及平台提供的笔记标记。笔记归属不一致时返回 `PAGE_CHANGED`，无法核对时返回 `PAGE_READ_FAILED`。
 
@@ -112,8 +62,8 @@
 | `tb_item_detail`，按 ID 取商品资料 | `{"item_id":"123"}`。当前页模式及新增字段见[消费者工具契约](taobao-consumer.md)。 |
 | `tb_item_reviews`，读取评价和追评 | `{"item_id":"123"}`。ID 为必填字符串。`max_count` 为可选数值（默认 50，程序限在 0–100），`filter` 为可选枚举 `all`、`good`、`neutral`、`bad`、`with_pic`（默认 `all`），`page` 为可选起始页（默认 1）。 |
 | `tb_item_qa`，读取问大家 | `{"item_id":"123"}`。ID 为必填字符串。`max_count` 为可选数值（默认 20，硬上限 50），`page` 为可选起始页（默认 1），`include_all_answers` 为可选布尔值（默认 `false`，返回接口给出的置顶回答）。 |
-| `tb_login`，建立隔离的淘宝买家会话 | `{}`。默认重用独立买家 Chrome 配置。可传预期买家昵称 `expected_account_id`。首次从本机 Chrome 接入时传 `reuse_local_chrome: true` 和预期昵称。 |
-| `alimama_login`，建立万相台、达摩盘商家登录会话 | `{}`。使用商家 Chrome 会话完成官方 SSO 并分别登记万相台和达摩盘；不使用 `tb_login` 的独立买家配置，也不接受其买家参数。遵守[官方 SSO 与会话隔离规范](../authentication.md)。 |
+| `login`，建立隔离的淘宝买家会话 | `{"platform":"taobao"}`。默认重用独立买家 Chrome 配置。首次从本机 Chrome 接入时可传 `reuse_local_chrome: true`，保留唯一已登录的淘宝首页；自动核验来源买家身份，导入独立买家配置后再次核对。 |
+| `login`，建立万相台、达摩盘商家登录会话 | `{"platform":"taobao_tmall","primary_platform":"wxt","platforms":["wxt","dmp"]}`。使用商家 Chrome 会话完成官方 SSO 并分别登记万相台和达摩盘；不使用 `login` 的独立买家配置，也不接受其买家参数。遵守[官方 SSO 与会话隔离规范](../authentication.md)。 |
 
 ### tb_search
 
@@ -160,37 +110,38 @@
 成功 `{"questions":[{"question_id":"q1","question":"尺码标准吗？","question_date":"","answers":[{"answer_id":"a1","content":"标准","user_nick":"","user_logo":"","sku":"","publish_time":""}],"answer_count":1}],"total":1,"fetched_count":1,"has_next":false}`。
 空页 `{"questions":[],"total":0,"fetched_count":0,"has_next":false}`。
 
-### tb_login 与 alimama_login
+### login
 
-两项使用同一登录结果类型。`success` 为服务端登录结果（布尔值），`accountId` 为账号标识（字符串，失败时为空），`message` 为可读提示（字符串），`platforms` 为各平台登录检查的对象数组。平台对象额外包含 `platformId`（字符串，`taobao`、`wxt` 或 `dmp`）和同名、同类型的状态字段。工具顶层抛错时旧 MCP 包装可省略 `platforms`，同时设置 `isError: true`。
+统一登录工具只接受登录体系：`taobao_tmall`、`douyin`、`taobao`（独立买家）。不接受 `platform: "wxt"` 等子平台入口。`primary_platform` 指定主后台，`platforms` 限定子平台；主入口始终包含在登录结果中。省略子平台时覆盖该体系全部已开放后台。买家专用参数 `reuse_local_chrome` 只用于 `taobao`，启用时每次调用（含重试）自动核验唯一淘宝首页的当前买家身份，并在独立买家配置内再次确认同一身份；不再公开 `expected_account_id`。不公开 `tab_id` 或 `tab_ids`；服务内部记住标签以续接扫码，服务重启后重新发现已有页面，存在歧义时要求用户关闭多余标签。
+
+淘宝天猫和抖音复用现有官方 SSO 编排，逐平台返回 `ready`、`needs_login`、`needs_verification`、`permission_denied`、`needs_selection`、`unverified` 或 `error`。顶层 `status` 为 `ready`、`partial` 或 `action_required`，`pending_platforms` 表示尚未尝试的后台。京东、拼多多、小红书沿用已登录页面的逐平台登记，不承诺官方 SSO 互通。完整平台列表见[商家登录](merchant-current-report.md#统一商家登录)。
 
 ```json
-{
-  "tb_login":{"success":true,"accountId":"buyer","message":"淘宝登录成功","platforms":[{"platformId":"taobao","success":true,"accountId":"buyer","message":"就绪"}]},
-  "alimama_login":{"success":true,"accountId":"seller","message":"登录成功","platforms":[{"platformId":"wxt","success":true,"accountId":"seller","message":"就绪"},{"platformId":"dmp","success":true,"accountId":"seller","message":"就绪"}]}
-}
+{"login":{"platform":"taobao_tmall","success":true,"status":"ready","message":"所选平台均已就绪","platforms":[{"platform":"wxt","status":"ready","identity":{"accountId":"seller"},"message":"会话已核验并登记"}],"pending_platforms":[]}}
 ```
 
-阿里妈妈登录标签跳转到已知验证页面，或在阿里妈妈及其已知 SSO 登录页显示人工验证对话框时，`alimama_login` 返回 `success: false`、`code: "PLATFORM_VERIFICATION"` 和空的 `platforms`，由用户在原 Chrome 页操作。
-
-进入平台登记后，工具依次核验万相台与达摩盘。已开始的平台要求人工验证时，`alimama_login` 结束本次登录，返回 `PLATFORM_VERIFICATION`。`platforms` 保留已处理平台的状态，已登记的会话仍可使用。
-失败示例 `{"success":false,"accountId":"","message":"CDP_UNAVAILABLE: 无法启动 Chrome，请手动启动带调试端口的 Chrome","platforms":[]}`。客户端可用 `success` 判断结果，`message` 供用户阅读。凭据由登录工具保存到本机。
-
-## check_cookie_status
-
-最小请求 `{}` 核对所有已配置平台。`platform` 可选，默认 `all`。也可传 `taobao`、`wxt`、`dmp`，或[商家报表平台标识](merchant-current-report.md)。工具使用项目现有的 Cookie 管理器非交互式核对会话。商家平台使用已打开的标签。万相台和达摩盘有多个候选标签时，以可唯一确定的焦点标签核对该账号的快照。前台的同源登录页或验证页返回自身状态。淘宝买家快照通过隔离工作页核验，核验后清理工作页。
-
-文本载荷为 JSON 数组。每项返回 `platform` 和 `status`，后者为 `VALID`、`NOT_FOUND` 或 `EXPIRED`。已确认的会话返回 `accountId`、`updatedAt` 字符串。快照缺失时返回 `NOT_FOUND` 和 `action`，指明登录工具。失效或无法核验时返回 `EXPIRED` 和 `action`，已分类的 CDP 错误另带 `code`。淘宝、万相台和达摩盘能确认失效快照归属时，`EXPIRED` 也返回该快照的 `accountId` 和 `updatedAt`。万相台或达摩盘本次核验无法归属时省略这两个字段。如果本次核验对应的快照损坏，或平台快照均无法读取，返回 `EXPIRED` 和 `AUTH_UNVERIFIED`。
+淘宝买家保持原有隔离登录结果结构，并增加 `platform: "taobao"`；人工验证时返回 `status: "waiting_for_verification"`，在原窗口完成验证后重试。
 
 ```json
-{"check_cookie_status":[{"platform":"wxt","status":"VALID","accountId":"示例店","updatedAt":"2026-10-01T01:00:00.000Z"},{"platform":"dmp","status":"NOT_FOUND","action":"请调用 alimama_login 登录"}]}
+{"login":{"platform":"taobao","success":true,"accountId":"buyer","message":"淘宝登录成功","platforms":[{"platformId":"taobao","success":true,"accountId":"buyer","message":"就绪"}]}}
+```
+
+旧公开工具 `alimama_login`、`tb_login`、`merchant_platform_login`、`merchant_group_login` 已移除；持久快照中的 `authSource` 保留历史值以兼容既有会话，不能用它判断当前公开工具名。
+
+## check_login_status
+
+最小请求 `{}` 检查全部已开放平台；`platform` 默认 `all`，也支持上述三个登录体系。`platforms` 可限定该体系的子平台。检查不增加默认主平台，例如 `{"platform":"taobao_tmall","platforms":["wxt","dmp"]}` 只检查这两项。使用现有会话核验器，不打开登录页或发起交互式登录；买家检查可能建立并清理隔离的核验工作页。
+
+返回对象中的 `platforms` 是逐平台结果数组。`status` 为 `VALID`、`NOT_FOUND`、`EXPIRED`、`NEEDS_VERIFICATION`、`PERMISSION_DENIED`、`NEEDS_SELECTION`、`UNVERIFIED` 或 `ERROR`。仅明确认证失效返回 `EXPIRED`，权限不足和证据不足独立报告。已确认会话带 `accountId` 和 `updatedAt`；失败可带安全的 `code` 和 `action`。旧工具 `check_cookie_status` 已移除。
+
+```json
+{"check_login_status":{"platform":"taobao_tmall","platforms":[{"platform":"wxt","status":"VALID","accountId":"示例店","updatedAt":"2026-10-01T01:00:00.000Z"},{"platform":"dmp","status":"NOT_FOUND","action":"请调用 login 登录"}]}}
 ```
 
 ## 验证状态
 
 | 范围 | 状态与证据 |
 | --- | --- |
-| 两个页面工具 | 已通过本机 Chrome 和 MCP stdio 集成，使用受控的淘宝商品页响应核对注册、参数、身份状态、资源输出和空结果。淘宝及天猫真实账号页面待真机核对。 |
 | 执行层 | 已通过真实 Chrome 的隔离会话、店铺不匹配、页面变化和任务标签清理验证。 |
 | 既有淘宝工具 | 已登记现有代码契约并通过单测回归，登录账号取数对账待真机验证。 |
 | 后续平台 | 各平台先核对授权页面和逐工具字段，再实现并登记联调证据。 |

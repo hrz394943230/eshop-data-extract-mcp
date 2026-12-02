@@ -1,13 +1,13 @@
 #!/usr/bin/env node
+import { isPlatformExposed } from './platform-exposure.js';
 import "./env.js"; // loads .env into process.env if present (no-op otherwise)
 import { registerSkillResources } from "./skill-resources.js";
 import { randomUUID } from 'node:crypto';
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { alimamaLoginTool } from "./tools/alimama-login.js";
-import { checkCookieStatusTool } from "./tools/check-cookie-status.js";
-import { pageToolResponse, registerBrowserPageTools } from "./tools/browser-page.js";
+import { registerAuthTools } from "./tools/auth.js";
+import { pageToolResponse } from "./tools/browser-page.js";
 import { registerTaobaoSearchPageTool } from './tools/tb-search-page.js';
 import { registerMerchantReportTools } from './tools/merchant-reports.js';
 import { registerJdJztTools } from './tools/jd-jzt.js';
@@ -26,7 +26,6 @@ import { registerQianchuanMaterialTools } from './tools/qianchuan-material.js';
 import { registerAffiliateSettlementTools } from './tools/affiliate-settlement.js';
 import { registerTaobaoStarTools } from './tools/taobao-star.js';
 import { registerDatabankTools } from './tools/databank-assets.js';
-import { merchantPlatformIds } from './cdp/merchant-platforms.js';
 import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
 import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
 import {
@@ -70,7 +69,6 @@ import {
 } from './tools/run-python-on-data.js';
 
 // Taobao C 端 tools
-import { tbLoginTool } from './tools/tb-login.js';
 import { tbSearchTool, tbSearchSchema } from './tools/tb-search.js';
 import { tbItemDetailTool, tbItemDetailSchema } from './tools/tb-item-detail.js';
 import { tbItemReviewsTool, tbItemReviewsSchema } from './tools/tb-item-reviews.js';
@@ -203,7 +201,7 @@ function withSavedDmpOutput<TParams>(handler: (params: TParams) => Promise<unkno
 }
 
 function withDmpTab<Shape extends z.ZodRawShape>(schema: Shape) {
-  return { ...schema, tab_id: z.string().min(1).max(128).optional().describe('达摩盘标签，由 browser_list_tabs 获取') };
+  return { ...schema, tab_id: z.string().min(1).max(128).optional().describe('达摩盘标签（可选；省略时自动选择页面）') };
 }
 
 const server = new McpServer({
@@ -217,15 +215,14 @@ const taobaoCdpNote = '使用已登录的 Chrome 页面或受控淘宝数据工�
 // 通用工具
 // ═══════════════════════════════════════════════════════
 
-registerBrowserPageTools(server);
-registerXhsNoteTools(server);
-registerXhsLingxiTools(server);
-registerXhsPgyTools(server);
-registerJdJztTools(server);
-registerJdShopTools(server);
-registerJdShangzhiTools(server);
-registerPddAdsTools(server);
-registerPddShopTools(server);
+if (isPlatformExposed('xiaohongshu')) registerXhsNoteTools(server);
+if (isPlatformExposed('xhs_lingxi')) registerXhsLingxiTools(server);
+if (isPlatformExposed('xhs_pgy')) registerXhsPgyTools(server);
+if (isPlatformExposed('jd_jzt')) registerJdJztTools(server);
+if (isPlatformExposed('jd_shop')) registerJdShopTools(server);
+if (isPlatformExposed('jd_shangzhi')) registerJdShangzhiTools(server);
+if (isPlatformExposed('pdd_ads')) registerPddAdsTools(server);
+if (isPlatformExposed('pdd_shop')) registerPddShopTools(server);
 registerMerchantReportTools(server);
 registerDouyinCompassTools(server);
 registerDouyinFeigeTools(server);
@@ -240,70 +237,7 @@ registerSycmTableTools(server);
 registerSycmNativeTools(server);
 registerSycmRivalTools(server);
 
-// alimama_login — 阿里妈妈生态统一登录（万相台 + 达摩盘）
-// 保持原有特殊错误格式，不走 withOutputFormat
-server.tool(
-  "alimama_login",
-  "阿里妈妈生态统一登录：通过 CDP 打开 Chrome，引导用户完成 SSO 登录后自动提取万相台和达摩盘的 cookie",
-  {},
-  async () => {
-    try {
-      const result = await alimamaLoginTool();
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-        isError: !result.success,
-      };
-    } catch (err) {
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify({
-              success: false,
-              accountId: "",
-              message: err instanceof Error ? err.message : String(err),
-            }),
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
-
-// check_cookie_status — 检查平台 cookie 登录状态（只读探测，无副作用）
-server.tool(
-  "check_cookie_status",
-  "检查指定平台（或全部平台）的 cookie 登录状态，返回 VALID/NOT_FOUND/EXPIRED 三态。用于批量任务前预检，不会触发 CDP 刷新或登录",
-  {
-    platform: z
-      .enum(["wxt", "dmp", "taobao", "all", ...merchantPlatformIds])
-      .default("all")
-      .describe("要检查的平台，默认检查全部"),
-  },
-  async ({ platform }) => {
-    try {
-      return await checkCookieStatusTool({ platform });
-    } catch (err) {
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify({
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
+registerAuthTools(server);
 
 // ═══════════════════════════════════════════════════════
 // 万相台 (WXT) 工具
@@ -515,44 +449,6 @@ server.tool(
 // 淘宝 C 端工具 — 消费者视角的搜索、商品数据
 // ═══════════════════════════════════════════════════════
 
-// tb_login — 淘宝 C 端独立登录
-// 保持与 alimama_login 相同的特殊错误格式，不走 withOutputFormat
-server.tool(
-  "tb_login",
-  "淘宝买家登录：复用独立 Chrome 配置，核对账号后登记买家会话。遇到验证时保留原标签，人工完成后再次调用。",
-  {
-    expected_account_id: z.string().trim().min(1).max(128).optional().describe("预期淘宝买家昵称"),
-    reuse_local_chrome: z.boolean().optional().describe("首次可从本机已授权的 Chrome 淘宝首页接入，须提供 expected_account_id"),
-  },
-  async ({ expected_account_id, reuse_local_chrome }) => {
-    try {
-      const result = await tbLoginTool({ expectedAccountId: expected_account_id, reuseLocalChrome: reuse_local_chrome });
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify(result, null, 2),
-          },
-        ],
-        isError: !result.success && result.status !== "waiting_for_verification",
-      };
-    } catch (err) {
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify({
-              success: false,
-              accountId: "",
-              message: err instanceof Error ? err.message : String(err),
-            }),
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
 
 server.tool(
   "tb_search",

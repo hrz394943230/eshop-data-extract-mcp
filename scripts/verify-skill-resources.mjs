@@ -88,12 +88,12 @@ async function checkServer(entry, directory) {
     await assert.rejects(client.readResource({ uri: unknownUri }), /not found/);
 
     const { tools } = await client.listTools();
-    for (const name of ['tb_search', 'tb_item_detail', 'check_cookie_status', 'get_wxt_overview']) {
+    for (const name of ['tb_search', 'tb_item_detail', 'check_login_status', 'get_wxt_overview']) {
       assert.ok(tools.some(tool => tool.name === name), `Missing existing tool ${name}`);
     }
-    const status = await client.callTool({ name: 'check_cookie_status', arguments: { platform: 'taobao' } });
+    const status = await client.callTool({ name: 'check_login_status', arguments: { platform: 'taobao' } });
     assert.ok(!status.isError);
-    const [taobao] = JSON.parse(status.content[0].text);
+    const [taobao] = JSON.parse(status.content[0].text).platforms;
     assert.equal(taobao.platform, 'taobao');
     assert.equal(taobao.status, 'NOT_FOUND');
   } finally {

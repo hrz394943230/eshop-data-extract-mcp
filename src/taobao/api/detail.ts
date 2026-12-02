@@ -249,7 +249,7 @@ export function assertUsableItemDetail(detail: ItemDetail): void {
   if (!hasUsefulData) {
     throw new TaobaoError(
       'API_ERROR',
-      '淘宝详情接口返回空数据。请确认已通过 tb_login 登录个人买家账号；如果浏览器显示“商家账号不支持访问其他店铺商品详情”，需要重新执行 tb_login，并确保 CDP 后端使用买家 cookie。',
+      '淘宝详情接口返回空数据。请确认已通过 login（platform=taobao） 登录个人买家账号；如果浏览器显示“商家账号不支持访问其他店铺商品详情”，需要重新执行 login（platform=taobao），并确保 CDP 后端使用买家 cookie。',
     );
   }
 }

@@ -45,7 +45,7 @@ export async function ensureWorkerTab(): Promise<WorkerSession> {
     if (!await isCdpAvailable()) throw new CdpPageError('CDP_UNAVAILABLE');
     throw new TaobaoError(
       'AUTH_EXPIRED',
-      '淘宝买家 cookie 不可用或来源不明确，请先调用 tb_login 登录个人淘宝账号。alimama_login 保存的商家账号不会用于淘宝 C 端详情采集。',
+      '淘宝买家 cookie 不可用或来源不明确，请先调用 login（platform=taobao） 登录个人淘宝账号。login（platform=taobao_tmall） 保存的商家账号不会用于淘宝 C 端详情采集。',
     );
   }
 
@@ -169,7 +169,7 @@ async function injectTaobaoCookies(
     }));
 
   if (cookies.length === 0) {
-    throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 为空，请先调用 tb_login 登录个人淘宝账号');
+    throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 为空，请先调用 login（platform=taobao） 登录个人淘宝账号');
   }
 
   await client.Storage.setCookies({

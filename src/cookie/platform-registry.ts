@@ -1,3 +1,4 @@
+import { isPlatformExposed } from '../platform-exposure.js';
 import type { PlatformDef } from './platform.js';
 import { wxtPlatform } from './platforms/wxt.js';
 import { dmpPlatform } from './platforms/dmp.js';
@@ -11,6 +12,9 @@ export const PLATFORMS: PlatformDef[] = [
   taobaoPlatform,
   ...merchantReportPlatforms,
 ];
+
+/** Public login and status scope; internal adapters remain available for validation. */
+export const EXPOSED_PLATFORMS = PLATFORMS.filter(p => isPlatformExposed(p.id));
 
 export function getPlatform(id: string): PlatformDef {
   const p = PLATFORMS.find((p) => p.id === id);

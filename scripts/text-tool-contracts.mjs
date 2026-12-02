@@ -17,12 +17,8 @@ function fields(names, schema) {
   return Object.fromEntries(names.split(' ').map(name => [name, schema]));
 }
 
-const login = z.looseObject({
-  success: flag, accountId: text, message: text,
-  platforms: z.array(z.looseObject({ platformId: text, success: flag, accountId: text, message: text, code: text.optional() })),
-});
 const sessionStatus = z.looseObject({
-  platform: text, status: z.enum(['VALID', 'NOT_FOUND', 'EXPIRED']),
+  platform: text, status: z.enum(['VALID', 'NOT_FOUND', 'EXPIRED', 'NEEDS_VERIFICATION', 'PERMISSION_DENIED', 'NEEDS_SELECTION', 'UNVERIFIED', 'ERROR']),
   accountId: text.optional(), updatedAt: text.optional(), action: text.optional(), code: text.optional(),
 });
 
@@ -75,10 +71,8 @@ const channelContribution = z.looseObject({
 }).nullable();
 
 export const textOutputSchemas = {
-  alimama_login: login,
-  tb_login: login.extend({ status: z.literal('waiting_for_verification').optional() }),
-  merchant_platform_login: login,
-  check_cookie_status: z.array(sessionStatus),
+  login: z.looseObject({ platform: text, success: flag, message: text, platforms: z.array(jsonObject) }),
+  check_login_status: z.looseObject({ platform: text, platforms: z.array(sessionStatus) }),
   tb_search: z.strictObject({
     items: z.array(z.strictObject({ ...fields('item_id title price sales shop_name location pic_url', text), is_tmall: flag })),
     totalResults: count, currentPage: number, hasMore: flag,

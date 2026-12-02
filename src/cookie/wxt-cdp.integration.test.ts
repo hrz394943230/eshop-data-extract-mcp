@@ -1,3 +1,4 @@
+import { fixtureLoginArgs, fixtureGroupArgs, fixtureAlimamaArgs, fixtureBuyerArgs, fixtureCheckArgs, fixtureAuthResult } from '../../tests/support/auth-requests.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -200,14 +201,15 @@ function pageHtml(state: 'active' | 'expired' | 'verification' | 'unknown', titl
 }
 
 function resultCode(result: Awaited<ReturnType<Client['callTool']>>): unknown {
-  expect(result.isError).toBe(true);
-  return jsonContent(result).code;
+  const data = jsonContent(result);
+  expect(result.isError || data.success === false).toBe(true);
+  return data.code;
 }
 
 function jsonContent(result: Awaited<ReturnType<Client['callTool']>>): Record<string, unknown> {
   const content = result.content;
   if (!Array.isArray(content) || content[0]?.type !== 'text') throw new Error('MCP error content is missing');
-  return JSON.parse(content[0].text);
+  return fixtureAuthResult(JSON.parse(content[0].text));
 }
 
 // With this fixture-only TLS identity, Chrome can map vendor origins to loopback
@@ -416,19 +418,22 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         res.writeHead(404).end();
       };
       await mcp.connect(transport);
-      const register = () => mcp.callTool({ name: 'alimama_login', arguments: {} }, undefined, { timeout: 35_000 });
+      const register = () => mcp.callTool({ name: "login", arguments: fixtureAlimamaArgs({}) }, undefined, { timeout: 35_000 });
       const login = await register();
-      expect(jsonContent(login)).toMatchObject({ success: true, platforms: [
+      expect(jsonContent(login)).toMatchObject({ success: false, status: 'partial', platforms: [
         expect.objectContaining({ platformId: 'wxt', success: true, accountId: account }),
         expect.objectContaining({ platformId: 'dmp', success: false }),
       ] });
       const snapshotFile = path.join(dataDir, 'cookies', 'wxt', `${account}.json`);
       const snapshot = JSON.parse(await fs.readFile(snapshotFile, 'utf8'));
       expect(snapshot).toMatchObject({ accountId: account, storeId: '23', csrfId: csrf });
+      const capturedProbe = Number(snapshot.cookies.find((c: { name: string; domain: string }) => c.name === '_tb_token_' && c.domain === '.alimama.com').value.split('-').at(-1));
+      expect(capturedProbe).toBeGreaterThan(0);
+      expect(capturedProbe).toBeLessThanOrEqual(probe);
       expect(snapshot.cookies).toEqual(expect.arrayContaining([
-        expect.objectContaining({ name: '_tb_token_', domain: '.alimama.com', value: 'fixture-parent-token-1' }),
-        expect.objectContaining({ name: '_tb_token_', domain: 'one.alimama.com', value: 'fixture-host-token-1' }),
-        expect.objectContaining({ name: 'tfstk', value: 'fixture-tfstk-1' }),
+        expect.objectContaining({ name: '_tb_token_', domain: '.alimama.com', value: `fixture-parent-token-${capturedProbe}` }),
+        expect.objectContaining({ name: '_tb_token_', domain: 'one.alimama.com', value: `fixture-host-token-${capturedProbe}` }),
+        expect.objectContaining({ name: 'tfstk', value: `fixture-tfstk-${capturedProbe}` }),
       ]));
       const { targetInfos } = await browser.Target.getTargets();
       const wxt = targetInfos.find(target => target.title === '万相台登记回归');
@@ -501,12 +506,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       groupMemberId = 24;
       expect(jsonContent(await group())).toMatchObject({ code: 'IDENTITY_MISMATCH' });
       rotateAnchor = true;
-      const rejected = await register();
-      expect(jsonContent(rejected)).toMatchObject({ platforms: [
-        expect.objectContaining({ platformId: 'wxt', success: false }),
+      // Explicit login re-registers the same verified identity after SSO rotates its cookies.
+      const refreshed = await register();
+      expect(jsonContent(refreshed)).toMatchObject({ platforms: [
+        expect.objectContaining({ platformId: 'wxt', success: true, accountId: account }),
         expect.objectContaining({ platformId: 'dmp', success: false }),
       ] });
-      expect(JSON.parse(await fs.readFile(snapshotFile, 'utf8'))).toEqual(snapshot);
+      expect(JSON.parse(await fs.readFile(snapshotFile, 'utf8'))).toMatchObject({ accountId: account, storeId: '23',
+        cookies: expect.arrayContaining([expect.objectContaining({ name: 'cookie2', value: 'fixture-different-alimama-login' })]) });
     } finally {
       serveFixture = undefined;
       await mcp.close();
@@ -1030,12 +1037,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       await page.Page.navigate({ url: `${origin}/index.html?csrfId=${token}` });
       await loaded;
       await mcp.connect(transport);
-      const listed = await call('browser_list_tabs');
-      expect(listed.structuredContent).toEqual({ tabs: [{ tab_id: target.id, title: '万相台测试页', url: `${origin}/index.html` }], truncated: false });
-      expect(jsonContent(await call('check_cookie_status', { platform: 'wxt' })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))
         .toMatchObject([{ status: 'VALID', accountId: account }]);
       await page.Network.setCookie({ url: origin, name: 'report-preference', value: 'changed', secure: true });
-      expect(jsonContent(await call('check_cookie_status', { platform: 'wxt' })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))
         .toMatchObject([{ status: 'VALID', accountId: account }]);
       const args = { scenes: ['onesite'], startDate: '2026-10-01', endDate: '2026-10-02' };
       const overview = await call('get_wxt_overview', args);
@@ -2555,7 +2560,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(resultCode(await call('get_wxt_overview', args))).toBe('AUTH_EXPIRED');
       expect(resultCode(await call(activities, activityArgs))).toBe('AUTH_EXPIRED');
       expect(resultCode(await call(crowdBindings, campaignBindingArgs))).toBe('AUTH_EXPIRED');
-      expect(jsonContent(await call('check_cookie_status', { platform: 'wxt' })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))
         .toEqual([{ platform: 'wxt', status: 'EXPIRED', code: 'AUTH_EXPIRED', action: expect.any(String) }]);
     } finally {
       await mcp.close();

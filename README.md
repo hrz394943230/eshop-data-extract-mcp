@@ -1,5 +1,7 @@
 # eshop-mcp
 
+> 当前版本仅对外开放淘宝／天猫前后台及抖音工具。京东、拼多多、小红书暂不注册到 MCP，登录与 Cookie／登录状态查询也不接受这些平台；相关实现和契约保留，待真实平台验证后再开放。
+
 <div align="center">
 
 **为 AI 助手提供淘宝/天猫生态结构化数据接口的 MCP Server**
@@ -37,7 +39,7 @@
 
 #### 生意参谋
 
-支持从当前已登录店铺读取 38 个经营、商品、流量、市场和竞店报表。使用 `merchant_platform_login` 登记生意参谋标签。参数、结果示例和真实账号验收命令见[生意参谋工具契约](docs/tool-contracts/sycm.md)。
+支持从当前已登录店铺读取 38 个经营、商品、流量、市场和竞店报表。使用 `login` 登记生意参谋标签。参数、结果示例和真实账号验收命令见[生意参谋工具契约](docs/tool-contracts/sycm.md)。
 
 #### 万相台（WXT）
 
@@ -101,11 +103,11 @@
 
 #### 多平台当前页报表
 
-已登记生意参谋、抖音、京东、拼多多、小红书，以及天猫品牌数据引擎、淘宝直播中控台和淘宝联盟的部分后台入口。当前页报表要求页面可以核验已登录账号。各入口的验证状态和调用方式见[多平台当前页报表契约](docs/tool-contracts/merchant-current-report.md)。
+当前开放生意参谋、抖音，以及天猫品牌数据引擎、淘宝直播中控台和淘宝联盟的部分后台入口。当前页报表要求页面可以核验已登录账号。各入口的验证状态和调用方式见[多平台当前页报表契约](docs/tool-contracts/merchant-current-report.md)。
 
 通用当前页报表在页面给出明确统计周期时同时返回日期，淘宝联盟商家中心支持账户明细的支出列。
 
-`douyin_compass_list_activities` 读取罗盘经营版活动大屏的活动目录，`douyin_compass_get_activity_overview` 读取当前店铺的累计支付金额、商品曝光人数和成交订单数。两者使用 `merchant_platform_login` 登记的商家会话。 [罗盘活动大屏契约](docs/tool-contracts/merchant-current-report.md#抖音罗盘活动大屏)
+`douyin_compass_list_activities` 读取罗盘经营版活动大屏的活动目录，`douyin_compass_get_activity_overview` 读取当前店铺的累计支付金额、商品曝光人数和成交订单数。两者使用 `login` 登记的商家会话。 [罗盘活动大屏契约](docs/tool-contracts/merchant-current-report.md#抖音罗盘活动大屏)
 
 `douyin_compass_read_current_product_ranking` 读取经营版商品榜单当前页的商品、筛选、周期、排序和分页，并保留页面展示的指标区间。 [罗盘商品榜单契约](docs/tool-contracts/merchant-current-report.md#抖音罗盘当前商品榜单)
 
@@ -127,9 +129,14 @@
 
 `douyin_compass_list_short_videos` 分页读取自营和合作短视频及店铺配置的指标，支持按发布时间、挂车和投放属性筛选。 [罗盘短视频契约](docs/tool-contracts/merchant-current-report.md#抖音罗盘短视频列表)
 
-`douyin_shop_get_customer_service_overview`、`douyin_shop_get_customer_service_daily` 和 `douyin_shop_get_customer_service_hourly` 读取飞鸽店铺的客服概览、每日和小时明细。通过 `merchant_platform_login` 登记飞鸽店铺数据页，默认统计最近七个完整日。当天小时报表需要当前店铺开通。 [飞鸽客服报表契约](docs/tool-contracts/merchant-current-report.md#抖店飞鸽店铺客服数据)
+`douyin_shop_get_customer_service_overview`、`douyin_shop_get_customer_service_daily` 和 `douyin_shop_get_customer_service_hourly` 读取飞鸽店铺的客服概览、每日和小时明细。通过 `login` 登记飞鸽店铺数据页，默认统计最近七个完整日。当天小时报表需要当前店铺开通。 [飞鸽客服报表契约](docs/tool-contracts/merchant-current-report.md#抖店飞鸽店铺客服数据)
 
 登记飞鸽客服数据页后，可读取客服分组目录、人员绩效、分组绩效和含接待漏斗与在线时长的绩效总览。绩效默认统计当天，仅本人权限的账号可查询个人绩效与可见分组。 [飞鸽客服绩效契约](docs/tool-contracts/merchant-current-report.md#飞鸽客服人员和分组) · [绩效总览](docs/tool-contracts/merchant-current-report.md#飞鸽客服绩效总览)
+
+<details>
+<summary>待验证平台实现（京东、拼多多、小红书，当前不对外开放）</summary>
+
+以下仅保留实现说明，当前版本无法通过 MCP 调用。
 
 打开小红书笔记后，可用 `xhs_read_current_note` 读取正文、图片和互动数，用 `xhs_read_current_note_comments` 读取已加载的评论和已展开回复。 [小红书当前笔记契约](docs/tool-contracts/cdp-first-batch.md#小红书当前笔记)
 
@@ -175,6 +182,8 @@
 
 `jd_shangzhi_list_promotions`、`jd_shangzhi_get_promotion_overview`、`jd_shangzhi_get_promotion_trend` 读取大促作战室向当前商家身份开放的活动、统计区间及指标。 [商智大促作战室契约](docs/tool-contracts/merchant-current-report.md#京东商智大促作战室)
 
+</details>
+
 `douyin_qianchuan_list_materials` 读取千川广告账户的视频、图片、标题和图文素材及投放指标，`douyin_qianchuan_list_material_related_plans` 查询素材关联的直播与商品计划。全域投放工具读取素材与直播画面，并分页查询关联计划与商品。这些工具共用商家登录。旧版全域页面传 `version: "v2"`。 [千川素材报表契约](docs/tool-contracts/merchant-current-report.md#巨量千川素材与关联计划)
 
 `douyin_qianchuan_get_promotion_account_effect` 读取新版乘方数据的账户总计、对照周期及分日或分时指标。`douyin_qianchuan_list_promotion_product_plans` 分页读取商品推广计划的筛选目录，`douyin_qianchuan_list_promotion_product_plan_effects` 读取这些计划的投放指标及时间下钻。 [千川账户效果和商品计划契约](docs/tool-contracts/merchant-current-report.md#千川乘方账户效果和商品推广计划)
@@ -197,7 +206,7 @@
 
 `taobao_databank_list_brands` 提供数据银行的品牌目录，`taobao_databank_read_current_consumer_assets` 读取当前品牌的消费者资产总量和 AIPL 卡片，`taobao_databank_read_current_consumer_asset_trend` 读取逐日趋势，`taobao_databank_read_current_consumer_value_kline` 读取消费者价值预测的周 K 或月 K，`taobao_databank_read_current_category_assets` 分页读取二级类目资产表，`taobao_databank_read_current_category_asset_detail` 读取当前展开类目的概况、所选趋势和同行对标。
 
-`taobao_databank_read_current_category_asset_volumes` 读取类目矩形图的资产规模，`taobao_databank_read_current_category_consumer_overlap` 读取所选类目和其他类目的活跃消费者重合度。`taobao_databank_read_current_opportunity_audiences` 读取品牌增长机会的三类人群、细分指标和小样本状态。`taobao_databank_read_current_industry_ranking` 分页读取当前消费者资产卡片的行业和名次。`taobao_databank_read_current_value_forecast_context` 读取价值预测弹窗的日期、所选行业、行业目录和可核对的下降提示。数据银行工具均沿用 `merchant_platform_login` 的商家会话。 [数据银行契约](docs/tool-contracts/merchant-current-report.md#天猫品牌数据银行)
+`taobao_databank_read_current_category_asset_volumes` 读取类目矩形图的资产规模，`taobao_databank_read_current_category_consumer_overlap` 读取所选类目和其他类目的活跃消费者重合度。`taobao_databank_read_current_opportunity_audiences` 读取品牌增长机会的三类人群、细分指标和小样本状态。`taobao_databank_read_current_industry_ranking` 分页读取当前消费者资产卡片的行业和名次。`taobao_databank_read_current_value_forecast_context` 读取价值预测弹窗的日期、所选行业、行业目录和可核对的下降提示。数据银行工具均沿用 `login` 的商家会话。 [数据银行契约](docs/tool-contracts/merchant-current-report.md#天猫品牌数据银行)
 
 `taobao_databank_read_current_journey_trend` 读取链路分析中标准 AIPL 当前品类和人群阶段的消费者变化趋势。`taobao_databank_read_current_asset_flow_cohorts` 读取资产流转报表中当前日期和品类的期初、期末人群规模。 [链路分析契约](docs/tool-contracts/merchant-current-report.md#链路分析标准-aipl-消费者变化趋势) · [资产流转人群契约](docs/tool-contracts/merchant-current-report.md#资产流转期初和期末人群规模)
 
@@ -375,25 +384,23 @@ eshop-mcp/
 2. **执行登录**：
    ```typescript
    // 阿里妈妈登录（万相台/达摩盘）
-   await alimama_login()
+   await login({ platform: "taobao_tmall", primary_platform: "wxt", platforms: ["wxt", "dmp"] })
 
    // 淘宝 C 端登录（可使用不同账号）
-   await tb_login()
+   await login({ platform: "taobao" })
    ```
 
 3. **Cookie 管理**：
-   - 淘宝买家使用 `ESHOP_MCP_DATA_DIR/chrome-taobao-buyer` 下的独立 Chrome 配置。再次调用 `tb_login` 会先检查该配置中的淘宝买家会话。
-   - 首次可在本机 Chrome 144+ 打开 `chrome://inspect/#remote-debugging` 并启用调试，保留一个已登录的淘宝首页标签，再调用 `tb_login {"reuse_local_chrome":true,"expected_account_id":"你的淘宝买家昵称"}` 并确认 Chrome 的连接提示。也可直接调用 `tb_login {}`，在买家窗口手动登录。
-   - 返回 `waiting_for_verification` 时，在原标签完成人工验证，再用相同参数调用 `tb_login`。
+   - 淘宝买家使用 `ESHOP_MCP_DATA_DIR/chrome-taobao-buyer` 下的独立 Chrome 配置。再次调用 `login` 会先检查该配置中的淘宝买家会话。
+   - 首次可在本机 Chrome 144+ 打开 `chrome://inspect/#remote-debugging` 并启用调试，保留一个已登录的淘宝首页标签，再调用 `login {"platform":"taobao","reuse_local_chrome":true}` 并确认 Chrome 的连接提示。也可直接调用 `login {"platform":"taobao"}`，在买家窗口手动登录。
+   - 返回 `waiting_for_verification` 时，在原标签完成人工验证，再用相同参数调用 `login`。
    - Cookie 通常可持续数天
    - 过期后重新调用对应登录工具即可
    - 消费者工具使用已登录页面或受控工作页。旧配置中的 `TAOBAO_BACKEND` 可以删除。显式登录和刷新由登录工具管理。
 
 ### 读取当前 Chrome 页面
 
-- `browser_list_tabs {}` 列出本机调试 Chrome 上支持取数的消费者和商家标签。
-- `browser_read_page {"resource":"metadata"}` 从受支持的淘宝／天猫标签读取标题和 URL。将 `resource` 改为 `body` 或 `selection` 可读取正文或选中文本。可传入列表返回的 `tab_id` 指定标签。
-- 请在目标标签的浏览器会话中登录。工具核对该页的账号，输出 URL 时省略参数和片段。具体页面范围、字段和状态见[首批工具契约](docs/tool-contracts/cdp-first-batch.md)。
+在目标标签页登录并切到前台，然后调用对应的平台取数工具，例如 `tb_item_detail {}` 或 `tb_search_current_page {}`。存在多个候选页面且无法确定目标时，关闭多余的同平台标签后重试。具体字段和状态见[消费者工具契约](docs/tool-contracts/taobao-consumer.md)和[商家报表工具契约](docs/tool-contracts/merchant-current-report.md)。
 
 ### DMP 工具使用顺序
 
@@ -524,6 +531,10 @@ git push --follow-tags
 
 ### 一次扫码，关联商家后台
 
-使用 `merchant_group_login`，传 `{"group":"douyin"}` 联动抖店、罗盘和巨量千川；传 `{"group":"taobao_tmall"}` 联动已接入的淘宝天猫商家后台。首次调用打开登录页，扫码后用相同参数重试；可回传结果中的 `tab_ids` 继续原来的标签。各平台分别验证登录态，不要求属于同一家店铺。补充授权或验证会单独提示，已成功平台可继续使用。
+使用 `login`，传 `{"platform":"douyin"}` 联动抖店、罗盘和巨量千川；传 `{"platform":"taobao_tmall"}` 联动已接入的淘宝天猫商家后台。首次调用打开登录页，扫码后用相同参数重试；内部自动续接原标签，无需提供标签 ID。各平台分别验证登录态，不要求属于同一家店铺。补充授权或验证会单独提示，已成功平台可继续使用。
 
-淘宝天猫可用 `{"group":"taobao_tmall","primary_platform":"wxt","platforms":["wxt","dmp","sycm"]}` 选择主入口和需要联动的后台。淘宝买家仍使用 `tb_login`。平台 SSO 决定实际免扫码范围。[参数、状态与使用边界](docs/tool-contracts/merchant-current-report.md#统一商家登录)。
+淘宝天猫可用 `{"platform":"taobao_tmall","primary_platform":"wxt","platforms":["wxt","dmp","sycm"]}` 选择主入口和需要联动的后台。淘宝买家使用 `login({platform: "taobao"})`。平台 SSO 决定实际免扫码范围。[参数、状态与使用边界](docs/tool-contracts/merchant-current-report.md#统一商家登录)。
+
+登录只保留 `login`，检查只保留 `check_login_status`；后者支持同样的体系及 `platforms` 筛选，省略参数检查全部。旧登录与检查工具名已移除，调用方需迁移。[完整契约](docs/tool-contracts/cdp-first-batch.md#login)。
+
+平台开放白名单维护于 `src/platform-exposure.ts`。新增平台完成真实验收后，再同步工具注册、登录体系与契约测试；仅存在适配器不代表已对外开放。

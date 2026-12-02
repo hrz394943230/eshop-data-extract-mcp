@@ -1,11 +1,12 @@
+import { isPlatformExposed } from '../platform-exposure.js';
 import { CdpPageError } from '../cdp/page-errors.js';
 import { AlimamaReportSnapshotError, loadCookieSnapshots, loadLatestCookie, loadLatestTaobaoBuyerCookie, getValidCookie } from '../cookie/manager.js';
-import { PLATFORMS, getPlatform } from '../cookie/platform-registry.js';
+import { EXPOSED_PLATFORMS, getPlatform } from '../cookie/platform-registry.js';
 import type { StoredCookie } from '../cookie/types.js';
 
 export interface CookiePlatformStatus {
   platform: string;
-  status: 'VALID' | 'NOT_FOUND' | 'EXPIRED';
+  status: 'VALID' | 'NOT_FOUND' | 'EXPIRED' | 'NEEDS_VERIFICATION' | 'PERMISSION_DENIED' | 'NEEDS_SELECTION' | 'UNVERIFIED' | 'ERROR';
   accountId?: string;
   updatedAt?: string;
   code?: string;
@@ -14,8 +15,9 @@ export interface CookiePlatformStatus {
 }
 
 function loginToolFor(platformId: string): string {
-  if (getPlatform(platformId).merchantPage) return 'merchant_platform_login';
-  return platformId === 'taobao' ? 'tb_login' : 'alimama_login';
+  const group = getPlatform(platformId).loginEntry?.group;
+  const system = group ?? (platformId === 'taobao' ? 'taobao' : platformId.startsWith('jd_') ? 'jd' : platformId.startsWith('pdd_') ? 'pdd' : 'xiaohongshu');
+  return `login({"platform":"${system}","primary_platform":"${platformId}","platforms":["${platformId}"]})`;
 }
 
 async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatus> {
@@ -42,7 +44,9 @@ async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatu
     if (error instanceof CdpPageError) {
       return {
         platform: platformId,
-        status: 'EXPIRED',
+        status: error.code === 'AUTH_EXPIRED' ? 'EXPIRED' : error.code === 'SESSION_REQUIRED' ? 'NOT_FOUND' :
+          error.code === 'PLATFORM_VERIFICATION' ? 'NEEDS_VERIFICATION' : error.code === 'PERMISSION_DENIED' ? 'PERMISSION_DENIED' :
+          error.code === 'TAB_REQUIRED' ? 'NEEDS_SELECTION' : ['AUTH_UNVERIFIED', 'IDENTITY_MISMATCH', 'PAGE_UNSUPPORTED'].includes(error.code) ? 'UNVERIFIED' : 'ERROR',
         ...(!getPlatform(platformId).merchantPage && metadata),
         code: error.code,
         action: error.message,
@@ -50,9 +54,9 @@ async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatu
     }
     return {
       platform: platformId,
-      status: 'EXPIRED',
+      status: error instanceof Error && error.message.startsWith('COOKIE_EXPIRED:') ? 'EXPIRED' : 'ERROR',
       ...metadata,
-      action: `Cookie 已过期，请调用 ${loginToolFor(platformId)} 重新登录`,
+      action: `无法确认会话，请调用 ${loginToolFor(platformId)} 核验`,
     };
   }
 }
@@ -62,10 +66,10 @@ export async function checkCookieStatusTool(
 ): Promise<{ content: Array<{ type: 'text'; text: string }> }> {
   const platformIds =
     platform === 'all'
-      ? PLATFORMS.map((p) => p.id)
+      ? EXPOSED_PLATFORMS.map((p) => p.id)
       : [platform];
 
-  const results = await Promise.all(platformIds.map(checkOnePlatform));
+  const results = await checkPlatformStatuses(platformIds);
 
   return {
     content: [
@@ -75,4 +79,11 @@ export async function checkCookieStatusTool(
       },
     ],
   };
+}
+
+export async function checkPlatformStatuses(platformIds: string[]) {
+  for (const id of platformIds) {
+    if (!isPlatformExposed(id)) throw new Error(`Platform not exposed: ${id}`);
+  }
+  return Promise.all([...new Set(platformIds)].map(checkOnePlatform));
 }

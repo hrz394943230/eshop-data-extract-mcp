@@ -180,7 +180,7 @@ export function registerTaobaoSearchPageTool(server: McpServer): void {
   server.registerTool('tb_search_current_page', {
     description: '只读采集已打开的淘宝搜索结果页。读取现有结果、筛选和排序，单列可确认的广告素材。',
     inputSchema: z.strictObject({
-      tab_id: z.string().min(1).max(128).optional().describe('结果页标签，由 browser_list_tabs 获取'),
+      tab_id: z.string().min(1).max(128).optional().describe('结果页标签（可选；省略时自动选择页面）'),
     }),
     outputSchema: resultSchema,
     annotations: { readOnlyHint: true },

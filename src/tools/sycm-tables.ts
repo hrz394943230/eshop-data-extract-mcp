@@ -17,7 +17,7 @@ const emptyLabel = /^(?:--|[—–-]|暂无数据|无数据|没有数据|\[redac
 const numericItemId = /^(?!0+$)\d{1,32}$/;
 
 const commonInput = z.strictObject({
-  tab_id: z.string().min(1).max(128).optional().describe('从 browser_list_tabs 获取的生意参谋标签 ID'),
+  tab_id: z.string().min(1).max(128).optional().describe('生意参谋标签 ID'),
   max_rows: z.int().min(1).max(200).optional().describe('最多返回多少个可识别的当前页数据行，默认 50'),
 });
 const trafficInput = commonInput.extend({

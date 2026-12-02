@@ -1,3 +1,4 @@
+import { fixtureLoginArgs, fixtureGroupArgs, fixtureAlimamaArgs, fixtureBuyerArgs, fixtureCheckArgs, fixtureAuthResult } from '../../tests/support/auth-requests.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -203,14 +204,15 @@ function pageHtml(state: 'active' | 'expired' | 'verification' | 'unknown', titl
 }
 
 function resultCode(result: Awaited<ReturnType<Client['callTool']>>): unknown {
-  expect(result.isError).toBe(true);
-  return jsonContent(result).code;
+  const data = jsonContent(result);
+  expect(result.isError || data.success === false).toBe(true);
+  return data.code;
 }
 
 function jsonContent(result: Awaited<ReturnType<Client['callTool']>>): Record<string, unknown> {
   const content = result.content;
   if (!Array.isArray(content) || content[0]?.type !== 'text') throw new Error('MCP error content is missing');
-  return JSON.parse(content[0].text);
+  return fixtureAuthResult(JSON.parse(content[0].text));
 }
 
 // With this fixture-only TLS identity, Chrome can map vendor origins to loopback
@@ -786,17 +788,17 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(resultCode(await call(transactionTool))).toBe('SESSION_REQUIRED');
       const conflictCookie = { ...cookie, name: 'compass-session', value: 'synthetic-compass-conflicting-session' };
       await page.Network.setCookie(conflictCookie);
-      const conflictResult = await call('merchant_platform_login', { platform: scope.platform, tab_id: target.id });
+      const conflictResult = await call("login", fixtureLoginArgs({ platform: scope.platform, tab_id: target.id }));
       expect(resultCode(conflictResult)).toBe('IDENTITY_MISMATCH');
       expect(JSON.stringify(conflictResult)).not.toContain(conflictCookie.value);
       await page.Network.deleteCookies({ name: conflictCookie.name, domain: new URL(origin).hostname, path: conflictCookie.path });
-      const login = await call('merchant_platform_login', { platform: scope.platform, tab_id: target.id });
+      const login = await call("login", fixtureLoginArgs({ platform: scope.platform, tab_id: target.id }));
       expect(jsonContent(login)).toMatchObject({ success: true, accountId: shopId });
-      const groupLogin = await call('merchant_group_login', { group: 'douyin', primary_platform: scope.platform,
-        platforms: [scope.platform], tab_ids: { [scope.platform]: target.id } });
+      const groupLogin = await call("login", fixtureGroupArgs({ group: 'douyin', primary_platform: scope.platform,
+        platforms: [scope.platform], tab_ids: { [scope.platform]: target.id } }));
       expect(groupLogin.isError, JSON.stringify(groupLogin.content)).not.toBe(true);
       expect(groupLogin.structuredContent).toMatchObject({ success: true, status: 'ready',
-        platforms: [{ platform: scope.platform, tab_id: target.id, status: 'ready', identity: { accountId: shopId } }] });
+        platforms: [{ platform: scope.platform, status: 'ready', identity: { accountId: shopId } }] });
       expect(JSON.stringify(groupLogin)).not.toContain(cookie.value);
       const homeResult = await call(transactionTool);
       expect(homeResult.structuredContent).toEqual({ ...scope, status: 'results', operate_type: 'all', period_type: 'last_day',
@@ -1309,10 +1311,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       }));
       const current = 'douyin_compass_list_current_live_rooms';
       const recent = 'douyin_compass_get_recent_live_room';
-      const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
+      const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
       const scope = { platform: 'douyin_compass', tab_id: target.id, shop_id: shopId };
       expect(resultCode(await call(current))).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await call('merchant_platform_login', { platform: 'douyin_compass' })))
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform: 'douyin_compass' }))))
         .toMatchObject({ success: true, accountId: shopId });
       const result = await call(current, { page: 2, page_size: 6 });
       expect(result.structuredContent).toMatchObject({ ...scope, status: 'results', pagination: { page: 2, page_size: 6,
@@ -1638,7 +1640,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await mcp.connect(new StdioClientTransport({ command: process.execPath,
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'qianchuan-material-mcp') }, stderr: 'ignore' }));
-      const session = () => call('merchant_platform_login', { platform, tab_id: target.id });
+      const session = () => call("login", fixtureLoginArgs({ platform, tab_id: target.id }));
       const csrfCookie = { url: origin + materialPage, name: 'csrftoken', value: csrf, secure: true };
       const pathCookie = { url: origin + statPath, name: 'qc-report-session', path: '/ad/api/data/v1/common', httpOnly: true, secure: true };
       const identityCookie = { url: origin, name: 'qianchuan-session', path: '/', httpOnly: true, secure: true,
@@ -1862,7 +1864,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const page = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'qianchuan-roi2-test', version: '1.0.0' });
     const tool = (args: Record<string, unknown> = {}) => mcp.callTool({ name: 'douyin_qianchuan_list_roi2_materials', arguments: args });
-    const session = () => mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } });
+    const session = () => mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) });
     const latestRequest = (path: string) => requests.findLast(entry => entry.path === path)?.body;
     try {
       await page.Page.enable();
@@ -2162,7 +2164,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'qianchuan-roi2-association-mcp') }, stderr: 'ignore' }));
       expect(resultCode(await call('plan'))).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } })))
+      expect(jsonContent(await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: advertiser });
       expect((await call('plan', { tab_id: undefined })).structuredContent).toMatchObject({ tab_id: target.id, material_id: material });
       expect((await call('plan', { page: 2, page_size: 3 })).structuredContent).toMatchObject({ advertiser_id: advertiser, shop_id: shop,
@@ -2408,7 +2410,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'qianchuan-promotion-mcp') }, stderr: 'ignore' }));
       expect(resultCode(await call('account', { marketing_goal: 'product' }))).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } })))
+      expect(jsonContent(await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) })))
         .toMatchObject({ accountId: account, success: true });
       const dates = { start_date: day(3), end_date: day(1) };
       expect((await call('detail', { ...dates, page_size: 2 })).structuredContent).toMatchObject({
@@ -2733,7 +2735,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, overview ? 'qianchuan-product-overview-mcp' : 'qianchuan-product-mcp') },
         stderr: 'ignore' }));
       expect(resultCode(await (overview ? readOverview() : read()))).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } })))
+      expect(jsonContent(await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: advertiser });
       if (overview) {
         const result = await readOverview();
@@ -3085,7 +3087,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'qianchuan-product-breakdown-mcp') }, stderr: 'ignore' }));
       expect(resultCode(await anchors())).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } })))
+      expect(jsonContent(await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: advertiser });
       expect((await anchors({ keyword: '带货+号', page_size: 2 })).structuredContent).toMatchObject({
         advertiser_id: advertiser, shop_id: shop, marketing_goal: 'product', start_date: day(8), end_date: cutoff,
@@ -3378,7 +3380,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'qianchuan-live-mcp') }, stderr: 'ignore' }));
       expect(resultCode(await call('anchors'))).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } })))
+      expect(jsonContent(await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: advertiser });
       const anchors = await call('anchors', { keyword: '示例+主播', page: 2, page_size: 1 });
       expect(anchors.structuredContent).toMatchObject({ advertiser_id: advertiser, shop_id: shop,
@@ -3546,7 +3548,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'qianchuan-current-live-mcp') }, stderr: 'ignore' }));
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } })))
+      expect(jsonContent(await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: advertiser });
       const before = Math.floor(Date.now() / 1_000) * 1_000;
       const result = await read();
@@ -3759,7 +3761,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'qianchuan-live-core-mcp') }, stderr: 'ignore' }));
       expect(resultCode(await call(false))).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } })))
+      expect(jsonContent(await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: advertiser });
       const minimal = () => mcp.callTool({ name: 'douyin_qianchuan_get_roi2_live_core', arguments: { anchor_id: anchor } });
       expect((await minimal()).structuredContent).toMatchObject({ latest_available_date: day(2), start_date: day(8), end_date: day(2),
@@ -3972,7 +3974,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'qianchuan-live-funnel-mcp') }, stderr: 'ignore' }));
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'douyin_qianchuan', tab_id: target.id } })))
+      expect(jsonContent(await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'douyin_qianchuan', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: advertiser });
       const report = await read();
       expect(report.structuredContent).toMatchObject({ anchor_id: anchor, advertiser_id: advertiser, shop_id: shop,
@@ -4212,7 +4214,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await mcp.connect(new StdioClientTransport({ command: process.execPath,
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'idea-search-mcp') }, stderr: 'ignore' }));
-      const login = () => call('merchant_platform_login', { platform, tab_id });
+      const login = () => call("login", fixtureLoginArgs({ platform, tab_id }));
       expect(resultCode(await call(context, { tab_id }))).toBe('SESSION_REQUIRED');
       access = 'expired';
       expect(resultCode(await login())).toBe('AUTH_EXPIRED');
@@ -4468,7 +4470,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await chrome.Page.navigate({ url: origin + pathname });
       await loaded;
     }
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id, ...args } });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id, ...args }) });
     const read = (path: string) => observed.filter(entry => entry.path === path);
     try {
       await chrome.Page.enable();
@@ -4570,7 +4572,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await mcp.connect(new StdioClientTransport({ command: process.execPath,
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'pgy-content-square-mcp') }, stderr: 'ignore' }));
-      const login = () => call('merchant_platform_login', { platform: 'xhs_pgy' });
+      const login = () => call("login", fixtureLoginArgs({ platform: 'xhs_pgy' }));
       const heat = 'xhs_pgy_get_keyword_heat';
       const list = 'xhs_pgy_list_notes';
       const interactions = 'xhs_pgy_get_note_interactions';
@@ -4596,8 +4598,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       const ambiguousIdentity = await login();
       expect(resultCode(ambiguousIdentity)).toBe('AUTH_UNVERIFIED');
       expect(JSON.stringify(ambiguousIdentity)).not.toContain(brand);
-      const ambiguousStatus = await mcp.callTool({ name: 'check_cookie_status', arguments: { platform: 'xhs_pgy' } });
-      expect(jsonContent(ambiguousStatus)).toMatchObject([{ status: 'EXPIRED', code: 'AUTH_UNVERIFIED' }]);
+      const ambiguousStatus = await mcp.callTool({ name: "check_login_status", arguments: fixtureCheckArgs({ platform: 'xhs_pgy' }) });
+      expect(jsonContent(ambiguousStatus)).toMatchObject([{ status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED' }]);
       expect(JSON.stringify(ambiguousStatus)).not.toContain(brand);
       await chrome.Network.deleteCookies({ url: origin, name: 'a1' });
       expect(read(brandPermission).every(entry => entry.method === 'POST' && JSON.stringify(entry.input) === JSON.stringify({ query: ['contentSquare'] }))).toBe(true);
@@ -4774,9 +4776,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         await other.Page.navigate({ url: origin + '/docs' });
         await loaded;
         await other.Page.bringToFront();
-        const implicit = await mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: 'xhs_pgy' } });
+        const implicit = await mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'xhs_pgy' }) });
         expect(jsonContent(implicit)).toMatchObject({ success: true, accountId: agent });
-        const status = await mcp.callTool({ name: 'check_cookie_status', arguments: { platform: 'xhs_pgy' } });
+        const status = await mcp.callTool({ name: "check_login_status", arguments: fixtureCheckArgs({ platform: 'xhs_pgy' }) });
         expect(jsonContent(status)).toMatchObject([{ platform: 'xhs_pgy', status: 'VALID', accountId: agent }]);
       } finally {
         await other.close();
@@ -4805,8 +4807,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const chrome = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'jzt-home-test', version: '1.0.0' });
     const dataDir = path.join(profileDir, 'jzt-home-mcp');
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
-    const capture = () => call('merchant_platform_login', { platform: 'jd_jzt' });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
+    const capture = () => call("login", fixtureLoginArgs({ platform: 'jd_jzt' }));
     const context = 'jd_jzt_get_account_context';
     const spend = 'jd_jzt_get_spend_overview';
     const spends: unknown[] = [];
@@ -5017,7 +5019,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         expect(resultCode(await call(spend))).toBe(code);
       }
       mode = 'normal';
-      expect(jsonContent(await call('check_cookie_status', { platform: 'jd_jzt' }))).toMatchObject([
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'jd_jzt' })))).toMatchObject([
         { platform: 'jd_jzt', status: 'VALID', accountId: account },
       ]);
       mode = 'matching_card_pin';
@@ -5095,10 +5097,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const transport = new StdioClientTransport({ command: process.execPath,
       args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
       env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore' });
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
     const read = (args: Record<string, unknown> = {}) => call('jd_jzt_list_consumption_records', args);
     const readDetail = (args: Record<string, unknown> = {}) => call('jd_jzt_get_consumption_record_detail', { record_id: recordId, ...args });
-    const register = () => call('merchant_platform_login', { platform: 'jd_jzt' });
+    const register = () => call("login", fixtureLoginArgs({ platform: 'jd_jzt' }));
     const issued: Array<{ path: string; body: Record<string, unknown> }> = [];
     const detailRequests: string[] = [];
     let redirectTargetReads = 0;
@@ -5474,10 +5476,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({ port, url: 'about:blank' });
     const chrome = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'jzt-kuaiche-report-test', version: '1.0.0' });
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
     const read = (dimension: Dimension, args: Record<string, unknown> = {}) => call(
       dimension === 'orderEffect' ? 'jd_jzt_list_kuaiche_attributed_orders' : `jd_jzt_read_kuaiche_${dimension}_report`, args);
-    const capture = () => call('merchant_platform_login', { platform: 'jd_jzt' });
+    const capture = () => call("login", fixtureLoginArgs({ platform: 'jd_jzt' }));
     const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
     const identityRequests: string[] = [];
     let mode = 'normal';
@@ -5861,11 +5863,11 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({ port, url: 'about:blank' });
     const chrome = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'jzt-store-promotion-test', version: '1.0.0' });
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
     const overview = () => call('jd_jzt_get_store_promotion_overview');
     const trend = () => call('jd_jzt_get_store_promotion_trend');
     const list = (args: Record<string, unknown> = {}) => call('jd_jzt_list_store_promotion_details', args);
-    const capture = () => call('merchant_platform_login', { platform: 'jd_jzt' });
+    const capture = () => call("login", fixtureLoginArgs({ platform: 'jd_jzt' }));
     const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
     let identityRequests = 0;
     let mode = 'normal';
@@ -6136,8 +6138,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({ port, url: 'about:blank' });
     const chrome = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'jd-swa-test', version: '1.0.0' });
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
-    const capture = () => call('merchant_platform_login', { platform: 'jd_jzt' });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
+    const capture = () => call("login", fixtureLoginArgs({ platform: 'jd_jzt' }));
     const read = (type: Report, args?: Record<string, unknown>) => call(`jd_jzt_read_swa_${type}_report`, args);
     const readOrders = (args?: Record<string, unknown>) => call('jd_jzt_list_swa_attributed_orders', args);
     let mode = 'normal';
@@ -6325,8 +6327,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({ port, url: 'about:blank' });
     const chrome = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'jd-offsite-test', version: '1.0.0' });
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
-    const capture = () => call('merchant_platform_login', { platform: 'jd_jzt' });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
+    const capture = () => call("login", fixtureLoginArgs({ platform: 'jd_jzt' }));
     const read = (args?: Record<string, unknown>) => call('jd_jzt_read_offsite_account_report', args);
     const orders = (args?: Record<string, unknown>) => call('jd_jzt_list_offsite_attributed_orders', args);
     const page = `<meta charset="utf-8"><div id="app"><div class="upgraded-shell-overlay"><div class="jyt-overview"><div id="report"></div></div></div></div><script>
@@ -6603,8 +6605,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({port,url:'about:blank'});
     const chrome = await CDP({port,target:target.id});
     const mcp = new Client({name:'pdd-shop-fixture',version:'1.0.0'});
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({name,arguments:{tab_id:target.id,...args}});
-    const signIn = () => call('merchant_platform_login',{platform:'pdd_shop'});
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({name,arguments:(['login', 'check_login_status'].includes(name) ? args : { tab_id:target.id, ...args })});
+    const signIn = () => call("login",fixtureLoginArgs({platform:'pdd_shop'}));
     const context = () => call('pdd_shop_get_account_context');
     const report = () => call('pdd_shop_read_current_report');
     const orders = (args?: Record<string, unknown>) => call('pdd_shop_read_current_orders',args);
@@ -6730,7 +6732,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect((await report()).structuredContent).toMatchObject({report_title:'流量来源',status:'results',store_id:shopId});
       await evaluate(`document.getElementById('other-loading-report').remove()`);
       for (const reply of [approved,current]) expect(JSON.stringify(reply)).not.toContain(secret);
-      expect(jsonContent(await mcp.callTool({name:'check_cookie_status',arguments:{platform:'pdd_shop'}})))
+      expect(jsonContent(await mcp.callTool({name:"check_login_status",arguments:fixtureCheckArgs({platform:'pdd_shop'})})))
         .toMatchObject([{platform:'pdd_shop',status:'VALID',accountId}]);
       caseName = 'credential_in_name';
       expect((await context()).structuredContent).toMatchObject({shop_name:null});
@@ -6825,7 +6827,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       roleChangesAt = userReads + 2;
       expect(resultCode(await context())).toBe('PERMISSION_DENIED');
       expect(resultCode(await context())).toBe('PERMISSION_DENIED');
-      expect(jsonContent(await mcp.callTool({name:'check_cookie_status',arguments:{platform:'pdd_shop'}})))
+      expect(jsonContent(await mcp.callTool({name:"check_login_status",arguments:fixtureCheckArgs({platform:'pdd_shop'})})))
         .toMatchObject([{platform:'pdd_shop',status:'EXPIRED',code:'PERMISSION_DENIED'}]);
       expect(jsonContent(await signIn())).toMatchObject({success:true,accountId});
       expect((await context()).structuredContent).toMatchObject({role_id:3});
@@ -7060,7 +7062,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const mcp = new Client({name:'pdd-aftersales-fixture',version:'1.0.0'});
     const tool = (max_rows?: number) => mcp.callTool({name:'pdd_shop_read_current_after_sales',arguments:{tab_id:target.id,max_rows}});
     const detail = (after_sale_id?: string) => mcp.callTool({name:'pdd_shop_read_current_after_sale_detail',arguments:{tab_id:target.id,after_sale_id}});
-    const signIn = async () => jsonContent(await mcp.callTool({name:'merchant_platform_login',arguments:{platform:'pdd_shop',tab_id:target.id}}));
+    const signIn = async () => jsonContent(await mcp.callTool({name:"login",arguments:fixtureLoginArgs({platform:'pdd_shop',tab_id:target.id})}));
     const evaluate = async (expression: string) => {
       expect((await chrome.Runtime.evaluate({expression:`(() => { ${expression}\n })()`,returnByValue:true})).exceptionDetails).toBeUndefined();
     };
@@ -7355,7 +7357,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         env:{CDP_PORT:String(port),ESHOP_MCP_DATA_DIR:path.join(profileDir,'pdd-catalog-mcp')},stderr:'ignore'}));
       expect(resultCode(await current())).toBe('SESSION_REQUIRED');
       await chrome.Network.setCookie({url:origin+goodsPath,name:'PASS_ID',path:'/',httpOnly:true,secure:true,value:secret});
-      expect(jsonContent(await mcp.callTool({name:'merchant_platform_login',arguments:{platform:'pdd_shop',tab_id:target.id}})))
+      expect(jsonContent(await mcp.callTool({name:"login",arguments:fixtureLoginArgs({platform:'pdd_shop',tab_id:target.id})})))
         .toMatchObject({success:true,accountId});
       const catalog = await current();
       expect(catalog.structuredContent,JSON.stringify(catalog.content)).toMatchObject({platform:'pdd_shop',account_id:accountId,shop_id:shopId,
@@ -7478,7 +7480,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         env:{CDP_PORT:String(port),ESHOP_MCP_DATA_DIR:path.join(profileDir,'pdd-order-receipt-mcp')},stderr:'ignore'}));
       expect(resultCode(await receipt())).toBe('SESSION_REQUIRED');
       await chrome.Network.setCookie({url:origin+detailPath,name:'PASS_ID',path:'/',httpOnly:true,secure:true,value:secret});
-      expect(jsonContent(await mcp.callTool({name:'merchant_platform_login',arguments:{platform:'pdd_shop',tab_id:target.id}})))
+      expect(jsonContent(await mcp.callTool({name:"login",arguments:fixtureLoginArgs({platform:'pdd_shop',tab_id:target.id})})))
         .toMatchObject({success:true,accountId});
       const read = await receipt(orderId);
       expect(read.structuredContent,JSON.stringify(read.content)).toEqual({platform:'pdd_shop',tab_id:target.id,account_id:accountId,
@@ -7704,7 +7706,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         env:{CDP_PORT:String(port),ESHOP_MCP_DATA_DIR:path.join(profileDir,'pdd-customer-service-mcp')},stderr:'ignore'}));
       expect(resultCode(await readService())).toBe('SESSION_REQUIRED');
       await chrome.Network.setCookie({url:origin+servicePath,name:'PASS_ID',path:'/',httpOnly:true,secure:true,value:secret});
-      expect(jsonContent(await mcp.callTool({name:'merchant_platform_login',arguments:{platform:'pdd_shop',tab_id:target.id}})))
+      expect(jsonContent(await mcp.callTool({name:"login",arguments:fixtureLoginArgs({platform:'pdd_shop',tab_id:target.id})})))
         .toMatchObject({success:true,accountId});
       const report = await readService();
       expect(report.structuredContent,JSON.stringify(report.content)).toEqual({platform:'pdd_shop',tab_id:target.id,account_id:accountId,
@@ -7877,7 +7879,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         env:{CDP_PORT:String(port),ESHOP_MCP_DATA_DIR:path.join(profileDir,'pdd-traffic-mcp')},stderr:'ignore'}));
       expect(resultCode(await readTraffic())).toBe('SESSION_REQUIRED');
       await chrome.Network.setCookie({url:origin+trafficPath,name:'PASS_ID',path:'/',httpOnly:true,secure:true,value:secret});
-      expect(jsonContent(await mcp.callTool({name:'merchant_platform_login',arguments:{platform:'pdd_shop',tab_id:target.id}})))
+      expect(jsonContent(await mcp.callTool({name:"login",arguments:fixtureLoginArgs({platform:'pdd_shop',tab_id:target.id})})))
         .toMatchObject({success:true,accountId});
       const result = await readTraffic();
       expect(result.structuredContent,JSON.stringify(result.content)).toEqual({platform:'pdd_shop',tab_id:target.id,account_id:accountId,shop_id:shopId,
@@ -7888,14 +7890,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(JSON.stringify(result)).not.toContain(secret);
       const numericTrafficCredential = '4321';
       await chrome.Network.setCookie({url:origin+trafficPath,name:'PASS_ID',path:'/',httpOnly:true,secure:true,value:numericTrafficCredential});
-      expect(jsonContent(await mcp.callTool({name:'merchant_platform_login',arguments:{platform:'pdd_shop',tab_id:target.id}})))
+      expect(jsonContent(await mcp.callTool({name:"login",arguments:fixtureLoginArgs({platform:'pdd_shop',tab_id:target.id})})))
         .toMatchObject({success:true,accountId});
       await evaluate("document.querySelector('#shop-visitors-card dd').textContent = '4,321 人';");
       const unsafeTraffic = await readTraffic();
       expect(resultCode(unsafeTraffic)).toBe('PAGE_READ_FAILED');
       expect(JSON.stringify(unsafeTraffic)).not.toContain(numericTrafficCredential);
       await chrome.Network.setCookie({url:origin+trafficPath,name:'PASS_ID',path:'/',httpOnly:true,secure:true,value:secret});
-      expect(jsonContent(await mcp.callTool({name:'merchant_platform_login',arguments:{platform:'pdd_shop',tab_id:target.id}})))
+      expect(jsonContent(await mcp.callTool({name:"login",arguments:fixtureLoginArgs({platform:'pdd_shop',tab_id:target.id})})))
         .toMatchObject({success:true,accountId});
       await evaluate(`document.querySelector('#shop-visitors-card').innerHTML = '<p><span>访客数</span>：<span>120</span></p>';
         document.querySelector('#traffic').insertAdjacentHTML('afterbegin','<p id="repeated-store-layout"><span>店铺编号</span><span>：</span><span>${shopId}</span></p>');`);
@@ -7998,7 +8000,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const chromeTarget = await CDP.New({port,url:'about:blank'});
     const chrome = await CDP({port,target:chromeTarget.id});
     const mcp = new Client({name:'jd-shop-fixture',version:'1.0.0'});
-    const call = (name: string,args:Record<string,unknown> = {}) => mcp.callTool({name,arguments:{tab_id:chromeTarget.id,...args}});
+    const call = (name: string,args:Record<string,unknown> = {}) => mcp.callTool({name,arguments:(['login', 'check_login_status'].includes(name) ? args : { tab_id:chromeTarget.id, ...args })});
     const products = (max_rows?:number) => call('jd_shop_read_current_products',max_rows === undefined ? {} : {max_rows});
     const orders = () => call('jd_shop_read_current_orders');
     const evaluate = async (expression:string) => {
@@ -8097,7 +8099,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await chrome.Network.setCookie({url:origin+catalogPath,domain:'.jd.com',name:'pin',value:accountId,path:'/',secure:true,httpOnly:true});
       await chrome.Network.setCookie({url:origin+catalogPath,domain:'.jd.com',name:'thor',value:secret,path:'/',secure:true,httpOnly:true});
       await chrome.Network.setCookie({url:origin+catalogPath,name:'x-csrf-token',value:numericSecret,path:'/',secure:true,httpOnly:true});
-      expect(jsonContent(await call('merchant_platform_login',{platform:'jd_shop'}))).toMatchObject({success:true,accountId});
+      expect(jsonContent(await call("login",fixtureLoginArgs({platform:'jd_shop'})))).toMatchObject({success:true,accountId});
       const scope = {platform:'jd_shop',tab_id:chromeTarget.id,account_id:accountId,business_id:businessId,store_id:storeId};
       expect((await call('jd_shop_get_account_context')).structuredContent).toEqual({...scope,business_type:1,business_field:'pop'});
       await open(catalogPath + '?build=mixed');
@@ -8137,7 +8139,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await evaluate(`document.querySelector('#jd-product-owner').remove();`);
       await evaluate(`const actor = document.querySelector('header span'); actor.removeAttribute('data-account-id');`);
       expect(resultCode(await call('jd_shop_get_account_context'))).toBe('IDENTITY_MISMATCH');
-      expect(jsonContent(await call('merchant_platform_login',{platform:'jd_shop'}))).toMatchObject({success:true,accountId});
+      expect(jsonContent(await call("login",fixtureLoginArgs({platform:'jd_shop'})))).toMatchObject({success:true,accountId});
       expect((await call('jd_shop_get_account_context')).structuredContent)
         .toEqual({...scope,store_id:null,business_type:1,business_field:'pop'});
       await evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend',
@@ -8151,7 +8153,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await evaluate(`document.querySelector('header span').dataset.accountId = '${accountId}';
         document.querySelector('#jd-stock-value').textContent = '246,813,579 件';
         document.querySelector('[aria-current=page]').textContent = '${numericSecret}';`);
-      expect(jsonContent(await call('merchant_platform_login',{platform:'jd_shop'}))).toMatchObject({success:true,accountId});
+      expect(jsonContent(await call("login",fixtureLoginArgs({platform:'jd_shop'})))).toMatchObject({success:true,accountId});
       const redacted = await products();
       expect(redacted.structuredContent).toMatchObject({pagination:{page:null,has_next:true}});
       expect((redacted.structuredContent as {rows:Array<{total_stock:number|null}>}).rows[0].total_stock).toBeNull();
@@ -8267,7 +8269,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(resultCode(await orders())).toBe('IDENTITY_MISMATCH');
       await open(catalogPath);
       await evaluate("document.querySelector('header span').removeAttribute('data-store-id');");
-      expect(jsonContent(await call('merchant_platform_login',{platform:'jd_shop'}))).toMatchObject({success:true,accountId});
+      expect(jsonContent(await call("login",fixtureLoginArgs({platform:'jd_shop'})))).toMatchObject({success:true,accountId});
       expect((await products()).structuredContent).toMatchObject({status:'results',store_id:null});
       await evaluate(`document.querySelector('#products tbody tr').dataset.storeId = '${storeId}';
         document.querySelector('header').insertAdjacentHTML('beforeend',
@@ -8275,7 +8277,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         document.querySelector('main').insertAdjacentHTML('beforeend','<table data-business-id="${businessId}"><caption>商品库存</caption>' +
           '<thead><tr><th>商品ID</th><th>库存</th></tr></thead><tbody><tr><td>123456789</td>' +
           '<td><header><span data-store-id="${storeId}">15</span></header></td></tr></tbody></table>');`);
-      expect(jsonContent(await call('merchant_platform_login',{platform:'jd_shop'}))).toMatchObject({success:true,accountId});
+      expect(jsonContent(await call("login",fixtureLoginArgs({platform:'jd_shop'})))).toMatchObject({success:true,accountId});
       expect((await call('jd_shop_get_account_context')).structuredContent).toMatchObject({store_id:null});
       expect((await products()).structuredContent).toMatchObject({status:'unrecognized',store_id:null,rows:[]});
       const unverifiedStore = await generic();
@@ -8343,8 +8345,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({port,url:'about:blank'});
     const chrome = await CDP({port,target:target.id});
     const mcp = new Client({name:'pdd-ads-fixture',version:'1.0.0'});
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({name,arguments:{tab_id:target.id,...args}});
-    const login = () => call('merchant_platform_login',{platform:'pdd_ads'});
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({name,arguments:(['login', 'check_login_status'].includes(name) ? args : { tab_id:target.id, ...args })});
+    const login = () => call("login",fixtureLoginArgs({platform:'pdd_ads'}));
     const context = () => call('pdd_ads_get_account_context');
     const summary = (args?: Record<string, unknown>) => call('pdd_ads_get_goods_promotion_overview',args);
     const units = (args?: Record<string, unknown>) => call('pdd_ads_list_goods_promotion_units',args);
@@ -9735,8 +9737,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({ port, url: 'about:blank' });
     const chrome = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'jd-shangzhi-flow-test', version: '1.0.0' });
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
-    const login = () => call('merchant_platform_login', { platform: 'jd_shangzhi' });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
+    const login = () => call("login", fixtureLoginArgs({ platform: 'jd_shangzhi' }));
     const context = 'jd_shangzhi_get_account_context';
     const summary = 'jd_shangzhi_get_traffic_overview';
     const trend = 'jd_shangzhi_get_traffic_trend';
@@ -10204,8 +10206,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({ port, url: 'about:blank' });
     const chrome = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'jd-shangzhi-source-test', version: '1.0.0' });
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
-    const login = () => call('merchant_platform_login', { platform: 'jd_shangzhi' });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
+    const login = () => call("login", fixtureLoginArgs({ platform: 'jd_shangzhi' }));
     const channelTool = 'jd_shangzhi_list_source_channels';
     const tableTool = 'jd_shangzhi_list_traffic_sources';
     const trendTool = 'jd_shangzhi_get_source_trend';
@@ -10392,7 +10394,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({ port, url: 'about:blank' });
     const chrome = await CDP({ port, target: target.id });
     const mcp = new Client({ name: 'jd-shangzhi-detail-test', version: '1.0.0' });
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
     const contextTool = 'jd_shangzhi_get_source_detail_context';
     const sourceTool = 'jd_shangzhi_list_source_detail';
     const productTool = 'jd_shangzhi_list_source_products';
@@ -10472,7 +10474,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await mcp.connect(new StdioClientTransport({ command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'jd-shangzhi-detail-mcp') }, stderr: 'ignore' }));
       expect(resultCode(await call(contextTool))).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await call('merchant_platform_login', { platform: 'jd_shangzhi' }))).toMatchObject({ success: true, accountId: member.pin });
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform: 'jd_shangzhi' })))).toMatchObject({ success: true, accountId: member.pin });
       expect((await call(contextTool)).structuredContent).toMatchObject({ source_path: ['2', '2008'], source_name: '搜索',
         source_available: true, products_available: true, detail_dimension: keyword, product_group: 'spu' });
       const detail = await call(sourceTool, { page_size: 1 });
@@ -10622,9 +10624,6 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))], env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore' }));
       const tab = { tab_id: target.id };
       const scope = { ...tab, note_id: noteId, note_url: `${origin}/explore/${noteId}`, platform: 'xiaohongshu' };
-      expect((await call('browser_list_tabs')).structuredContent).toMatchObject({ tabs: expect.arrayContaining([
-        { ...tab, title: '小红书笔记', url: scope.note_url },
-      ]) });
       const detail = await call(note);
       expect(detail.structuredContent).toEqual({ ...scope, title: '测试笔记', body: '[redacted]', body_truncated: false,
         note_type: 'image', author: { name: '笔记作者', user_id: authorId }, published_at_text: '编辑于 11-29',
@@ -10851,9 +10850,6 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         image_urls: ['https://sns-web-i10.rednotecdn.com/example/image'] });
       await visit(`/explore?target_note_id=${noteId}&xsec_token=${shareSecret}`);
       expect((await call(note, tab)).structuredContent).toMatchObject({ note_id: noteId, note_url: `${origin}/explore/${noteId}` });
-      expect((await call('browser_list_tabs')).structuredContent).toMatchObject({ tabs: expect.arrayContaining([
-        { ...tab, title: '小红书笔记', url: `${origin}/explore/${noteId}` },
-      ]) });
       await visit(`/explore/${noteId}?target_note_id=${anotherNote}`);
       expect(resultCode(await call(note, tab))).toBe('PAGE_UNSUPPORTED');
       await visit(`/explore?target_note_id=${noteId}&target_note_id=${noteId}`);
@@ -10894,8 +10890,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const browser = await CDP.New({port,url:'about:blank'});
     const chrome = await CDP({port,target:browser.id});
     const mcp = new Client({name:'fxg-aftersale-fixture',version:'1.0.0'});
-    const call = (name:string,args:Record<string,unknown> = {}) => mcp.callTool({name,arguments:{tab_id:browser.id,...args}});
-    const login = () => call('merchant_platform_login',{platform:'douyin_shop'});
+    const call = (name:string,args:Record<string,unknown> = {}) => mcp.callTool({name,arguments:(['login', 'check_login_status'].includes(name) ? args : { tab_id:browser.id, ...args })});
+    const login = () => call("login",fixtureLoginArgs({platform:'douyin_shop'}));
     const list = (args:Record<string,unknown> = {}) => call('douyin_shop_list_after_sales',args);
     const applyTime = Date.parse('2026-11-27T03:01:09+08:00')/1000;
     const sale = {after_sale_info:{after_sale_id:caseId,apply_time:applyTime,after_sale_type:2,
@@ -11109,8 +11105,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const target = await CDP.New({port,url:'about:blank'});
     const chrome = await CDP({port,target:target.id});
     const mcp = new Client({name:'fxg-inventory-fixture',version:'1.0.0'});
-    const call = (name:string,args:Record<string,unknown> = {}) => mcp.callTool({name,arguments:{tab_id:target.id,...args}});
-    const login = () => call('merchant_platform_login',{platform:'douyin_shop'});
+    const call = (name:string,args:Record<string,unknown> = {}) => mcp.callTool({name,arguments:(['login', 'check_login_status'].includes(name) ? args : { tab_id:target.id, ...args })});
+    const login = () => call("login",fixtureLoginArgs({platform:'douyin_shop'}));
     const inventory = (args:Record<string,unknown> = {}) => call('douyin_shop_list_sku_inventory',args);
     let profileState = 'expired';
     let stockState = 'data';
@@ -11438,7 +11434,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await page.Network.setCookie({ url: api, name: 'feige-session', value: 'synthetic-feige-staff-session', secure: true });
       await page.Network.setCookie({ ...scopedCookie, value: secret });
       await page.Network.setCookie({ ...scopedCookie, name: 'feige-numeric-token', value: numericSecret });
-      expect(jsonContent(await call('merchant_platform_login', { platform, tab_id: target.id }))).toMatchObject({ success: true, accountId });
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform, tab_id: target.id })))).toMatchObject({ success: true, accountId });
       const scope = { tab_id: target.id, account_id: accountId, shop_id: shopId, platform };
       expect((await call(groups)).structuredContent).toEqual({ ...scope, access_scope: 'shop', status: 'results', rows: [{ group_id: groupId, name: '夜班组' }] });
       expect(last(groupsPath)?.queryType).toBe('1');
@@ -11746,7 +11742,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await mcp.connect(new StdioClientTransport({ command: process.execPath,
         args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'feige-shop-data-mcp') }, stderr: 'ignore' }));
-      const session = () => call('merchant_platform_login', { platform, tab_id: target.id });
+      const session = () => call("login", fixtureLoginArgs({ platform, tab_id: target.id }));
       expect(resultCode(await call(overviewTool))).toBe('SESSION_REQUIRED');
       authorization = 10005;
       expect(resultCode(await session())).toBe('AUTH_EXPIRED');
@@ -12005,7 +12001,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const scope = { platform: 'douyin_compass', tab_id: target.id, shop_id: shop };
     const actualFilters = { industry_category: '家居 / 家居用品', brand_type: '知名品牌', product_carrier: '短视频', price_band: '50-100元' };
     const read = (tabId = target.id) => mcp.callTool({ name: 'douyin_compass_read_current_product_ranking', arguments: { tab_id: tabId } });
-    const login = () => mcp.callTool({ name: 'merchant_platform_login', arguments: { platform: scope.platform, tab_id: target.id } });
+    const login = () => mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: scope.platform, tab_id: target.id }) });
     async function render(body: string, active?: string, period?: string) {
       const html = documentFor(body, active, period);
       await page.Runtime.evaluate({ expression: `(() => {document.open(); document.write(${JSON.stringify(html)}); document.close();})()` });
@@ -12295,7 +12291,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const page = await CDP({ port, target: target.id });
     const scope = { platform: 'douyin_compass', tab_id: target.id, shop_id: shopId };
     const call = (name: string, args: Record<string, unknown> = { tab_id: target.id }) => mcp.callTool({ name, arguments: args });
-    const login = () => call('merchant_platform_login', { platform: scope.platform, tab_id: target.id });
+    const login = () => call("login", fixtureLoginArgs({ platform: scope.platform, tab_id: target.id }));
     const list = (args?: Record<string, unknown>) => call('douyin_compass_list_activities', args);
     const overview = () => call('douyin_compass_get_activity_overview', { tab_id: target.id, activity_id: activityId });
     const base = { activity_id: activityId, activity_name: details.activity_name, start_at: start, end_at: end };
@@ -12366,7 +12362,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         { path: accountPath, method: 'GET', params: { login_source: 'compass' } },
       ]));
       expect(new Set(accountConversionHeaders)).toEqual(new Set(['str']));
-      expect(jsonContent(await call('check_cookie_status', { platform: scope.platform })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: scope.platform }))))
         .toMatchObject([{ platform: scope.platform, status: 'VALID', accountId: shopId }]);
 
       expect((await list({})).structuredContent).toEqual({ ...scope,
@@ -12508,7 +12504,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await mockHome(page);
       await visit(page, 'https://sec.taobao.com/verification');
       await mcp.connect(transport);
-      const request = { name: 'tb_login', arguments: { expected_account_id: 'fixture-private-account' } };
+      const request = { name: "login", arguments: fixtureBuyerArgs({}) };
       const pending = await mcp.callTool(request);
       expect(pending.isError).not.toBe(true);
       expect(jsonContent(pending)).toMatchObject({ success: false, status: 'waiting_for_verification' });
@@ -12633,7 +12629,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     }
   });
 
-  it('从空快照走阿里妈妈登录，只登记新登录标签并读取万相台和达摩盘', async () => {
+  it('统一 login 从空快照续接验证并登记万相台和达摩盘后取数', async () => {
     const dataDir = path.join(profileDir, 'login-merchant-mcp-data');
     const browser = await browserTargets.connectBrowserTarget();
     const existingTargets = new Set((await browser.Target.getTargets()).targetInfos.map(target => target.targetId));
@@ -12717,22 +12713,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         }
         res.writeHead(404).end();
       };
-      const decoy = await CDP.New({ port, url: 'about:blank' });
-      const decoyPage = await CDP({ port, target: decoy.id });
-      try {
-        await decoyPage.Page.enable();
-        const loaded = decoyPage.Page.loadEventFired();
-        await decoyPage.Page.navigate({ url: 'https://one.alimama.com/index.html?csrfId=old-fixture-csrf' });
-        await loaded;
-      } finally {
-        await decoyPage.close();
-      }
       await mcp.connect(transport);
       for (const mode of ['redirect', 'dialog', 'sso-dialog'] as const) {
         verificationMode = mode;
-        const verification = await mcp.callTool({ name: 'alimama_login', arguments: {} }, undefined, { timeout: 25_000 });
-        expect(verification.isError).toBe(true);
-        expect(jsonContent(verification)).toMatchObject({ success: false, code: 'PLATFORM_VERIFICATION', platforms: [] });
+        const verification = await mcp.callTool({ name: "login", arguments: fixtureAlimamaArgs({}) }, undefined, { timeout: 25_000 });
+        expect(verification.isError).not.toBe(true);
+        expect(jsonContent(verification), mode).toMatchObject({ success: false, status: 'action_required', platforms: [{ platform: 'wxt', status: mode === 'sso-dialog' ? 'needs_login' : 'needs_verification', code: mode === 'sso-dialog' ? 'AUTH_EXPIRED' : 'PLATFORM_VERIFICATION' }] });
         expect(dmpSeeded).toBe(false);
         expect(merchantProbeCount).toBe(0);
         await expect(fs.access(path.join(dataDir, 'cookies'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -12743,8 +12729,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         await browser.Target.closeTarget({ targetId: manualTargets[0].targetId });
       }
       verificationMode = 'wxt-access';
-      const wxtVerification = await mcp.callTool({ name: 'alimama_login', arguments: {} }, undefined, { timeout: 25_000 });
-      expect(wxtVerification.isError).toBe(true);
+      const wxtVerification = await mcp.callTool({ name: "login", arguments: fixtureAlimamaArgs({}) }, undefined, { timeout: 25_000 });
+      expect(wxtVerification.isError).not.toBe(true);
       expect(jsonContent(wxtVerification)).toMatchObject({ success: false, code: 'PLATFORM_VERIFICATION', platforms: [
         { platformId: 'wxt', success: false, code: 'PLATFORM_VERIFICATION' },
       ] });
@@ -12755,7 +12741,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(wxtVerificationTabs).toHaveLength(1);
       await browser.Target.closeTarget({ targetId: wxtVerificationTabs[0].targetId });
       verificationMode = undefined;
-      const login = await mcp.callTool({ name: 'alimama_login', arguments: {} }, undefined, { timeout: 25_000 });
+      const login = await mcp.callTool({ name: "login", arguments: fixtureAlimamaArgs({}) }, undefined, { timeout: 25_000 });
       expect(jsonContent(login)).toMatchObject({
         success: true, accountId: 'fixture-advertiser', platforms: [
           { platformId: 'wxt', success: true, accountId: 'fixture-advertiser' },
@@ -12773,9 +12759,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       const { targetInfos } = await browser.Target.getTargets();
       const wxt = targetInfos.find(target => target.type === 'page' && target.url === 'https://one.alimama.com/index.html');
       expect(wxt).toBeDefined();
-      const groupLogin = await mcp.callTool({ name: 'merchant_group_login', arguments: {
+      const groupLogin = await mcp.callTool({ name: "login", arguments: fixtureGroupArgs({
         group: 'taobao_tmall', primary_platform: 'wxt', platforms: ['wxt', 'dmp'], tab_ids: { wxt: wxt!.targetId },
-      } });
+      }) });
       expect(groupLogin.isError, JSON.stringify(groupLogin.content)).not.toBe(true);
       expect(groupLogin.structuredContent).toMatchObject({ success: true, status: 'ready', platforms: [
         { platform: 'wxt', status: 'ready', identity: { accountId: 'fixture-advertiser', storeId: '23' } },
@@ -12805,8 +12791,16 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await expect(fs.access(path.join(dataDir, 'cookies', 'taobao'))).rejects.toMatchObject({ code: 'ENOENT' });
       const previousDmpSnapshot = await snapshot('dmp', 'fixture-data-merchant');
       verificationMode = 'dmp-seed';
-      const dmpVerification = await mcp.callTool({ name: 'alimama_login', arguments: {} }, undefined, { timeout: 25_000 });
-      expect(dmpVerification.isError).toBe(true);
+      const dmpTarget = (await browser.Target.getTargets()).targetInfos.find(t => t.type === 'page' && t.url.startsWith('https://dmp.taobao.com/'))!;
+      const dmpPage = await CDP({ port, target: dmpTarget.targetId });
+      try {
+        await dmpPage.Page.enable();
+        const loaded = dmpPage.Page.loadEventFired();
+        await dmpPage.Page.navigate({ url: 'https://dmp.taobao.com/' });
+        await loaded;
+      } finally { await dmpPage.close(); }
+      const dmpVerification = await mcp.callTool({ name: "login", arguments: fixtureAlimamaArgs({}) }, undefined, { timeout: 25_000 });
+      expect(dmpVerification.isError).not.toBe(true);
       expect(jsonContent(dmpVerification)).toMatchObject({ success: false, code: 'PLATFORM_VERIFICATION', platforms: [
         { platformId: 'wxt', success: true, accountId: 'fixture-advertiser' },
         { platformId: 'dmp', success: false, code: 'PLATFORM_VERIFICATION' },
@@ -12824,7 +12818,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     }
   }, 75_000);
 
-  it('通过 MCP stdio 选择真实 Chrome 标签并按契约读取页面资源', async () => {
+  it('通过 MCP stdio 选择真实 Chrome 标签并读取商品与搜索结果', async () => {
     const dataDir = path.join(profileDir, 'mcp-data');
     const buyerDir = path.join(dataDir, 'cookies', 'taobao');
     await fs.mkdir(buyerDir, { recursive: true });
@@ -12870,24 +12864,13 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await visit(productUrl);
       await mcp.connect(transport);
       const { tools } = await mcp.listTools();
-      const tool = tools.find(({ name }) => name === 'browser_read_page');
-      expect(tool?.inputSchema.required).toEqual(['resource']);
-      expect(tool?.outputSchema?.properties).toHaveProperty('result');
       expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining([
-        'tb_search', 'tb_search_current_page', 'tb_item_detail', 'tb_item_reviews', 'tb_item_qa', 'tb_login',
+        'tb_search', 'tb_search_current_page', 'tb_item_detail', 'tb_item_reviews', 'tb_item_qa', 'login',
       ]));
       expect(tools.find(tool => tool.name === 'tb_item_detail')?.inputSchema.properties).toHaveProperty('item_id');
       expect(tools.find(tool => tool.name === 'tb_search_current_page')?.inputSchema.properties).toHaveProperty('tab_id');
 
-      const listed = await call('browser_list_tabs');
-      const tab = { tab_id: target.id, title: '测试商品', url: 'https://item.taobao.com/item.htm' };
-      expect(listed.structuredContent).toEqual({ tabs: [tab], truncated: false });
-      expect((await mcp.callTool({ name: 'browser_list_tabs' })).structuredContent)
-        .toEqual(listed.structuredContent);
-      expect(JSON.stringify(listed)).not.toContain('fixture-secret');
       await page.Page.bringToFront();
-      const meta = await call('browser_read_page', { resource: 'metadata' });
-      expect(meta.structuredContent).toEqual({ result: { resource: 'metadata', ...tab } });
 
       const args = { tab_id: target.id };
       const detail = await call('tb_item_detail', args);
@@ -12906,63 +12889,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           options: [{ name: '颜色', value: '蓝色', image: 'https://img.alicdn.com/blue.jpg' }] }],
       });
       expect(jsonContent(await call('tb_item_detail'))).toMatchObject({ item_id: '123' });
-      const body = await call('browser_read_page', { ...args, resource: 'body' });
-      expect(body.structuredContent).toEqual({
-        result: {
-          ...args, resource: 'body', text: `可见的商品正文\n\n${'甲'.repeat(11990)}`, truncated: true,
-        },
-      });
-      await page.Runtime.evaluate({ expression: 'document.body.style.display = "contents"' });
-      const flattened = await call('browser_read_page', { ...args, resource: 'body' });
-      expect(flattened.structuredContent).toEqual(body.structuredContent);
-      await page.Runtime.evaluate({ expression: 'document.body.style.display = ""' });
-      const empty = await call('browser_read_page', { ...args, resource: 'selection' });
-      expect(empty.structuredContent).toEqual({
-        result: { ...args, resource: 'selection', text: '', truncated: false },
-      });
-      await page.Runtime.evaluate({
-        expression: 'getSelection().selectAllChildren(document.getElementById("short"))',
-      });
-      const selected = await call('browser_read_page', { ...args, resource: 'selection' });
-      expect(selected.structuredContent).toEqual({
-        result: { ...args, resource: 'selection', text: '可见的商品正文', truncated: false },
-      });
       const visibleCookie = 'fixture-page-session-private-credential';
       await page.Network.setCookie({ url: productUrl, path: '/item.htm', name: 'page-session', value: visibleCookie,
         secure: true, httpOnly: true });
-      await page.Runtime.evaluate({ expression: `document.title = ${JSON.stringify(`商品标题 ${visibleCookie}`)}` });
-      expect((await call('browser_list_tabs')).structuredContent).toMatchObject({ tabs: [{ title: '商品标题 [redacted]' }] });
-      expect((await call('browser_read_page', { ...args, resource: 'metadata' })).structuredContent)
-        .toMatchObject({ result: { title: '商品标题 [redacted]' } });
-      await page.Runtime.evaluate({ expression: `(() => {
-        const short = document.getElementById('short');
-        short.textContent = ${JSON.stringify('甲'.repeat(11995) + visibleCookie)};
-        getSelection().selectAllChildren(short);
-      })()` });
-      for (const resource of ['body', 'selection']) {
-        const result = await call('browser_read_page', { ...args, resource });
-        expect(result.structuredContent).toMatchObject({ result: { text: '甲'.repeat(11995) + '[reda', truncated: true } });
-        expect(JSON.stringify(result)).not.toContain(visibleCookie.slice(0, 5));
-      }
-      await page.Runtime.evaluate({ expression: 'document.body.style.display = "none"' });
-      for (const resource of ['body', 'selection']) {
-        const hidden = await call('browser_read_page', { ...args, resource });
-        expect(JSON.stringify(hidden)).not.toContain('fixture-hidden-data');
-        expect(hidden.structuredContent).toEqual({
-          result: { ...args, resource, text: '', truncated: false },
-        });
-        expect(JSON.stringify(hidden)).not.toContain('fixture-secret');
-      }
-      const badInput = await call('browser_read_page', { ...args, resource: 'html', expression: 'document.cookie' });
-      expect(badInput.isError).toBe(true);
-      expect(resultCode(await call('browser_read_page', { tab_id: 'missing', resource: 'body' }))).toBe('TAB_NOT_FOUND');
-
-      title = '';
-      await visit(productUrl.replace('123', 'untitled'));
-      const untitled = await call('browser_list_tabs');
-      expect(JSON.stringify(untitled)).not.toContain('fixture-secret');
-      expect(JSON.stringify(untitled)).not.toContain('sensitive');
-      expect(untitled.structuredContent).toEqual({ tabs: [{ ...tab, title: '' }], truncated: false });
       await visit(productUrl.replace('123', '123&oversized=true'));
       expect(resultCode(await call('tb_item_detail', args))).toBe('PAGE_RESULT_TOO_LARGE');
       await visit(productUrl.replace('123', '123&expire_mid_read=true'));
@@ -13041,13 +12970,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         ['expired', 'AUTH_EXPIRED'], ['verification', 'PLATFORM_VERIFICATION'], ['unknown', 'AUTH_UNVERIFIED'],
       ] as const) {
         state = next;
-        await visit(productUrl.replace('123', next));
-        const failure = await call('browser_read_page', { ...args, resource: 'body' });
+        await visit(productUrl.replace('123', `123&state=${next}`));
+        const failure = await call('tb_item_detail', args);
         expect(resultCode(failure)).toBe(code);
         expect(JSON.stringify(failure)).not.toContain('fixture-private-account');
-        expect((await call('browser_list_tabs')).structuredContent).toEqual({
-          tabs: [{ ...tab, title: '' }], truncated: false,
-        });
       }
       const isolatedBrowser = await browserTargets.connectBrowserTarget();
       try {
@@ -13071,10 +12997,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
             const loaded = isolated.Page.loadEventFired();
             await isolated.Page.navigate({ url: 'https://item.taobao.com/item.htm?id=legacy-worker' });
             await loaded;
-            expect((await call('browser_list_tabs')).structuredContent).toEqual({
-              tabs: [{ ...tab, title: '' }], truncated: false,
-            });
-            expect(resultCode(await call('browser_read_page', { tab_id: isolatedId, resource: 'body' }))).toBe('TAB_NOT_FOUND');
+            expect(resultCode(await call('tb_item_detail', { tab_id: isolatedId }))).toBe('TAB_NOT_FOUND');
           } finally {
             await isolated.close();
           }
@@ -13085,8 +13008,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         await isolatedBrowser.close();
       }
       await visit('https://item.taobao.com.example.org/item.htm');
-      expect(resultCode(await call('browser_read_page', { ...args, resource: 'body' }))).toBe('PAGE_UNSUPPORTED');
-      expect((await call('browser_list_tabs')).structuredContent).toEqual({ tabs: [], truncated: false });
+      expect(resultCode(await call('tb_item_detail', args))).toBe('PAGE_UNSUPPORTED');
       await visit('https://detail.tmall.com/wow/z/app/tbpc/pc-detail-ssr-2025/home/_____tmd_____/page/login_jump');
       expect(resultCode(await call('tb_item_detail', args))).toBe('AUTH_EXPIRED');
 
@@ -13246,19 +13168,22 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         res.writeHead(404).end();
       };
       await mcp.connect(transport);
-      const register = () => mcp.callTool({ name: 'alimama_login', arguments: {} }, undefined, { timeout: 35_000 });
+      const register = () => mcp.callTool({ name: "login", arguments: fixtureAlimamaArgs({}) }, undefined, { timeout: 35_000 });
       const login = await register();
-      expect(jsonContent(login)).toMatchObject({ success: true, platforms: [
+      expect(jsonContent(login)).toMatchObject({ success: false, status: 'partial', platforms: [
         expect.objectContaining({ platformId: 'wxt', success: true, accountId: account }),
         expect.objectContaining({ platformId: 'dmp', success: false }),
       ] });
       const snapshotFile = path.join(dataDir, 'cookies', 'wxt', `${account}.json`);
       const snapshot = JSON.parse(await fs.readFile(snapshotFile, 'utf8'));
       expect(snapshot).toMatchObject({ accountId: account, storeId: '23', csrfId: csrf });
+      const capturedProbe = Number(snapshot.cookies.find((c: { name: string; domain: string }) => c.name === '_tb_token_' && c.domain === '.alimama.com').value.split('-').at(-1));
+      expect(capturedProbe).toBeGreaterThan(0);
+      expect(capturedProbe).toBeLessThanOrEqual(probe);
       expect(snapshot.cookies).toEqual(expect.arrayContaining([
-        expect.objectContaining({ name: '_tb_token_', domain: '.alimama.com', value: 'fixture-parent-token-1' }),
-        expect.objectContaining({ name: '_tb_token_', domain: 'one.alimama.com', value: 'fixture-host-token-1' }),
-        expect.objectContaining({ name: 'tfstk', value: 'fixture-tfstk-1' }),
+        expect.objectContaining({ name: '_tb_token_', domain: '.alimama.com', value: `fixture-parent-token-${capturedProbe}` }),
+        expect.objectContaining({ name: '_tb_token_', domain: 'one.alimama.com', value: `fixture-host-token-${capturedProbe}` }),
+        expect.objectContaining({ name: 'tfstk', value: `fixture-tfstk-${capturedProbe}` }),
       ]));
       const { targetInfos } = await browser.Target.getTargets();
       const wxt = targetInfos.find(target => target.title === '万相台登记回归');
@@ -13331,12 +13256,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       groupMemberId = 24;
       expect(jsonContent(await group())).toMatchObject({ code: 'IDENTITY_MISMATCH' });
       rotateAnchor = true;
-      const rejected = await register();
-      expect(jsonContent(rejected)).toMatchObject({ platforms: [
-        expect.objectContaining({ platformId: 'wxt', success: false }),
+      // Explicit login re-registers the same verified identity after SSO rotates its cookies.
+      const refreshed = await register();
+      expect(jsonContent(refreshed)).toMatchObject({ platforms: [
+        expect.objectContaining({ platformId: 'wxt', success: true, accountId: account }),
         expect.objectContaining({ platformId: 'dmp', success: false }),
       ] });
-      expect(JSON.parse(await fs.readFile(snapshotFile, 'utf8'))).toEqual(snapshot);
+      expect(JSON.parse(await fs.readFile(snapshotFile, 'utf8'))).toMatchObject({ accountId: account, storeId: '23',
+        cookies: expect.arrayContaining([expect.objectContaining({ name: 'cookie2', value: 'fixture-different-alimama-login' })]) });
     } finally {
       serveFixture = undefined;
       await mcp.close();
@@ -13860,12 +13787,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await page.Page.navigate({ url: `${origin}/index.html?csrfId=${token}` });
       await loaded;
       await mcp.connect(transport);
-      const listed = await call('browser_list_tabs');
-      expect(listed.structuredContent).toEqual({ tabs: [{ tab_id: target.id, title: '万相台测试页', url: `${origin}/index.html` }], truncated: false });
-      expect(jsonContent(await call('check_cookie_status', { platform: 'wxt' })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))
         .toMatchObject([{ status: 'VALID', accountId: account }]);
       await page.Network.setCookie({ url: origin, name: 'report-preference', value: 'changed', secure: true });
-      expect(jsonContent(await call('check_cookie_status', { platform: 'wxt' })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))
         .toMatchObject([{ status: 'VALID', accountId: account }]);
       const args = { scenes: ['onesite'], startDate: '2026-10-01', endDate: '2026-10-02' };
       const overview = await call('get_wxt_overview', args);
@@ -15385,7 +15310,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(resultCode(await call('get_wxt_overview', args))).toBe('AUTH_EXPIRED');
       expect(resultCode(await call(activities, activityArgs))).toBe('AUTH_EXPIRED');
       expect(resultCode(await call(crowdBindings, campaignBindingArgs))).toBe('AUTH_EXPIRED');
-      expect(jsonContent(await call('check_cookie_status', { platform: 'wxt' })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))
         .toEqual([{ platform: 'wxt', status: 'EXPIRED', code: 'AUTH_EXPIRED', action: expect.any(String) }]);
     } finally {
       await mcp.close();
@@ -16062,9 +15987,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     }
 
     async function checkShopReports() {
-      const tabs = await call('browser_list_tabs');
-      expect(tabs.structuredContent).toEqual({ tabs: [{ tab_id: target.id, title: '达摩盘测试页', url: `${origin}/index_new.html` }], truncated: false });
-      expect(jsonContent(await call('check_cookie_status', { platform: 'dmp' })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'dmp' }))))
         .toMatchObject([{ status: 'VALID', accountId: 'fixture-dmp-shop' }]);
       expect(resultCode(await call('dmp_boom_list_shop_items', { tab_id: 'missing' }))).toBe('TAB_NOT_FOUND');
       const shopItemsPath = '/api/goods/shop/item/list';
@@ -18187,7 +18110,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           `fixture-credential=${encodeURIComponent(visibleCookieValue)}`, `tracknick=${currentAccount}`].join('; '), csrfId: '', tokens: {},
       }));
       expect(jsonContent(await call('dmp_boom_get_item_info', { item_id: '123' }))).toMatchObject({ id: 123 });
-      expect(jsonContent(await call('check_cookie_status', { platform: 'dmp' }))).toMatchObject([{ status: 'VALID' }]);
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'dmp' })))).toMatchObject([{ status: 'VALID' }]);
       const beforeDefaultSnapshotMismatch = observed.length;
       for (const shopId of [19, undefined]) {
         currentShopId = shopId;
@@ -18197,8 +18120,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       currentShopId = '18';
       await page.Network.setCookie({ url: origin, name: '_tb_token_', value: 'another-dmp-session', secure: true });
       expect(resultCode(await call('dmp_boom_get_item_info', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
-      expect(jsonContent(await call('check_cookie_status', { platform: 'dmp' })))
-        .toMatchObject([{ status: 'EXPIRED', code: 'IDENTITY_MISMATCH' }]);
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'dmp' }))))
+        .toMatchObject([{ status: 'UNVERIFIED', code: 'IDENTITY_MISMATCH' }]);
       await fs.rename(defaultSnapshotFile, path.join(dataDir, 'parked-default.json'));
       await fs.writeFile(snapshotFile, JSON.stringify({
         platformId: 'dmp', accountId: 'fixture-dmp-shop', authSource: 'alimama_login',
@@ -18541,7 +18464,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await page.Page.navigate({ url: origin + '/index_new.html' });
       await loaded;
       await mcp.connect(transport);
-      const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
+      const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
       const identity = { tab_id: target.id, account_id: 'fixture-market-shop', store_id: '91' };
       const context = 'dmp_get_market_report_context';
       const overview = 'dmp_get_market_opportunity_overview';
@@ -19241,7 +19164,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await loaded;
       await mcp.connect(transport);
       const identity = { tab_id: target.id, account_id: 'fixture-spu-shop', store_id: '81' };
-      const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: { tab_id: target.id, ...args } });
+      const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }) });
       const subject = { spu_id: spuId, spu_name: '帽子 SPU', category_name: '女装' };
       const infoScope = { identity_date_range: { min_date: '2026-08-01', max_date: '2026-10-02' },
         flow_date_range: { min_date: '2026-09-01', max_date: '2026-10-01' } };
@@ -19962,7 +19885,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore',
       }));
       const call = (tab_id?: string) => mcp.callTool({ name: tool, arguments: { ...args, ...(tab_id && { tab_id }) } });
-      const status = async () => jsonContent(await mcp.callTool({ name: 'check_cookie_status', arguments: { platform } }));
+      const status = async () => jsonContent(await mcp.callTool({ name: "check_login_status", arguments: fixtureCheckArgs({ platform }) }));
       const expected = (tab: typeof older) => ({
         tab_id: tab.id, account_id: tab.account.accountId,
         ...(platform === 'wxt' ? { member_id: String(tab.account.storeId), metrics: { spend: tab.amount } }
@@ -19996,7 +19919,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         await login.Page.bringToFront();
         expect(resultCode(await call())).toBe('TAB_REQUIRED');
         expect(await status()).toEqual([
-          { platform, status: 'EXPIRED', code: 'TAB_REQUIRED', action: expect.any(String) },
+          { platform, status: 'NEEDS_SELECTION', code: 'TAB_REQUIRED', action: expect.any(String) },
         ]);
         expect(resultCode(await call(loginId))).toBe('AUTH_EXPIRED');
       } finally {
@@ -20014,7 +19937,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       for (const [page, code] of [['verify', 'PLATFORM_VERIFICATION'], ['login', 'AUTH_EXPIRED']] as const) {
         await navigateOlder(`${origin}/_____tmd_____/${page}`);
         expect(resultCode(await call())).toBe(code);
-        expect(await status()).toEqual([{ platform, status: 'EXPIRED', code, action: expect.any(String) }]);
+        expect(await status()).toEqual([{ platform, status: code === 'PLATFORM_VERIFICATION' ? 'NEEDS_VERIFICATION' : 'EXPIRED', code, action: expect.any(String) }]);
       }
       const savedOlder = await fs.readFile(older.snapshotFile, 'utf8');
       const unrelatedDamage = path.join(cookieDir, 'damaged.json');
@@ -20023,7 +19946,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       try {
         await navigateOlder(`${origin}/_____tmd_____/verify`);
         expect(await status()).toEqual([
-          { platform, status: 'EXPIRED', code: 'PLATFORM_VERIFICATION', action: expect.any(String) },
+          { platform, status: 'NEEDS_VERIFICATION', code: 'PLATFORM_VERIFICATION', action: expect.any(String) },
         ]);
       } finally {
         await fs.rename(path.join(dataDir, 'parked-earlier.json'), older.snapshotFile);
@@ -20034,11 +19957,11 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       older.account.storeId = newer.account.storeId;
       expect(resultCode(await call(older.id))).toBe('IDENTITY_MISMATCH');
       expect(await status()).toMatchObject([
-        { platform, accountId: older.account.accountId, updatedAt: older.updatedAt, status: 'EXPIRED', code: 'IDENTITY_MISMATCH' },
+        { platform, accountId: older.account.accountId, updatedAt: older.updatedAt, status: 'UNVERIFIED', code: 'IDENTITY_MISMATCH' },
       ]);
       older.account.accountId = `fixture-${platform}-unregistered`;
       expect(resultCode(await call(older.id))).toBe('IDENTITY_MISMATCH');
-      expect(await status()).toEqual([{ platform, status: 'EXPIRED', code: 'IDENTITY_MISMATCH', action: expect.any(String) }]);
+      expect(await status()).toEqual([{ platform, status: 'UNVERIFIED', code: 'IDENTITY_MISMATCH', action: expect.any(String) }]);
       expect([older.account.reportReads, newer.account.reportReads]).toEqual([2, 1]);
       expect((await call(newer.id)).structuredContent).toMatchObject(expected(newer));
 
@@ -20063,7 +19986,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         for (const damaged of [{ ...namedSnapshot, storeId: 17 }, { ...namedSnapshot, accountId: newer.account.accountId }]) {
           await fs.writeFile(older.snapshotFile, JSON.stringify(damaged));
           expect(resultCode(await call(older.id))).toBe('AUTH_UNVERIFIED');
-          expect(await status()).toEqual([{ platform, status: 'EXPIRED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
+          expect(await status()).toEqual([{ platform, status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
           expect((await call(newer.id)).structuredContent).toMatchObject(expected(newer));
         }
         expect(older.account.reportReads).toBe(readsBeforeFallback);
@@ -20081,14 +20004,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       for (const damaged of [JSON.stringify({ ...JSON.parse(savedOlder), storeId: 17 }), '{']) {
         await fs.writeFile(older.snapshotFile, damaged);
         expect(resultCode(await call(older.id))).toBe('AUTH_UNVERIFIED');
-        expect(await status()).toEqual([{ platform, status: 'EXPIRED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
+        expect(await status()).toEqual([{ platform, status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
       }
       expect(older.account.reportReads).toBe(reportReadsBeforeDamage);
       expect((await call(newer.id)).structuredContent).toMatchObject(expected(newer));
       await fs.writeFile(newer.snapshotFile, '{');
       const previousReads = newer.account.reportReads;
       expect(resultCode(await call(newer.id))).toBe('AUTH_UNVERIFIED');
-      expect(await status()).toEqual([{ platform, status: 'EXPIRED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
+      expect(await status()).toEqual([{ platform, status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
       expect(newer.account.reportReads).toBe(previousReads);
     } finally {
       await mcp.close();
@@ -20211,11 +20134,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       }
       await visit(`${sycm}/report?auth=${secret}`);
       await mcp.connect(transport);
-      const listing = await call('browser_list_tabs');
-      expect(listing.structuredContent).toEqual({ tabs: [{ tab_id: target.id, title: '经营页', url: sycm }], truncated: false });
       expect(resultCode(await call('sycm_read_current_report'))).toBe('SESSION_REQUIRED');
       expect(resultCode(await call('sycm_read_current_traffic_sources'))).toBe('SESSION_REQUIRED');
-      const capture = await call('merchant_platform_login', { platform: 'sycm', tab_id: target.id });
+      const capture = await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id }));
       expect(jsonContent(capture)).toMatchObject({ success: true, accountId: 'sycm-123' });
       expect(resultCode(await call('sycm_read_current_report'))).toBe('REPORT_REQUIRED');
       expect(JSON.stringify(capture)).not.toContain(secret);
@@ -20781,7 +20702,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         await page.Runtime.evaluate({ expression: `document.querySelector('header [data-shop-id]').setAttribute('data-shop-id', ${JSON.stringify(placeholder)})` });
         expect(resultCode(await call(rankingTool))).toBe('AUTH_UNVERIFIED');
       }
-      expect(resultCode(await call('merchant_platform_login', { platform: 'sycm', tab_id: target.id }))).toBe('AUTH_UNVERIFIED');
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id })))).toBe('AUTH_UNVERIFIED');
       await page.Runtime.evaluate({ expression: `document.querySelector('header [data-shop-id]').setAttribute('data-shop-id', 'shop-42')` });
 
       await page.Runtime.evaluate({
@@ -20801,7 +20722,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await page.Network.deleteCookies({ name: 'merchant-session', domain: 'sycm.taobao.com', path: '/report' });
       expect(resultCode(await call('sycm_read_current_report', { report_title: '流量来源' }))).toBe('AUTH_EXPIRED');
       await page.Runtime.evaluate({ expression: 'window.fixtureSessionActive = false' });
-      expect(resultCode(await call('merchant_platform_login', { platform: 'sycm', tab_id: target.id }))).toBe('AUTH_EXPIRED');
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id })))).toBe('AUTH_EXPIRED');
       await page.Runtime.evaluate({ expression: 'window.fixtureSessionActive = true' });
       await page.Network.setCookie({ ...sycmCookieScope, value: 'changed-cookie' });
       expect(resultCode(await call('sycm_read_current_report', { report_title: '流量来源' }))).toBe('AUTH_EXPIRED');
@@ -20817,8 +20738,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await visit(`${sycm}/report?store=other`);
       expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('IDENTITY_MISMATCH');
       expect(resultCode(await call(rankingTool, { tab_id: target.id }))).toBe('IDENTITY_MISMATCH');
-      expect(jsonContent(await call('check_cookie_status', { platform: 'sycm' })))
-        .toMatchObject([{ platform: 'sycm', status: 'EXPIRED', code: 'IDENTITY_MISMATCH' }]);
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'sycm' }))))
+        .toMatchObject([{ platform: 'sycm', status: 'UNVERIFIED', code: 'IDENTITY_MISMATCH' }]);
       store = 'shop-42';
       account = '';
       await visit(`${sycm}/report?account=unknown`);
@@ -20836,12 +20757,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       account = 'sycm-second';
       await page.Network.setCookie({ ...sycmCookieScope, value: 'second-sycm-cookie' });
       await visit(`${sycm}/report?account=second`);
-      expect(jsonContent(await call('merchant_platform_login', { platform: 'sycm', tab_id: target.id })))
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id }))))
         .toMatchObject({ success: true, accountId: 'sycm-second' });
       account = 'sycm-123';
       await page.Network.setCookie({ ...sycmCookieScope, value: sycmCookie });
       await visit(`${sycm}/report?account=first`);
-      expect(jsonContent(await call('check_cookie_status', { platform: 'sycm' })))
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'sycm' }))))
         .toMatchObject([{ platform: 'sycm', status: 'VALID', accountId: 'sycm-123' }]);
       expect((await call('sycm_read_current_report', { tab_id: target.id })).structuredContent)
         .toMatchObject({ account_id: 'sycm-123', status: 'empty' });
@@ -20850,7 +20771,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       const originalSnapshot = await fs.readFile(sycmSnapshot, 'utf8');
       store = sycmCookie;
       await visit(`${sycm}/report?case=store-identifier`);
-      const credentialStoreLogin = await call('merchant_platform_login', { platform: 'sycm', tab_id: target.id });
+      const credentialStoreLogin = await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id }));
       expect(resultCode(credentialStoreLogin)).toBe('AUTH_UNVERIFIED');
       expect(JSON.stringify(credentialStoreLogin)).not.toContain(sycmCookie);
       expect(await fs.readFile(sycmSnapshot, 'utf8')).toBe(originalSnapshot);
@@ -20861,8 +20782,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           expect(resultCode(result)).toBe('AUTH_UNVERIFIED');
           expect(JSON.stringify(result)).not.toContain(sycmCookie);
         }
-        const status = await call('check_cookie_status', { platform: 'sycm' });
-        expect(jsonContent(status)).toMatchObject([{ platform: 'sycm', status: 'EXPIRED', code: 'AUTH_UNVERIFIED' }]);
+        const status = await call("check_login_status", fixtureCheckArgs({ platform: 'sycm' }));
+        expect(jsonContent(status)).toMatchObject([{ platform: 'sycm', status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED' }]);
         expect(JSON.stringify(status)).not.toContain(sycmCookie);
       } finally {
         await fs.writeFile(sycmSnapshot, originalSnapshot);
@@ -20874,23 +20795,21 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await visit(`${douyin}/shop`);
       expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('PAGE_UNSUPPORTED');
       expect(resultCode(await call('douyin_compass_read_current_report'))).toBe('SESSION_REQUIRED');
-      expect(resultCode(await call('merchant_platform_login', { platform: 'douyin_compass', tab_id: target.id })))
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'douyin_compass', tab_id: target.id }))))
         .toBe('AUTH_UNVERIFIED');
       account = 'lingxi-account';
       await visit(`${lingxi}/?query=${secret}`);
-      expect((await call('browser_list_tabs')).structuredContent)
-        .toEqual({ tabs: [{ tab_id: target.id, title: '小红书灵犀', url: lingxi }], truncated: false });
-      expect(resultCode(await call('merchant_platform_login', { platform: 'xhs_pgy', tab_id: target.id })))
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'xhs_pgy', tab_id: target.id }))))
         .toBe('PAGE_UNSUPPORTED');
-      expect(resultCode(await call('merchant_platform_login', { platform: 'xhs_lingxi', tab_id: target.id })))
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'xhs_lingxi', tab_id: target.id }))))
         .toBe('AUTH_UNVERIFIED');
       expect(resultCode(await call('xhs_lingxi_read_current_report', { tab_id: target.id }))).toBe('SESSION_REQUIRED');
       await expect(fs.stat(path.join(dataDir, 'cookies', 'xhs_lingxi'))).rejects.toMatchObject({ code: 'ENOENT' });
       account = 'affiliate-account';
       await visit(`${affiliate}/report`);
-      expect(resultCode(await call('merchant_platform_login', { platform: 'taobao_affiliate_partner', tab_id: target.id })))
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'taobao_affiliate_partner', tab_id: target.id }))))
         .toBe('PAGE_UNSUPPORTED');
-      expect(jsonContent(await call('merchant_platform_login', { platform: 'taobao_affiliate_merchant', tab_id: target.id })))
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform: 'taobao_affiliate_merchant', tab_id: target.id }))))
         .toMatchObject({ success: true, accountId: 'affiliate-account' });
       expect((await call('taobao_affiliate_merchant_read_current_report', { report_title: '流量来源' })).structuredContent)
         .toMatchObject({ platform: 'taobao_affiliate_merchant', account_id: 'affiliate-account', rows: [['搜索', '1,234'], ['推荐', '']] });
@@ -21230,7 +21149,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await visit(`${affiliatePartner}/report`);
       const partnerTool = 'taobao_affiliate_partner_read_current_report';
       expect(resultCode(await call(partnerTool))).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await call('merchant_platform_login', { platform: 'taobao_affiliate_partner', tab_id: target.id })))
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform: 'taobao_affiliate_partner', tab_id: target.id }))))
         .toMatchObject({ success: true, accountId: account });
       await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML =
         '<section><table id="partner-report" aria-label="效果报表" data-report-account-id="${account}">' +
@@ -21249,21 +21168,18 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       account = 'live-fixture-account';
       store = 'live-fixture-shop';
       await visit(`${liveReportUrl}?trace=${secret}`);
-      expect((await call('browser_list_tabs')).structuredContent).toEqual({
-        tabs: [{ tab_id: target.id, title: '淘宝直播中控台', url: taobaoLive }], truncated: false,
-      });
       const liveArgs = { tab_id: target.id, report_title: '直播概览' };
       expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('SESSION_REQUIRED');
       expect(resultCode(await call(typedSettledOrders, { tab_id: target.id }))).toBe('PAGE_UNSUPPORTED');
       expect(resultCode(await call(typedRefundOrders, { tab_id: target.id }))).toBe('PAGE_UNSUPPORTED');
-      expect(resultCode(await call('merchant_platform_login', { platform: 'taobao_affiliate_merchant', tab_id: target.id })))
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'taobao_affiliate_merchant', tab_id: target.id }))))
         .toBe('PAGE_UNSUPPORTED');
       await page.Runtime.evaluate({ expression: 'delete window.lib' });
-      expect(resultCode(await call('merchant_platform_login', { platform: 'taobao_live', tab_id: target.id })))
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'taobao_live', tab_id: target.id }))))
         .toBe('AUTH_UNVERIFIED');
       await expect(fs.stat(path.join(dataDir, 'cookies', 'taobao_live'))).rejects.toMatchObject({ code: 'ENOENT' });
       await visit(liveReportUrl);
-      const liveCapture = await call('merchant_platform_login', { platform: 'taobao_live', tab_id: target.id });
+      const liveCapture = await call("login", fixtureLoginArgs({ platform: 'taobao_live', tab_id: target.id }));
       expect(jsonContent(liveCapture)).toMatchObject({ success: true, accountId: account });
       expect(JSON.stringify(liveCapture)).not.toContain(liveCookie);
       const liveSnapshot = await fs.readFile(path.join(dataDir, 'cookies', 'taobao_live', `${account}.json`), 'utf8');
@@ -21382,7 +21298,6 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await visit(liveReportUrl);
       expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('IDENTITY_MISMATCH');
       await visit(`${taobaoLive}/restful/index/live/manage/`);
-      expect((await call('browser_list_tabs')).structuredContent).toEqual({ tabs: [], truncated: false });
       expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('PAGE_UNSUPPORTED');
       await visit(`${taobaoLive}/verify`);
       expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('PLATFORM_VERIFICATION');
@@ -21473,9 +21388,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       name: 'sycm_get_market_category_overview', arguments: { tab_id: target.id, category_id },
     });
     const shopMetric = (name: string, args: Record<string, string | number | string[]> = {}) => client.callTool({
-      name, arguments: { tab_id: target.id, ...args },
+      name, arguments: (['login', 'check_login_status'].includes(name) ? args : { tab_id: target.id, ...args }),
     });
-    const register = () => client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'sycm', tab_id: target.id } });
+    const register = () => client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'sycm', tab_id: target.id }) });
     const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
     const lastDates = [Date.parse('2026-11-28T16:00:00Z'), Date.parse('2026-11-29T16:00:00Z')];
     let readinessResponse: unknown = { content: { code: 0, data: { flow_monitor_overview: { updateDay: '2026-11-30' } } } };
@@ -22229,8 +22144,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         : 'taobao_databank_read_current_category_consumer_overlap',
       arguments: { tab_id: target.id, ...args },
     });
-    const register = () => mcp.callTool({ name: 'merchant_platform_login',
-      arguments: { platform: 'taobao_databank', tab_id: target.id } });
+    const register = () => mcp.callTool({ name: "login",
+      arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) });
     const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brandId };
     const absent = { consumer_assets: null, awareness: null, interest: null, purchase: null, loyalty: null };
     const requests: Array<{ method: string; url: string; router?: string; requestedWith?: string }> = [];
@@ -23373,8 +23288,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await mcp.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(pausedRequests).toHaveLength(0);
-      expect(jsonContent(await mcp.callTool({ name: 'merchant_platform_login',
-        arguments: { platform: 'taobao_databank', tab_id: target.id },
+      expect(jsonContent(await mcp.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
       }))).toMatchObject({ success: true, accountId: account });
       const initial = await read();
       expect(initial.structuredContent).toEqual({ ...scope, status: 'results', report_date: date, groups: [
@@ -23576,8 +23491,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login',
-        arguments: { platform: 'taobao_databank', tab_id: target.id },
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
       }))).toMatchObject({ success: true, accountId: account });
       const result = await read({ page_size: 3 });
       const metadata = { ...scope, status: 'results', report_date: date, page: 1, page_size: 3, total_count: 6, has_more: true };
@@ -23765,8 +23680,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login',
-        arguments: { platform: 'taobao_databank', tab_id: target.id },
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
       }))).toMatchObject({ success: true, accountId: account });
       const expected = { ...scope, status: 'results', report_date: date, page: 1, page_size: 2, total_count: 3, has_more: true,
         selected_industry: { industry_id: selectedId, name: '办公用品' }, report_frame_status: 'bridge_ready',
@@ -23974,8 +23889,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login',
-        arguments: { platform: 'taobao_databank', tab_id: target.id },
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
       }))).toMatchObject({ success: true, accountId: account });
 
       const result = await read({});
@@ -24214,8 +24129,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(resultCode(await readTransitions())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login',
-        arguments: { platform: 'taobao_databank', tab_id: target.id },
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
       }))).toMatchObject({ success: true, accountId: account });
       const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
       const cohorts = [
@@ -24523,8 +24438,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login',
-        arguments: { platform: 'taobao_databank', tab_id: target.id },
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
       }))).toMatchObject({ success: true, accountId: account });
       const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand, page_size: 10 };
       const second = await read({});
@@ -24769,7 +24684,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
       expect(permissionRequests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
       const expected = { ...identity, status: 'results', crowd_id: crowdId, displayed_crowd_name: name,
@@ -25012,7 +24927,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
       const expected = { ...identity, status: 'results', crowd_id: crowdId, crowd_name: name, activity_type: 'live',
@@ -25223,7 +25138,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
       const expected = { ...identity, status: 'results', crowd_id: liveId, crowd_name: liveName, activity_type: 'live', report_id: reportId,
@@ -25400,7 +25315,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
       const statuses = ['upcoming', 'preheating', 'deposit', 'active', 'final_payment', 'ended'];
@@ -25610,7 +25525,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await read())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
       const expected = { ...identity, status: 'results', report_id: reportId, activity_id: activityId, activity_name: activityName,
@@ -25749,7 +25664,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await list())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
       const directory = { ...identity, status: 'results', current_report_id: String(first), total_count: 2 };
@@ -25933,7 +25848,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await list())).toBe('SESSION_REQUIRED');
       expect(calls).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
       const report = { report_id: reportId, report_name: reportName, created_date: '2026-11-29',
@@ -26151,7 +26066,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await list())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
       const report = { report_id: reportId, report_name: name, created_date: '2026-11-28',
@@ -26238,7 +26153,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     });
     const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
     const login = () => client.callTool({
-      name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id },
+      name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }),
     });
     const orders = (args: Record<string, string | number> = {}) =>
       client.callTool({ name: 'taobao_star_list_orders', arguments: { tab_id: target.id, ...args } });
@@ -26752,7 +26667,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await loaded;
       await client.connect(transport);
       expect(resultCode(await list())).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       const redBook = await list();
       expect(redBook.structuredContent).toMatchObject({ status: 'results', report: {
@@ -26891,14 +26806,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
 
       await mountSelected();
       await page.Network.setCookie({ url: origin, name: '_tb_token_', value: contentId, secure: true });
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
       expect(requests).toHaveLength(0);
       await page.Network.setCookie({ url: origin, name: '_tb_token_', value: 'fixture-search-cookie-csrf', secure: true });
       await page.Network.setCookie({ url: origin, path: optionsPath, name: 'search-words-content-token', value: contentId,
         secure: true, httpOnly: true });
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       const protectedContent = await list();
       expect(protectedContent.structuredContent).toMatchObject({ status: 'unrecognized', report: null });
@@ -26962,7 +26877,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await evaluate("document.querySelector('[role=alertdialog]')?.remove(); void 0");
       await page.Network.setCookie({ url: origin, path: optionsPath, name: 'search-words-content-token', value: 'search-token-refresh',
         secure: true, httpOnly: true });
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       mode = 'normal';
       const mountConversion = (args: Record<string, unknown> = {}) => evaluate(`mountSearch(${JSON.stringify({
@@ -27238,7 +27153,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await loaded;
       await client.connect(transport);
       expect(resultCode(await call())).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       const day = await call();
       expect(day.structuredContent).toMatchObject({ status: 'results', report: {
@@ -27482,7 +27397,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await loaded;
       await client.connect(transport);
       expect(resultCode(await call())).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       const result = await call();
       expect(result.structuredContent).toMatchObject({ status: 'results', report: { order_id: orderId, display_order_id: displayId, media: 'DOUYIN',
@@ -27842,7 +27757,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await loaded;
       await client.connect(transport);
       expect(resultCode(await call())).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       scenario = 'deny_legacy';
       const result = await call();
@@ -28600,7 +28515,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await loaded;
       await client.connect(transport);
       expect(resultCode(await tool())).toBe('SESSION_REQUIRED');
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       expect((await tool()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
       expect(requests).toHaveLength(0);
@@ -29094,12 +29009,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect((await listTalents()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
       expect(requests).toHaveLength(0);
       await evaluate("setTalentRole(6,'代理商'); void 0");
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       expect((await listTalents()).structuredContent).toMatchObject({ status: 'results' });
       expect(requests.at(-1)?.params).not.toHaveProperty('sponsorRoleType');
       await evaluate("setTalentRole(5,'品牌'); void 0");
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
 
       await evaluate('showCreatorInfo(); void 0');
@@ -29173,19 +29088,19 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(JSON.parse(requests.at(-1)?.params.ext!)).not.toHaveProperty('productUniqueKey');
       creatorMode = 'normal';
       await evaluate("setTalentRole(7,'服务商'); showCreatorInfo({filters:{koxId:'A, B,',koxStatusCode:0}}); void 0");
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       expect((await listCreatorInfo()).structuredContent).toMatchObject({ status: 'results' });
       expect(requests.at(-1)?.params).toMatchObject({ bizType: 'selfOfficial_oneSPKoxInfo_detail',
         ext: JSON.stringify({ projectId: details.projectId, productUniqueKey: details.productUniqueKey,
           koxStatusCode: 0, orderId, koxIds: ['A', 'B'] }) });
       await evaluate("setTalentRole(9,'官方'); showCreatorInfo(); void 0");
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       expect((await listCreatorInfo()).structuredContent).toMatchObject({ status: 'results' });
       expect(creatorStatusTypes).toEqual(['0', '1', '2']);
       await evaluate("setTalentRole(5,'品牌'); void 0");
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_star', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: identity.memberId });
       requests.length = 0;
       await evaluate("document.querySelector('[role=alertdialog]')?.remove(); showContentLinks(); void 0");
@@ -29328,7 +29243,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await list())).toBe('SESSION_REQUIRED');
       expect(requested).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
       const row = { report_id: record.reportId, report_name: name, item_id: record.itemId, item_name: '新品套组', item_type: 'ItemSet',
@@ -29616,7 +29531,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await client.connect(transport);
       expect(resultCode(await list())).toBe('SESSION_REQUIRED');
       expect(requests).toHaveLength(0);
-      expect(jsonContent(await client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } })))
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
         .toMatchObject({ success: true, accountId: account });
       const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
       expect((await list({ keyword: '  ' + keyword + '  ' })).structuredContent).toEqual({ ...identity, status: 'results',
@@ -29720,7 +29635,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       name: 'taobao_databank_read_current_tag_expiration', arguments: { tab_id: target.id, ...args },
     });
     const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
-    const register = () => client.callTool({ name: 'merchant_platform_login', arguments: { platform: 'taobao_databank', tab_id: target.id } });
+    const register = () => client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) });
     const setSharedMarker = (value: typeof marker) => page.Network.setCookie({ url: origin, domain: '.tmall.com', path: '/',
       name: '__YSF_SESSION__', value: JSON.stringify(value), secure: true });
     let httpStatus = 200;

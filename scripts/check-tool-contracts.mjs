@@ -9,7 +9,7 @@ import { textOutputSchemas } from './text-tool-contracts.mjs';
 
 const root = new URL('../', import.meta.url);
 const contracts = [
-  [/^(?:browser_\w+|alimama_login|check_cookie_status|tb_login|tb_search|xhs_read_current_note(?:_comments)?)$/, 'cdp-first-batch.md'],
+  [/^(?:login|check_login_status|tb_search|xhs_read_current_note(?:_comments)?)$/, 'cdp-first-batch.md'],
   [/^tb_/, 'taobao-consumer.md'],
   [/^(?:get_)?wxt_/, 'wxt.md'],
   [/^dmp_/, 'dmp-cdp.md'],
@@ -86,7 +86,7 @@ const structuredTools = new Set([
   'douyin_qianchuan_list_roi2_current_live_sessions',
   'douyin_qianchuan_get_roi2_live_core', 'douyin_qianchuan_get_roi2_live_core_trend',
   'douyin_qianchuan_get_roi2_live_funnel',
-  'browser_list_tabs', 'browser_read_page', 'tb_search_current_page', 'wxt_list_marketing_scenes', 'wxt_get_scene_summary', 'wxt_compare_scene_summary',
+  'tb_search_current_page', 'wxt_list_marketing_scenes', 'wxt_get_scene_summary', 'wxt_compare_scene_summary',
   'wxt_get_campaign_detail', 'wxt_get_campaign_adgroups', 'wxt_list_operation_logs', 'wxt_get_crowd_bindings', 'wxt_list_creative_page',
   'wxt_list_keyword_page', 'wxt_list_crowd_report_page', 'wxt_list_adgroup_report_page', 'wxt_get_adgroup_detail',
   'wxt_list_negative_keywords', 'wxt_get_keyword_hourly_report',
@@ -166,11 +166,15 @@ const structuredTools = new Set([
   'taobao_star_read_current_order_crowd_portrait',
   ...merchantPlatformIds.filter(platform => merchantPlatforms[platform].reportTitles.length).map(platform => `${platform}_read_current_report`),
 ]);
-const sessionTools = ['merchant_group_login', 'merchant_platform_login', 'check_cookie_status', 'alimama_login', 'tb_login'];
-// The public tool names from the CDP migration baseline (0cbc3e5).
+// These implementations are retained for acceptance but must not be publicly registered.
+const hiddenTool = /^(?:jd_|pdd_|xhs_)/;
+for (const name of structuredTools) if (hiddenTool.test(name)) structuredTools.delete(name);
+const sessionTools = ['login', 'check_login_status'];
+// Report tool names from the CDP migration baseline (0cbc3e5).
+// Authentication names were deliberately replaced by login/check_login_status.
 const legacyTools = [
-  'alimama_login', 'check_cookie_status', 'run_python_on_data',
-  'tb_login', 'tb_search', 'tb_item_detail', 'tb_item_reviews', 'tb_item_qa',
+  'run_python_on_data',
+  'tb_search', 'tb_item_detail', 'tb_item_reviews', 'tb_item_qa',
   'get_wxt_overview', 'get_wxt_plans',
   'dmp_boom_list_shop_categories', 'dmp_boom_list_shop_items', 'dmp_boom_get_item_info',
   'dmp_boom_get_item_labels', 'dmp_boom_get_latest_date', 'dmp_boom_list_success_items',
@@ -238,7 +242,7 @@ function minimalRequest(schema) {
 }
 
 function documentedNames(markdown) {
-  return new Set(markdown.match(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g) ?? []);
+  return new Set(markdown.match(/\blogin\b|[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g) ?? []);
 }
 
 function readDocumentExamples(markdown, names) {
@@ -270,6 +274,18 @@ const [tools, docs] = await Promise.all([
 const issues = [];
 if (!tools.length) issues.push('MCP tool registry is empty');
 const registeredNames = new Set(tools.map(tool => tool.name));
+for (const removed of ['browser_list_tabs', 'browser_read_page', 'alimama_login', 'tb_login', 'merchant_platform_login', 'merchant_group_login', 'check_cookie_status']) {
+  if (registeredNames.has(removed)) issues.push(`Removed tool is still registered: ${removed}`);
+}
+for (const tool of tools) {
+  if (hiddenTool.test(tool.name)) issues.push(`Unverified platform tool exposed: ${tool.name}`);
+}
+for (const name of sessionTools) {
+  const schema = tools.find(tool => tool.name === name)?.inputSchema;
+  for (const id of ['jd', 'pdd', 'xiaohongshu', 'jd_shop', 'pdd_shop', 'xhs_pgy']) {
+    if (JSON.stringify(schema).includes(JSON.stringify(id))) issues.push(`${name} exposes ${id}`);
+  }
+}
 const validator = new AjvJsonSchemaValidator();
 const emptyExampleStatuses = new Set(['empty', 'unavailable', 'unrecognized', 'permission_denied', 'not_found', 'unsupported', 'not_listed']);
 const documents = new Map([...docs].map(([filename, markdown]) => [filename, {

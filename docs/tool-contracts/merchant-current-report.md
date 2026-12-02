@@ -1,42 +1,34 @@
 # 多平台当前页报表
 
+> 当前版本仅对外开放淘宝／天猫前后台及抖音工具。京东、拼多多、小红书暂不注册到 MCP，登录与 Cookie／登录状态查询也不接受这些平台；相关实现和契约保留，待真实平台验证后再开放。
+
 ## 统一商家登录
 
 平台接入与后续修改必须遵守[官方 SSO 认证规范](../authentication.md)。真实浏览器互通结果及当前适配器待办见其中的实测基线；以下状态枚举描述现有公开契约。
 
-`merchant_group_login` 在同一个 Chrome 用户配置中打开官方入口，复用浏览器已有登录态与平台 SSO，分别核验并保存各后台会话。不会复制或改写跨域 Cookie，也不要求各后台账号或店铺相同。各平台的业务身份独立返回。平台要求首次授权、账号选择或安全验证时保留原标签，完成后重试。
+`login` 按登录体系建立各后台会话，参数和结果见[统一入口契约](cdp-first-batch.md#login)。
+
+| platform | 子平台 | 默认主入口 | 方式 |
+|---|---|---|---|
+| taobao_tmall | sycm、wxt、dmp、taobao_databank、taobao_live、taobao_affiliate_merchant、taobao_affiliate_partner、taobao_star | sycm | 官方 SSO 联动并逐平台核验 |
+| douyin | douyin_shop、douyin_compass、douyin_qianchuan | douyin_shop | 官方 SSO 联动并逐平台核验 |
+| taobao | taobao | taobao | 独立买家配置与存储 |
 
 ```json
-{"group":"douyin"}
+{"platform":"taobao_tmall","primary_platform":"wxt","platforms":["wxt","dmp","sycm"]}
 ```
 
-抖音组包含 `douyin_shop`、`douyin_compass`、`douyin_qianchuan`，默认先登录抖店。淘宝天猫组使用 `group: "taobao_tmall"`，包含生意参谋 `sycm`、万相台 `wxt`、达摩盘 `dmp`、天猫品牌数据引擎 `taobao_databank`、淘宝直播 `taobao_live`、淘宝联盟商家 `taobao_affiliate_merchant` 与生态伙伴 `taobao_affiliate_partner`、淘宝星河 `taobao_star`。默认先登录生意参谋。`primary_platform` 可改为同组其他平台，例如 `wxt`；`platforms` 可只选择需要使用且有权限的后台。主登录平台始终包含在结果中。淘宝买家 `tb_login` 不参与联动。
+内部记住扫码标签，人工操作后用相同参数重试；不接受 `tab_id`、`tab_ids`。标签有歧义时关闭多余的同平台标签后重试。各后台身份独立，不要求相同店铺；已成功后台可继续使用。关联访问结束后按各平台身份复核并更新快照，不复制或改写跨域凭据。免扫码范围仍取决于官方 SSO 与账号授权。
 
-第一次调用打开登录页并返回；用户扫码后，用同样参数再次调用即可继续建立关联平台会话。`tab_ids` 可回传上次输出或指定各平台现有标签，服务重启后也可继续；同一平台存在多个候选标签时需明确指定。页面必须属于同一普通浏览器环境，不采用自动化隔离上下文，也不自动选择其他账号。登录步骤不做跨平台账号或店铺匹配；只防止同一平台在一次核验期间切换身份。
-
-```json
-{"group":"taobao_tmall","primary_platform":"wxt","platforms":["wxt","dmp","sycm"]}
-```
-
-返回结构化 `group`、`success`、`status`、`message`、`platforms`、`pending_platforms`、`tab_ids`。所有所选平台通过核验时 `success: true`、`status: "ready"`；仅部分成功时为 `partial`，均未成功时为 `action_required`。`pending_platforms` 为主平台尚未就绪而还未尝试的后台。平台结果中的 `identity` 是各自已验证的账号与可用店铺/品牌信息；不会返回 Cookie、令牌或含凭据的跳转 URL。
-
-```json
-{"merchant_group_login":{"group":"douyin","success":true,"status":"ready","message":"所选平台均已就绪","platforms":[{"platform":"douyin_shop","tab_id":"shop-tab","status":"ready","identity":{"accountId":"101","storeId":"201"},"message":"会话已核验并登记"},{"platform":"douyin_compass","tab_id":"compass-tab","status":"ready","identity":{"accountId":"102","storeId":"202"},"message":"会话已核验并登记"},{"platform":"douyin_qianchuan","tab_id":"ads-tab","status":"ready","identity":{"accountId":"103"},"message":"会话已核验并登记"}],"pending_platforms":[],"tab_ids":{"douyin_shop":"shop-tab","douyin_compass":"compass-tab","douyin_qianchuan":"ads-tab"}}}
-```
-
-平台状态：`ready` 可用；`needs_login` 需要登录；`needs_verification` 需要人工验证；`permission_denied` 无权限；`needs_selection` 需要指定标签；`unverified` 当前页面身份无法核验，需完成账号选择或打开支持的后台页面；`error` 页面连接或读取失败。失败不阻止其他关联平台核验，也不会将未核验的平台标为成功。已有成功平台仍可单独使用。
-
-关联页面访问结束后重新核验各成功平台，保存 SSO 可能更新的 Cookie。此工具负责会话建立，不会自动开户、购买服务、批准权限或保证所有账号永久免验证。真实跨平台免扫码能力依赖平台 SSO 和当前账号授权；自动化测试覆盖编排与会话登记，不代表已完成真实账号的一次扫码验收。
-
-在项目管理的 Chrome 中登录目标后台，切到报表页面，再用 `browser_list_tabs` 查找对应的 `tab_id`。
+在项目管理的 Chrome 中登录目标后台，切到目标报表页面并保持在前台；报表工具可传入 `tab_id`，登录工具无法确定目标时关闭多余的同平台标签后重试。
 
 生意参谋、天猫品牌数据引擎、淘宝直播中控台和淘宝联盟两类后台用页面内的淘宝会话检查核对当前账号。抖音罗盘活动大屏、商品榜单、经营首页和商品流量分析用平台会话接口核对当前店铺。飞鸽店铺数据及客服数据页用抖店飞鸽会话核对客服账号及店铺。千川素材分析使用广告账户会话核对当前广告账户及已绑定抖店。小红书蒲公英和灵犀用各自页面的会话接口核对当前账号及相应报表权限。拼多多商家后台和推广中心分别用各自的官网会话核对操作者及当前店铺。未核验身份时返回 `AUTH_UNVERIFIED`。
 
 ```json
-{"platform":"sycm","tab_id":"浏览器标签 ID"}
+{"platform":"taobao_tmall","primary_platform":"sycm","platforms":["sycm"]}
 ```
 
-将以上请求交给 `merchant_platform_login`。登录工具从指定标签识别当前账号并登记项目共用的本机会话文件。群组内各平台和各后台分别登记。会话就绪后，调用对应的报表工具。
+将以上请求交给 `login`。登录工具从内部选择的标签识别当前账号并登记项目共用的本机会话文件。群组内各平台和各后台分别登记。会话就绪后，调用对应的报表工具。
 
 ```json
 {"tab_id":"浏览器标签 ID","report_title":"流量来源","max_rows":50}
@@ -60,14 +52,7 @@
 | 淘宝联盟商家中心 | `taobao_affiliate_merchant_read_current_report` | `ad.alimama.com` |
 | 淘宝联盟生态伙伴 | `taobao_affiliate_partner_read_current_report` | `pub.alimama.com` |
 
-登录工具的必填参数 `platform` 为对应工具名去掉 `_read_current_report` 后的部分。成功返回 `success`、`accountId`、`message` 和 `platforms`，浏览器凭据由本机 Cookie 管理器保存。两个入口均支持 `tab_id`，省略时使用唯一的候选页或当前聚焦页。
-
-```json
-{"merchant_platform_login":{"success":true,"accountId":"示例店","message":"已登记当前商家浏览器会话",
- "platforms":[{"platformId":"sycm","success":true,"accountId":"示例店","message":"就绪"}]}}
-```
-
-登录工具返回工具名下的内层 JSON。
+登录参数按上表选择体系和子平台；报表工具的 `tab_id` 参数保持不变。
 
 报表工具的最小请求为 `{}`。当前页面有多张支持的表格时，传入报告标题 `report_title` 精确选择。可选的 `max_rows` 默认 50，接受 1 至 200。日期、店铺及其他筛选取自页面当前状态，在浏览器中调整后重新调用。
 
@@ -141,7 +126,7 @@
 
 ## 小红书蒲公英内容广场
 
-打开蒲公英「内容广场」，用 `merchant_platform_login` 登记 `{"platform":"xhs_pgy","tab_id":"浏览器标签 ID"}`。登记和取数各自通过工作台的请求客户端核对品牌或代理商账号及内容广场权限，沿用项目共用 Cookie 管理器。以下三个工具均可传 `tab_id`。共同返回 `platform`、`tab_id`、`account_id`、`brand_id`、`role` 和 `status`。`role` 为 `brand` 或 `agent`。`brand_id` 为当前品牌账号 ID，代理商当前账号无品牌归属时为 `null`。权限撤销返回 `PERMISSION_DENIED`，会话或账号改变时需在实际标签重新登记。 [蒲公英内容广场](https://pgy.xiaohongshu.com/microapp/creativity/inspire) · [官方内容广场组件](https://fe-static.xhscdn.com/formula-static/creativity-center/public/resource/js/index.947ee3f9.js)
+打开蒲公英「内容广场」，用 `login` 登记 `{"platform":"xiaohongshu","primary_platform":"xhs_pgy","platforms":["xhs_pgy"]}`。登记和取数各自通过工作台的请求客户端核对品牌或代理商账号及内容广场权限，沿用项目共用 Cookie 管理器。以下三个工具均可传 `tab_id`。共同返回 `platform`、`tab_id`、`account_id`、`brand_id`、`role` 和 `status`。`role` 为 `brand` 或 `agent`。`brand_id` 为当前品牌账号 ID，代理商当前账号无品牌归属时为 `null`。权限撤销返回 `PERMISSION_DENIED`，会话或账号改变时需在实际标签重新登记。 [蒲公英内容广场](https://pgy.xiaohongshu.com/microapp/creativity/inspire) · [官方内容广场组件](https://fe-static.xhscdn.com/formula-static/creativity-center/public/resource/js/index.947ee3f9.js)
 
 `xhs_pgy_read_current_report` 的最小请求为 `{}`。支持 `tab_id`、`report_title` 和 `max_rows`。读取已加载的「笔记榜单」表格，返回通用报表字段和登记的 `brand_id`。工具核对报表的品牌归属。代理商未选品牌时，核对报表自身是否声明登记账号。归属无法确认时 `status` 为 `unrecognized`，明确冲突时返回 `IDENTITY_MISMATCH`。平台要求人工验证时返回 `PLATFORM_VERIFICATION`，用户在官网完成后可重新调用。
 
@@ -179,7 +164,7 @@
 
 ## 京准通首页账号和投放花费
 
-在项目管理的 Chrome 中打开京准通首页并登录广告账号，再用 `merchant_platform_login` 传入 `{"platform":"jd_jzt"}` 登记，可用 `tab_id` 指定标签。工具核对登录信息和账户卡中的广告账号，再从账户卡读取所属主账号。在报表读取前后核对两个账号及会话。切换账号或所属主账号后，在对应标签重新登记。 [京准通首页](https://jzt.jd.com/home/) · [账号及花费字段](https://jzt.jd.com/home/assets/js/index-2090a7fd.js)
+在项目管理的 Chrome 中打开京准通首页并登录广告账号，再用 `login` 传入 `{"platform":"jd","primary_platform":"jd_jzt","platforms":["jd_jzt"]}` 登记；登录工具内部选择标签。工具核对登录信息和账户卡中的广告账号，再从账户卡读取所属主账号。在报表读取前后核对两个账号及会话。切换账号或所属主账号后，在对应标签重新登记。 [京准通首页](https://jzt.jd.com/home/) · [账号及花费字段](https://jzt.jd.com/home/assets/js/index-2090a7fd.js)
 
 `jd_jzt_get_account_context` 的最小请求为 `{}`，可传 `tab_id` 选择已登记的首页、快车、全站营销或站外广告报表标签。返回 `platform`、`tab_id`、`account_id` 和 `master_account_id`。两个账号均为平台的账号标识字符串。
 
@@ -199,7 +184,7 @@
 
 ### 京准通消费记录
 
-在京准通「账户中心 → 财务记录 → 消费记录」选好产品线、资金类型、账号和日期，再用 `merchant_platform_login` 登记 `jd_jzt`。`jd_jzt_list_consumption_records` 的最小请求为 `{}`。可传 `tab_id` 选标签，`page` 接受 1 至 10000，`page_size` 接受 1 至 100，省略时沿用当前页。两个参数只影响本次读取。页面只允许翻阅前 10000 条记录。工具在同一已登记标签内使用当前页面的筛选和原生只读请求，检查归属、筛选回显、请求路径 Cookie 及读取期间的身份变化。 [京准通财务记录](https://jzt.jd.com/account/#/financialRecord) · [消费记录组件](https://jzt.jd.com/account/assets/js/consumeRecord-2d57833c.chunk.js) · [请求映射](https://jzt.jd.com/account/assets/js/common-5819e462.chunk.js)
+在京准通「账户中心 → 财务记录 → 消费记录」选好产品线、资金类型、账号和日期，再用 `login` 登记 `jd_jzt`。`jd_jzt_list_consumption_records` 的最小请求为 `{}`。可传 `tab_id` 选标签，`page` 接受 1 至 10000，`page_size` 接受 1 至 100，省略时沿用当前页。两个参数只影响本次读取。页面只允许翻阅前 10000 条记录。工具在同一已登记标签内使用当前页面的筛选和原生只读请求，检查归属、筛选回显、请求路径 Cookie 及读取期间的身份变化。 [京准通财务记录](https://jzt.jd.com/account/#/financialRecord) · [消费记录组件](https://jzt.jd.com/account/assets/js/consumeRecord-2d57833c.chunk.js) · [请求映射](https://jzt.jd.com/account/assets/js/common-5819e462.chunk.js)
 
 本工具支持使用人民币结算的国内京准通标准页面，覆盖广告推广和消息营销。资金类型取当前页面允许选择的现金、红包或返佣返货金。起止日期以北京时间为准。交易日期适用于消费列表，记账时间由页面在商户现金或返佣返货金视图提供。商户汇总、全部可见投放账号和选定投放账号按页面原有范围查询。页面用特定钱包筛选时，工具保留钱包筛选并将 `summary` 返回 `null`，因为页面汇总接口的参数没有钱包范围。 [交易日期、记账时间与对账指引](https://helpcenter.jd.com/vender/issue/1000-47785.html)
 
@@ -251,7 +236,7 @@
 
 ### 京准通快车账户报表
 
-在京准通「报表中心 → 快车 → 账户报表」打开对应维度，登录并通过 `merchant_platform_login` 登记 `jd_jzt`。五个工具的最小请求均为 `{}`，可用 `tab_id` 指定标签。每次读取前后核对当前广告账号及其所属主账号，并沿用页面选中的账号范围、日期、归因、过滤、列配置和排序。 [报表中心](https://jzt.jd.com/report/index.html#/rtb/basic/account) · [快车报表路由](https://jzt.jd.com/report/assets/js/index-e6bd9af54a3604b53e0c.js) · [报表组件和请求](https://jzt.jd.com/report/assets/js/9706-e9bfbee108dc36ac99bc.js) · [报表接口映射](https://jzt.jd.com/report/assets/js/6777-0946cd018ad168aba705.js)
+在京准通「报表中心 → 快车 → 账户报表」打开对应维度，登录并通过 `login` 登记 `jd_jzt`。五个工具的最小请求均为 `{}`，可用 `tab_id` 指定标签。每次读取前后核对当前广告账号及其所属主账号，并沿用页面选中的账号范围、日期、归因、过滤、列配置和排序。 [报表中心](https://jzt.jd.com/report/index.html#/rtb/basic/account) · [快车报表路由](https://jzt.jd.com/report/assets/js/index-e6bd9af54a3604b53e0c.js) · [报表组件和请求](https://jzt.jd.com/report/assets/js/9706-e9bfbee108dc36ac99bc.js) · [报表接口映射](https://jzt.jd.com/report/assets/js/6777-0946cd018ad168aba705.js)
 
 | 工具 | 当前平台页 | `dimension` |
 |---|---|---|
@@ -297,7 +282,7 @@
 
 ### 京准通快车人群、商品定向和流量包报表
 
-在京准通「快车 → 账户报表」打开目标维度，通过 `merchant_platform_login` 登记 `jd_jzt`。三个工具的最小请求均为 `{}`。可传 `tab_id` 选择标签，可用 `page`（1–1000000）和 `page_size`（1–100）覆盖页面分页。三个维度支持 Vue 2 报表页面，平台切换到 Vue 3 时返回 `PAGE_UNSUPPORTED`。 [京准通页面路由](https://jzt.jd.com/report/assets/js/1509-06d9643355813466866e.js) · [快车组件和字段](https://jzt.jd.com/report/assets/js/9251-aad032ac5c69e92590e1.js) · [页面请求映射](https://jzt.jd.com/report/assets/js/4567-2559c7922cc2ce17d96e.js)
+在京准通「快车 → 账户报表」打开目标维度，通过 `login` 登记 `jd_jzt`。三个工具的最小请求均为 `{}`。可传 `tab_id` 选择标签，可用 `page`（1–1000000）和 `page_size`（1–100）覆盖页面分页。三个维度支持 Vue 2 报表页面，平台切换到 Vue 3 时返回 `PAGE_UNSUPPORTED`。 [京准通页面路由](https://jzt.jd.com/report/assets/js/1509-06d9643355813466866e.js) · [快车组件和字段](https://jzt.jd.com/report/assets/js/9251-aad032ac5c69e92590e1.js) · [页面请求映射](https://jzt.jd.com/report/assets/js/4567-2559c7922cc2ce17d96e.js)
 
 | 工具 | `dimension` | 页面筛选与专用行字段 |
 |---|---|---|
@@ -357,7 +342,7 @@
 
 ### 京准通快车门店报表
 
-打开京准通「报表中心 → 快车 → 门店报表」，设置账号、日期、归因和门店筛选，再用 `merchant_platform_login` 登记 `jd_jzt`。`jd_jzt_read_kuaiche_store_report` 的最小请求为 `{}`。可用 `tab_id` 选择页面，`page`（1–1000000）和 `page_size`（1–100）覆盖当前分页，实际可读范围由页面报表决定。支持 Vue 2 页面，切换到 Vue 3 时返回 `PAGE_UNSUPPORTED`，出现人工验证时返回 `PLATFORM_VERIFICATION`。 [门店报表入口](https://jzt.jd.com/report/index.html#/rtb/store/shop) · [快车门店组件](https://jzt.jd.com/report/assets/js/rtb-store-12362c115be191f2dd18.js) · [京准通门店报表口径](https://opendoc.jd.com/ads_api/jzt/api/word/report/business/common/store.html)
+打开京准通「报表中心 → 快车 → 门店报表」，设置账号、日期、归因和门店筛选，再用 `login` 登记 `jd_jzt`。`jd_jzt_read_kuaiche_store_report` 的最小请求为 `{}`。可用 `tab_id` 选择页面，`page`（1–1000000）和 `page_size`（1–100）覆盖当前分页，实际可读范围由页面报表决定。支持 Vue 2 页面，切换到 Vue 3 时返回 `PAGE_UNSUPPORTED`，出现人工验证时返回 `PLATFORM_VERIFICATION`。 [门店报表入口](https://jzt.jd.com/report/index.html#/rtb/store/shop) · [快车门店组件](https://jzt.jd.com/report/assets/js/rtb-store-12362c115be191f2dd18.js) · [京准通门店报表口径](https://opendoc.jd.com/ads_api/jzt/api/word/report/business/common/store.html)
 
 顶层沿用快车报表的账号、周期、归因、筛选、排序和分页字段，`dimension` 为 `store`。`filters.storeIds` 保存当前页面的单个门店编号，空数组表示页面默认门店范围。每行包含必有的 `store_id`，以及 `store_name`、`province_name`、`city_name`、`date`、`plan_id`、`plan_name`、`unit_id`、`unit_name`、`creative_id`、`creative_name` 和 `metrics`。同一门店可有多条推广明细。其余行字段缺失时为 `null`。页面提供门店明细，`totals`、`keyword_smart_total` 和 `delivery_metrics` 为 `null`。 [页面列、门店筛选及汇总设置](https://jzt.jd.com/report/assets/js/9251-aad032ac5c69e92590e1.js)
 
@@ -389,7 +374,7 @@
 
 ### 京准通门店推广报表
 
-打开京准通「快车 → 洞察 → 门店推广报表」或「门店 → 门店报表」，通过 `merchant_platform_login` 登记 `jd_jzt`。三个工具以调用时页面筛选控件的值发起只读查询，并回显实际查询条件，包括尚在筛选栏中编辑的日期、账户范围及地区。三个工具的最小请求均为 `{}`，可选 `tab_id`。明细可用 `page`（1–1000000）和 `page_size`（1–100）覆盖当前分页，实际范围由后台决定。适配 Vue 2 页面，页面启用 Vue 3 时返回 `PAGE_UNSUPPORTED`，出现人工验证时停止并提示在 Chrome 中处理。 [入口路由](https://jzt.jd.com/report/assets/js/1509-06d9643355813466866e.js) · [筛选、指标和请求的官方组件](https://jzt.jd.com/report/assets/js/storePromo-6144dc847c1c2620c43f.js)
+打开京准通「快车 → 洞察 → 门店推广报表」或「门店 → 门店报表」，通过 `login` 登记 `jd_jzt`。三个工具以调用时页面筛选控件的值发起只读查询，并回显实际查询条件，包括尚在筛选栏中编辑的日期、账户范围及地区。三个工具的最小请求均为 `{}`，可选 `tab_id`。明细可用 `page`（1–1000000）和 `page_size`（1–100）覆盖当前分页，实际范围由后台决定。适配 Vue 2 页面，页面启用 Vue 3 时返回 `PAGE_UNSUPPORTED`，出现人工验证时停止并提示在 Chrome 中处理。 [入口路由](https://jzt.jd.com/report/assets/js/1509-06d9643355813466866e.js) · [筛选、指标和请求的官方组件](https://jzt.jd.com/report/assets/js/storePromo-6144dc847c1c2620c43f.js)
 
 | 工具 | 当前页读取方式 | 专用输出 |
 |---|---|---|
@@ -439,7 +424,7 @@
 
 ### 京准通快车归因订单明细
 
-打开京准通「报表中心 → 快车 → 订单明细报表」，设定广告账号、日期、归因及订单筛选，再通过 `merchant_platform_login` 登记 `jd_jzt`。`jd_jzt_list_kuaiche_attributed_orders` 的最小请求为 `{}`。可用 `tab_id` 指定标签，`page`（1–1000000）和 `page_size`（1–100）可覆盖当前页码和每页条数，实际范围由平台报表决定。当前支持 Vue 2 报表页面。平台切换到 Vue 3 报表时返回 `PAGE_UNSUPPORTED`，弹出人工验证时返回 `PLATFORM_VERIFICATION`，请在 Chrome 中完成验证。 [快车订单明细页面](https://jzt.jd.com/report/index.html#/rtb/order/index) · [订单明细组件](https://jzt.jd.com/report/assets/js/rtb-order-9a0bd66111c4bf321ba5.js) · [报表运行时配置](https://jzt.jd.com/report/assets/js/index-178876501cfec825d5e4.js) · [京准通归因订单口径](https://opendoc.jd.com/ads_api/jzt/api/word/report/business/common/order.html)
+打开京准通「报表中心 → 快车 → 订单明细报表」，设定广告账号、日期、归因及订单筛选，再通过 `login` 登记 `jd_jzt`。`jd_jzt_list_kuaiche_attributed_orders` 的最小请求为 `{}`。可用 `tab_id` 指定标签，`page`（1–1000000）和 `page_size`（1–100）可覆盖当前页码和每页条数，实际范围由平台报表决定。当前支持 Vue 2 报表页面。平台切换到 Vue 3 报表时返回 `PAGE_UNSUPPORTED`，弹出人工验证时返回 `PLATFORM_VERIFICATION`，请在 Chrome 中完成验证。 [快车订单明细页面](https://jzt.jd.com/report/index.html#/rtb/order/index) · [订单明细组件](https://jzt.jd.com/report/assets/js/rtb-order-9a0bd66111c4bf321ba5.js) · [报表运行时配置](https://jzt.jd.com/report/assets/js/index-178876501cfec825d5e4.js) · [京准通归因订单口径](https://opendoc.jd.com/ads_api/jzt/api/word/report/business/common/order.html)
 
 返回标签、广告账号和主账号，以及 `product_line`、`start_date`、`end_date`、`timezone`、`currency`、`is_daily`、`selected_account_user_ids`、`attribution_window_days`、`attribution_caliber`、`gift_flag`、`order_status_category`、`filters`、`sort`、`page`、`page_size`、`total_rows`、`has_next`、`status`、`totals` 和 `rows`。账号、日期与归因沿用页面口径，`filters` 可包含订单类型 `orderType` 和状态 `orderStatuses`。平台提供分页总行数时同时计算 `has_next`，缺少总量时两者为 `null`。平台提供当前筛选下的 SKU 金额或数量汇总时返回 `totals`，两项都缺失时为 `null`。
 
@@ -451,7 +436,7 @@
 
 ### 京准通全站营销报表
 
-打开京准通全站营销「账户报表」或「效果报表」，选好推广类型、日期和归因筛选，再用 `merchant_platform_login` 登记 `jd_jzt`。各工具的最小请求均为 `{}`，通过 `tab_id` 可固定标签。查询沿用全站营销页面的请求客户端和已登记商家会话，并核对广告账号和主账号。 [全站营销账户报表](https://jzt.jd.com/swa/index.html#/report/account) · [全站营销效果报表](https://jzt.jd.com/swa/index.html#/report/effect) · [官方账户及计划报表口径](https://opendoc.jd.com/ads_api/jzt/api/word/report/business/own/swa.html)
+打开京准通全站营销「账户报表」或「效果报表」，选好推广类型、日期和归因筛选，再用 `login` 登记 `jd_jzt`。各工具的最小请求均为 `{}`，通过 `tab_id` 可固定标签。查询沿用全站营销页面的请求客户端和已登记商家会话，并核对广告账号和主账号。 [全站营销账户报表](https://jzt.jd.com/swa/index.html#/report/account) · [全站营销效果报表](https://jzt.jd.com/swa/index.html#/report/effect) · [官方账户及计划报表口径](https://opendoc.jd.com/ads_api/jzt/api/word/report/business/own/swa.html)
 
 | 工具 | 当前页面 | `report_type` | `campaign_type` |
 |---|---|---|---|
@@ -497,7 +482,7 @@
 
 ### 京准通站外广告报表
 
-在京准通站外广告打开「数据报表 → 账户报表」或「效果报表」，选择媒体账户、时间和筛选，再用 `merchant_platform_login` 登记 `jd_jzt`。工具使用同一浏览器标签的现有商家会话，校验当前广告账号、所属主账号及媒体账户。最小请求为 `{}`，可传 `tab_id`、`page`（1–1000000）、`page_size`（1–100）。默认沿用页面分页，小时和对比报表采用页面规定的页数和条数。商品报表使用平台条数，通常为 10，工具可指定页码。 [站外广告账户报表](https://jzt.jd.com/zwgg/#/dataReport/account) · [站外广告效果报表](https://jzt.jd.com/zwgg/#/dataReport/effect)
+在京准通站外广告打开「数据报表 → 账户报表」或「效果报表」，选择媒体账户、时间和筛选，再用 `login` 登记 `jd_jzt`。工具使用同一浏览器标签的现有商家会话，校验当前广告账号、所属主账号及媒体账户。最小请求为 `{}`，可传 `tab_id`、`page`（1–1000000）、`page_size`（1–100）。默认沿用页面分页，小时和对比报表采用页面规定的页数和条数。商品报表使用平台条数，通常为 10，工具可指定页码。 [站外广告账户报表](https://jzt.jd.com/zwgg/#/dataReport/account) · [站外广告效果报表](https://jzt.jd.com/zwgg/#/dataReport/effect)
 
 两个工具均返回 `platform`、`tab_id`、`account_id`、`master_account_id`、`product_line`、`media_account_id`、`account_mode` 和 `delivery_system`。打开产品线主入口时 `media_account_id` 为 `null`，筛选器所选媒体账号保留在 `filters.jdMediaUserIds`。`account_mode` 与 `delivery_system` 为平台查询编码。`selected_account_user_ids` 列出页面已选择并核对过的广告账户用户编号。空数组表示沿用页面默认范围。另外返回日期 `start_date`、`end_date`、`timezone`、`currency`、`granularity`（0 合计，1 日，3 月，4 小时，旧版效果报表为 `null`），以及 `attribution_window_days`、`attribution_date_code`（0 点击，1 下单，其余保留页面编码）、`gift_flag`、`order_status_category`、`filters` 和 `sort`。`filters` 可包含媒体、计划、单元、创意、素材、组件、商品和事件筛选。筛选数字按文本回显，空字符串保留。
 
@@ -519,7 +504,7 @@
 
 ## 京东商智流量概况
 
-在项目管理的 Chrome 中打开新版商智「流量概况」，选好身份和筛选，再用 `merchant_platform_login` 传入 `{"platform":"jd_shangzhi"}`。用 `tab_id` 可指定标签。三个工具沿用同一份商家会话，并交叉核对页面、身份接口及报表网关的角色和店铺范围。关联自营店时也会核对该店铺在账号的授权列表内。切换业务主体或关联店铺后重新登记。读取以 JSON 数字返回的指标和 ID 使用 Chrome 114 或更新版本的原文解析能力。 [新版商智流量概况](https://jdsz.jd.com/szweb/view/flow/flow-summary.html) · [官网流量报表实现](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/flow/flow-summary-f5e3b713.js)
+在项目管理的 Chrome 中打开新版商智「流量概况」，选好身份和筛选，再用 `login` 传入 `{"platform":"jd","primary_platform":"jd_shangzhi","platforms":["jd_shangzhi"]}`。报表工具可用 `tab_id` 指定标签。三个工具沿用同一份商家会话，并交叉核对页面、身份接口及报表网关的角色和店铺范围。关联自营店时也会核对该店铺在账号的授权列表内。切换业务主体或关联店铺后重新登记。读取以 JSON 数字返回的指标和 ID 使用 Chrome 114 或更新版本的原文解析能力。 [新版商智流量概况](https://jdsz.jd.com/szweb/view/flow/flow-summary.html) · [官网流量报表实现](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/flow/flow-summary-f5e3b713.js)
 
 `jd_shangzhi_get_account_context` 的最小请求为 `{}`。返回 `platform`、`tab_id`、`account_id`、`role`、`business_id` 和 `shop_id`。`role` 是页面身份原码，可为 `pop`、`zy`、`brand`、`supplier`、`agent` 或 `7fresh`。`business_id` 来自平台业务身份字段，`shop_id` 为直连店铺或供应商、品牌及代理商当前选择的已绑定店铺。平台未给出相应编号时返回 `null`。 [商智页面会话和身份实现](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/jdPkg-57e23ba4-a08e5a99.js)
 
@@ -581,7 +566,7 @@
 
 ## 京东商智流量来源
 
-在项目管理的 Chrome 打开新版商智「流量来源」，选好日期和业务筛选，再用 `merchant_platform_login` 登记 `jd_shangzhi`。流量来源与流量概况共用商家会话。可传 `tab_id` 固定标签。身份字段、日期、过滤条件和结果状态沿用流量概况的定义。场域和素材来源按官网 APP 渠道及页面已生效的 SKU、品牌、类目等筛选查询。流量结构分析模块须已获授权，筛选尚未加载完毕时需等页面就绪。 [新版商智流量来源](https://jdsz.jd.com/szweb/view/view-source/view-flow.html) · [流量来源前端实现](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/view-source/view-flow-59a260fe.js)
+在项目管理的 Chrome 打开新版商智「流量来源」，选好日期和业务筛选，再用 `login` 登记 `jd_shangzhi`。流量来源与流量概况共用商家会话。可传 `tab_id` 固定标签。身份字段、日期、过滤条件和结果状态沿用流量概况的定义。场域和素材来源按官网 APP 渠道及页面已生效的 SKU、品牌、类目等筛选查询。流量结构分析模块须已获授权，筛选尚未加载完毕时需等页面就绪。 [新版商智流量来源](https://jdsz.jd.com/szweb/view/view-source/view-flow.html) · [流量来源前端实现](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/view-source/view-flow-59a260fe.js)
 
 官网 POP 实时来源报表停用 SKU 和 SPU 筛选。实时切换后如页面仍保留旧商品筛选，工具会返回 `REPORT_FILTER_INVALID`，待页面筛选同步后再读取。
 
@@ -626,7 +611,7 @@
 
 ### 京东商智来源明细和商品效果
 
-在「流量来源」中打开渠道或素材详情页，保留当前日期和业务筛选，并使用 `merchant_platform_login` 登记 `jd_shangzhi`。三个工具均可用 `tab_id` 指定标签，沿用已登记账号、业务身份和店铺。 [商智来源详情页面](https://jdsz.jd.com/szweb/view/view-source/view-flow-detail.html) · [官网详情页实现](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/view-source/view-flow-detail-11c2ed8c.js)
+在「流量来源」中打开渠道或素材详情页，保留当前日期和业务筛选，并使用 `login` 登记 `jd_shangzhi`。三个工具均可用 `tab_id` 指定标签，沿用已登记账号、业务身份和店铺。 [商智来源详情页面](https://jdsz.jd.com/szweb/view/view-source/view-flow-detail.html) · [官网详情页实现](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/view-source/view-flow-detail-11c2ed8c.js)
 
 `jd_shangzhi_get_source_detail_context` 的最小请求为 `{}`。返回商智账号字段及 `view`、`source_path`、`source_name`、`source_available`、`products_available`、`detail_dimension`、`recommendation_mode`、`product_group`。布尔值说明所选来源支持哪种报表。详情维度可为搜索词、页面、推广资源或推荐 SKU。推荐取值 `7-1` 为商品页，`7-2` 为 Mbox，`7-3` 为非商品页。未生效或不适用的维度、推荐场景和商品分组返回 `null`。
 
@@ -652,7 +637,7 @@
 
 ## 京东商智交易概况
 
-在项目管理的 Chrome 中打开新版商智「交易概况」并用 `merchant_platform_login` 登记 `jd_shangzhi`。等待所选日期、筛选和指标在页面加载完成。`jd_shangzhi_get_trade_overview` 和 `jd_shangzhi_get_trade_trend` 的最小请求均为 `{}`，可选 `tab_id`。两个工具使用页面的各自日期范围和已提交的指标。 [商智交易概况页面](https://jdsz.jd.com/szweb/view/tradeAnalysis/tradeSummary.html) · [官网交易概况客户端](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/tradeAnalysis/tradeSummary-9998f9fe.js)
+在项目管理的 Chrome 中打开新版商智「交易概况」并用 `login` 登记 `jd_shangzhi`。等待所选日期、筛选和指标在页面加载完成。`jd_shangzhi_get_trade_overview` 和 `jd_shangzhi_get_trade_trend` 的最小请求均为 `{}`，可选 `tab_id`。两个工具使用页面的各自日期范围和已提交的指标。 [商智交易概况页面](https://jdsz.jd.com/szweb/view/tradeAnalysis/tradeSummary.html) · [官网交易概况客户端](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/tradeAnalysis/tradeSummary-9998f9fe.js)
 
 两者返回商智账号、角色、业务主体、店铺、报表日期和筛选，字段沿用商智流量概况的公共结构。汇总在 `totals` 返回选中的支持指标。趋势含 `trend_type`（`segment` 分时或 `aggregate` 累计）和 `rows`，每行含官网时间标签 `time` 及 `metrics`。每个指标含 `code`、`label`、`unit`、`value`、`compare_value`、`change_ratio`。数值为原始精度字符串，未返回的值为 `null`。支持成交金额、子单量、商品件数、成交客户数、转化率、客单价、商详或店铺访客数及退款子单量，以当前身份在页面可选指标为准。POP 的店铺成交转化率单独返回 `store_transaction_conversion`。权限、账号或日期范围变化时使用项目统一错误码。
 
@@ -666,7 +651,7 @@
 
 ## 京东商智大促作战室
 
-在项目管理的 Chrome 中打开新版商智大促作战室，用 `merchant_platform_login` 登记 `jd_shangzhi`。`jd_shangzhi_list_promotions` 的最小请求为 `{}`，可选 `tab_id`。工具使用该页面的商智会话和只读活动目录，核对当前身份、业务主体及店铺。 [商智作战室](https://jdsz.jd.com/szweb/view/market/promotion-screen.html) · [工作台原生活动目录](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/market/promotion-screen-b160c05a.js)
+在项目管理的 Chrome 中打开新版商智大促作战室，用 `login` 登记 `jd_shangzhi`。`jd_shangzhi_list_promotions` 的最小请求为 `{}`，可选 `tab_id`。工具使用该页面的商智会话和只读活动目录，核对当前身份、业务主体及店铺。 [商智作战室](https://jdsz.jd.com/szweb/view/market/promotion-screen.html) · [工作台原生活动目录](https://storage.360buyimg.com/sz-resource/szweb/20261124174153/static/js/market/promotion-screen-b160c05a.js)
 
 返回 `platform`、`tab_id`、`account_id`、`role`、`business_id`、`shop_id`、`status` 和 `activities`。`status` 可为 `results`、`empty` 或 `partial`。活动依平台顺序提供字符串 `promotion_id`、可空的 `name`、原生时间文本 `start_at_text`、`end_at_text`、可空的当前活动标记 `current`，以及 `ranges`。每个统计区间含 `code` 和可空的 `name`。缺少可选时间或名称时返回 `null`。历史活动的 `current` 可为 `false`。无可用活动时 `activities` 为空数组。权限不足、会话变化或人工验证时使用项目统一错误码。
 
@@ -689,7 +674,7 @@
 
 ## 京麦会话、商品和订单
 
-从已登录的京麦网页用 `merchant_platform_login` 登记 `jd_shop`。`jd_shop_get_account_context` 的最小请求为 `{}`，可传 `tab_id` 指定标签。返回 `platform`、`tab_id`、`account_id`、`business_id`、`business_type`、`business_field` 和 `store_id`。每次核验使用当前京麦页面加载的官方客户端实时读取业务主体，并核对工作台与账号服务的 Cookie 范围。页面声明操作账号时还会交叉核对。当前支持已核对的 `0.1.62` 与 `0.1.63` 客户端。页面所载入口和客户端版本无法对应时返回 `AUTH_UNVERIFIED`。平台确认会话失效时返回 `AUTH_EXPIRED`。`business_id`、整数 `business_type` 和字符串 `business_field` 分别对应当前业务主体、身份类型和经营领域代码。`store_id` 取自页面明确的当前店铺标识，无法确认时为 `null`。切换账号或业务主体后应重新登记。 [京麦现行客户端](https://storage.360buyimg.com/shop-pageframe/micro-app/pedestal/prod/0.1.63-master.d3999dd/assets/index-fOUJe5PJ.js) · [前一版客户端](https://storage.360buyimg.com/shop-pageframe/micro-app/pedestal/prod/0.1.62-master.3486376/assets/index-ZkJoijqQ.js)
+从已登录的京麦网页用 `login` 登记 `jd_shop`。`jd_shop_get_account_context` 的最小请求为 `{}`，可传 `tab_id` 指定标签。返回 `platform`、`tab_id`、`account_id`、`business_id`、`business_type`、`business_field` 和 `store_id`。每次核验使用当前京麦页面加载的官方客户端实时读取业务主体，并核对工作台与账号服务的 Cookie 范围。页面声明操作账号时还会交叉核对。当前支持已核对的 `0.1.62` 与 `0.1.63` 客户端。页面所载入口和客户端版本无法对应时返回 `AUTH_UNVERIFIED`。平台确认会话失效时返回 `AUTH_EXPIRED`。`business_id`、整数 `business_type` 和字符串 `business_field` 分别对应当前业务主体、身份类型和经营领域代码。`store_id` 取自页面明确的当前店铺标识，无法确认时为 `null`。切换账号或业务主体后应重新登记。 [京麦现行客户端](https://storage.360buyimg.com/shop-pageframe/micro-app/pedestal/prod/0.1.63-master.d3999dd/assets/index-fOUJe5PJ.js) · [前一版客户端](https://storage.360buyimg.com/shop-pageframe/micro-app/pedestal/prod/0.1.62-master.3486376/assets/index-ZkJoijqQ.js)
 
 京麦当前业务身份出参示例。
 
@@ -720,7 +705,7 @@
 
 ## 拼多多商家后台会话与当前报表
 
-在商家后台登录店铺并打开工作台页面，使用 `merchant_platform_login` 登记 `pdd_shop`。工具从同一个标签使用现有浏览器会话读取官网的操作者和店铺。两者的店铺编号须一致，页面上可确认的店铺标记也须匹配。登记、Cookie 状态和后续读取共用项目的商家会话管理。平台角色变化后需重新登记。 [商家后台](https://mms.pinduoduo.com/) · [官方登录客户端](https://mms-static.pddpic.com/login/static/js/index.4962c0b2.chunk.v20261014203114_88da236a.js)
+在商家后台登录店铺并打开工作台页面，使用 `login` 登记 `pdd_shop`。工具从同一个标签使用现有浏览器会话读取官网的操作者和店铺。两者的店铺编号须一致，页面上可确认的店铺标记也须匹配。登记、Cookie 状态和后续读取共用项目的商家会话管理。平台角色变化后需重新登记。 [商家后台](https://mms.pinduoduo.com/) · [官方登录客户端](https://mms-static.pddpic.com/login/static/js/index.4962c0b2.chunk.v20261014203114_88da236a.js)
 
 `pdd_shop_get_account_context` 的最小请求为 `{}`，可传 `tab_id`。返回 `platform`、`tab_id`、操作者编号 `account_id`、店铺编号 `shop_id`、店铺名 `shop_name`、角色编码 `role_id` 和主账号标记 `is_mall_owner`。两个编号为字符串。缺失、格式不符或命中凭据脱敏的店铺名返回 `null`。未提供主账号标记时，`is_mall_owner` 为 `null`。
 
@@ -781,7 +766,7 @@
 
 ### 拼多多售后工作台当前列表
 
-`pdd_shop_read_current_after_sales` 读取「售后工作台」已加载的一页售后单。用 `merchant_platform_login` 登记 `pdd_shop` 会话，最小请求为 `{}`。`tab_id` 为可选的 Chrome 标签标识，`max_rows` 为可选的 1–200 整数，默认 50。工具在选中的标签读取列表，沿用页面当前筛选和页码。 [拼多多售后工作台](https://mms.pinduoduo.com/aftersales/aftersale_list) · [公开的列表控件和详情链接样本](https://github.com/am-stars/pddshangjiahuotai/blob/316201afaaa54455035eb4ebfb2dca55a048a419/tests/pdd/mms-sources.test.ts#L675-L715)
+`pdd_shop_read_current_after_sales` 读取「售后工作台」已加载的一页售后单。用 `login` 登记 `pdd_shop` 会话，最小请求为 `{}`。`tab_id` 为可选的 Chrome 标签标识，`max_rows` 为可选的 1–200 整数，默认 50。工具在选中的标签读取列表，沿用页面当前筛选和页码。 [拼多多售后工作台](https://mms.pinduoduo.com/aftersales/aftersale_list) · [公开的列表控件和详情链接样本](https://github.com/am-stars/pddshangjiahuotai/blob/316201afaaa54455035eb4ebfb2dca55a048a419/tests/pdd/mms-sources.test.ts#L675-L715)
 
 返回 `platform`、`tab_id`、`account_id`、`shop_id`、`status`、`displayed_filters`、`pagination`、`observed_rows`、`skipped_rows`、`truncated` 和 `rows`。`displayed_filters` 包含控件当前显示的 `after_sale_status`、`applied_from` 和 `applied_to`，其中时间为北京时间的页面文本。控件未显示、无法识别或不可读的字段为 `null`。表单中的草稿也可能出现在筛选控件中。识别到唯一属于列表的分页器时，`pagination` 给出 `page` 和 `has_next`，无法确认的值为 `null`。`observed_rows` 包含可见售后卡片，`skipped_rows` 包括标识冲突、重复记录、不可识别卡片和超过 `max_rows` 的行。有遗漏时 `truncated` 为 `true`。
 
@@ -866,7 +851,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 拼多多商品推广概览与单元报表
 
-打开拼多多推广中心的商品推广概览页。通过 `merchant_platform_login` 登记 `pdd_ads`，然后用以下工具读取同一店铺。每个工具的最小请求均为 `{}`，可传 `tab_id` 指定标签。返回 `platform`、`tab_id`、`account_id`、`shop_id` 和 `shop_name`。`account_id` 是平台返回的操作者编号，`shop_id` 是推广店铺编号。两个编号均使用字符串。当前契约覆盖商家直接管理的推广店铺。响应中的报表或明细若明确属于另一店铺，返回 `IDENTITY_MISMATCH`。 [商品推广概览](https://yingxiao.pinduoduo.com/goods/report/promotion/overView) · [官方客户端接口映射](https://static.pddpic.com/ad-static/mains/_next/static/chunks/apiDefinition-3f188c08d874a4b7.js)
+打开拼多多推广中心的商品推广概览页。通过 `login` 登记 `pdd_ads`，然后用以下工具读取同一店铺。每个工具的最小请求均为 `{}`，可传 `tab_id` 指定标签。返回 `platform`、`tab_id`、`account_id`、`shop_id` 和 `shop_name`。`account_id` 是平台返回的操作者编号，`shop_id` 是推广店铺编号。两个编号均使用字符串。当前契约覆盖商家直接管理的推广店铺。响应中的报表或明细若明确属于另一店铺，返回 `IDENTITY_MISMATCH`。 [商品推广概览](https://yingxiao.pinduoduo.com/goods/report/promotion/overView) · [官方客户端接口映射](https://static.pddpic.com/ad-static/mains/_next/static/chunks/apiDefinition-3f188c08d874a4b7.js)
 
 `pdd_ads_get_account_context` 在商品推广概览、推广详情、直播推广概览和账户报表页返回已核对的账号和店铺字段。
 
@@ -876,7 +861,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 两个报表工具默认使用页面所选日期，也可同时传入 `start_date`、`end_date`。日期按北京时间和平台给当前店铺配置的可选范围处理。平台未给范围时，沿用日期控件的默认范围，从今天往前 91 天至今天。共有字段为日期、`timezone`、`currency`、`status`、`report_updated_at`、`filters`、`totals` 和 `has_stable_cost_smart_ad`。更新标记保留平台时间文本或毫秒时间戳文本。汇总直接采用平台报表提供的值，缺少汇总时为 `null`。当 `has_stable_cost_smart_ad` 为 `true` 时，平台对混合包含全店托管商品的汇总或趋势限制部分指标，工具按页面的全店托管列配置返回数据。平台未提供该标记时为 `null`。需要使用的场景列配置尚未就绪时，有指标的报表返回 `PAGE_READ_FAILED`。
 
-页面显示人工验证，或本次读取收到验证响应及验证跳转时，返回 `PLATFORM_VERIFICATION` 并停止本次取数。在官网完成验证后，如果工具返回 `AUTH_EXPIRED`，用 `merchant_platform_login` 重新登记当前商家会话后再查报表。
+页面显示人工验证，或本次读取收到验证响应及验证跳转时，返回 `PLATFORM_VERIFICATION` 并停止本次取数。在官网完成验证后，如果工具返回 `AUTH_EXPIRED`，用 `login` 重新登记当前商家会话后再查报表。
 
 `pdd_ads_get_goods_promotion_overview` 返回交易和投放汇总 `totals`、分日 `daily`、分时 `hourly`、查询版本 `query_version` 及查询截止小时 `end_hour`。各时间行含 `date` 和 `metrics`，分时行另含 `hour`。工具以当前标签已加载的报表视图确定版本。新版 `range_data` 沿用推广场景、推广编号、出价方式、分组及删除状态。旧版 `range_report` 按当前推广场景查询。缺少分日或分时数据时返回空数组，平台未给出的时间点不补零，`24:00` 作为日界占位排除。无任何指标和明细时 `status` 为 `empty`。 [概览组件实现](https://static.pddpic.com/ad-static/mains/_next/static/chunks/300-c7ed2ca9be7d5ab8.js)
 
@@ -912,7 +897,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 拼多多直播推广报表
 
-在推广中心打开「直播推广报表」，通过 `merchant_platform_login` 登记 `pdd_ads`。三个工具的最小请求均为 `{}`，可传 `tab_id`。默认沿用页面统计区间，可同时传入 `start_date` 和 `end_date`，日期按北京时间和平台可选区间校验。店铺编号来自当前登记并经平台核对的推广账户。 [直播推广概览](https://yingxiao.pinduoduo.com/live/report/liveBroadcast/overView) · [官网直播推广组件](https://static.pddpic.com/ad-static/mains/_next/static/chunks/pages/live/report/liveBroadcast/overView-519552c64796b7b9.js)
+在推广中心打开「直播推广报表」，通过 `login` 登记 `pdd_ads`。三个工具的最小请求均为 `{}`，可传 `tab_id`。默认沿用页面统计区间，可同时传入 `start_date` 和 `end_date`，日期按北京时间和平台可选区间校验。店铺编号来自当前登记并经平台核对的推广账户。 [直播推广概览](https://yingxiao.pinduoduo.com/live/report/liveBroadcast/overView) · [官网直播推广组件](https://static.pddpic.com/ad-static/mains/_next/static/chunks/pages/live/report/liveBroadcast/overView-519552c64796b7b9.js)
 
 返回 `platform`、`tab_id`、`account_id`、`shop_id`、`shop_name`、`start_date`、`end_date`、`timezone`、`currency`、`status`、平台更新标记 `report_updated_at`、指标目录 `metric_columns` 和汇总 `totals`。指标目录来自对应报表的官网场景配置，含 `key`、`label`、`unit` 和 `hourly_available`。`hourly_available` 表示配置允许按小时统计，所选日期有无分时行取决于平台响应。数值按指标键返回，单位为 `CNY`、`percent`、`ratio` 或 `number`。金额以元计，百分比省略百分号，保留小数精度和零值。平台缺少指标或分时不可用时，该指标为 `null`。平台缺少汇总时 `totals` 为 `null`。
 
@@ -936,7 +921,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 拼多多直播推广管理
 
-`pdd_ads_list_live_promotions` 的最小请求为 `{}`。在推广中心打开「直播推广」管理页的「推广直播间」列表，通过 `merchant_platform_login` 登记 `pdd_ads`。可传 `tab_id`，可成对提供 `start_date`、`end_date`，也可覆盖 `page`（1–1000000）和 `page_size`（10、20 或 50）。默认沿用页面的日期和分页。工具使用登记的直管推广店铺、页面搜索、筛选和排序。 [直播推广管理页](https://yingxiao.pinduoduo.com/live/list) · [官网列表组件](https://static.pddpic.com/ad-static/mains/_next/static/chunks/pages/live/list-6f6fd08541f8c382.js)
+`pdd_ads_list_live_promotions` 的最小请求为 `{}`。在推广中心打开「直播推广」管理页的「推广直播间」列表，通过 `login` 登记 `pdd_ads`。可传 `tab_id`，可成对提供 `start_date`、`end_date`，也可覆盖 `page`（1–1000000）和 `page_size`（10、20 或 50）。默认沿用页面的日期和分页。工具使用登记的直管推广店铺、页面搜索、筛选和排序。 [直播推广管理页](https://yingxiao.pinduoduo.com/live/list) · [官网列表组件](https://static.pddpic.com/ad-static/mains/_next/static/chunks/pages/live/list-6f6fd08541f8c382.js)
 
 返回 `platform`、`tab_id`、`account_id`、`shop_id`、`shop_name`、北京时间日期范围、`timezone`、`currency`、平台更新标记 `report_updated_at` 和 `status`。分页字段为 `page`、`page_size`、`total_rows` 和 `has_next`。页内无记录时 `status` 为 `empty`。缺少平台总条数时 `total_rows` 和 `has_next` 为 `null`。若平台提供总条数但返回行数不符合所请求分页范围，返回 `PAGE_READ_FAILED`。
 
@@ -1022,7 +1007,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 拼多多每日账户流水
 
-`pdd_ads_list_daily_account_flows` 的最小请求为 `{}`。在推广中心打开「账户报表」的每日流水，选择日期和筛选条件。沿用 `merchant_platform_login` 登记的 `pdd_ads` 会话，可传 `tab_id`、`page`（1–1000000）和 `page_size`（1–100）。默认沿用页面分页。支持商家直接管理的店铺。 [账户报表](https://yingxiao.pinduoduo.com/account/report) · [每日流水组件](https://static.pddpic.com/ad-static/mains/_next/static/chunks/pages/account/report-66689850ed078f64.js)
+`pdd_ads_list_daily_account_flows` 的最小请求为 `{}`。在推广中心打开「账户报表」的每日流水，选择日期和筛选条件。沿用 `login` 登记的 `pdd_ads` 会话，可传 `tab_id`、`page`（1–1000000）和 `page_size`（1–100）。默认沿用页面分页。支持商家直接管理的店铺。 [账户报表](https://yingxiao.pinduoduo.com/account/report) · [每日流水组件](https://static.pddpic.com/ad-static/mains/_next/static/chunks/pages/account/report-66689850ed078f64.js)
 
 输出回显操作者、店铺、北京时间日期范围和 `filters`。筛选含平台流水类型 `flow_type`、资金类型 `fund_type`、金额上下限 `amount_min`、`amount_max` 以及时间排序 `sort_direction`。`flow_type` 为 `3` 时查询全部流水。`page`、`page_size`、`total_rows` 和 `has_next` 描述当前页、平台总条数和是否可续页。当前页无流水时 `status` 为 `empty`，`rows` 为 `[]`。
 
@@ -1048,7 +1033,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 小红书灵犀搜索洞察
 
-打开灵犀「搜索洞察」，用 `merchant_platform_login` 传入 `{"platform":"xhs_lingxi","tab_id":"浏览器标签 ID"}`。登记通过页面的请求客户端读取账号和选中的品牌，由项目共用 Cookie 管理器保存本机会话。四个搜索洞察工具在查询前后核对账号和所选品牌，并要求搜索洞察权限。上下游词和长尾词工具还要求对应报表的权限。切换账号或品牌后在对应标签重新登记。 [灵犀搜索洞察](https://idea.xiaohongshu.com/idea/creativity/searchInsight) · [官方报表组件](https://fe-static.xhscdn.com/formula-static/ads-idea/public/resource/js/async/89349.2bc86c70.js)
+打开灵犀「搜索洞察」，用 `login` 传入 `{"platform":"xiaohongshu","primary_platform":"xhs_lingxi","platforms":["xhs_lingxi"]}`。登记通过页面的请求客户端读取账号和选中的品牌，由项目共用 Cookie 管理器保存本机会话。四个搜索洞察工具在查询前后核对账号和所选品牌，并要求搜索洞察权限。上下游词和长尾词工具还要求对应报表的权限。切换账号或品牌后在对应标签重新登记。 [灵犀搜索洞察](https://idea.xiaohongshu.com/idea/creativity/searchInsight) · [官方报表组件](https://fe-static.xhscdn.com/formula-static/ads-idea/public/resource/js/async/89349.2bc86c70.js)
 
 `xhs_lingxi_read_current_report` 的最小请求为 `{}`。支持 `tab_id`、`report_title` 和 `max_rows`。读取搜索洞察页已经加载的「关键词热度」表格，返回通用报表字段和可空的 `brand_id`。有品牌时核对报表的品牌归属，未选择品牌时核对报表声明的账号。归属无法确认时 `status` 为 `unrecognized`，明确冲突时返回 `IDENTITY_MISMATCH`。缺少搜索洞察权限时返回 `PERMISSION_DENIED`，平台要求人工验证时返回 `PLATFORM_VERIFICATION`。
 
@@ -1094,7 +1079,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘活动大屏
 
-在项目管理的 Chrome 中打开经营版活动大屏，选择店铺，再调用 `merchant_platform_login`，传入 `{"platform":"douyin_compass","tab_id":"浏览器标签 ID"}`。登记时核对经营版账号接口返回的店铺 ID 与活动大屏的店铺 ID，再由项目共用 Cookie 管理器保存会话。登记结果中的 `accountId` 是罗盘活动大屏的店铺 ID。切换店铺或 Cookie 变更后，在所用标签重新登记。 [罗盘经营版活动大屏](https://compass.jinritemai.com/screen/activity) · [经营版账号组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/static/js/2935.7fc04d4c.js)
+在项目管理的 Chrome 中打开经营版活动大屏，选择店铺，再调用 `login`，传入 `{"platform":"douyin","primary_platform":"douyin_compass","platforms":["douyin_compass"]}`。登记时核对经营版账号接口返回的店铺 ID 与活动大屏的店铺 ID，再由项目共用 Cookie 管理器保存会话。登记结果中的 `accountId` 是罗盘活动大屏的店铺 ID。切换店铺或 Cookie 变更后，在所用标签重新登记。 [罗盘经营版活动大屏](https://compass.jinritemai.com/screen/activity) · [经营版账号组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/static/js/2935.7fc04d4c.js)
 
 `douyin_compass_list_activities` 的最小请求为 `{}`，可传 `tab_id`。返回 `platform`、`tab_id`、`shop_id` 和 `activities`。目录保持平台顺序，每项包含 `activity_id`、`activity_name`、`start_at` 和 `end_at`。ID 为十进制字符串，时间为 UTC ISO 8601。不可用的名称或时间为 `null`。目录为空时返回 `[]`，超过 200 项时返回 `PAGE_RESULT_TOO_LARGE`。 [经营版公开活动目录](https://compass.jinritemai.com/compass_api/config_center/activity_list?scene_id=101)
 
@@ -1121,7 +1106,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 支持官网旧版 Ecom 与新版 Aurora 表格、筛选和分页组件。`item_name` 是商品名：当明确可见的商品名称纯文本叶节点仅由 CSS 单行省略号截断时，取该字段的完整原文并检查凭据脱敏；隐藏节点或其他裁剪不使用此方式。金额、比例、区间等指标仍只读取完整可见文案。新版行业类目选择框仅在可见纯文本叶节点自身横向省略、文字高度完整且祖先未额外裁剪时，核对原生 `title` 与文本一致后回显完整类目；其他筛选字段不使用此回退。
 
-打开经营版「商品排行」或「商品榜单」页面，用 `merchant_platform_login` 传入 `platform: "douyin_compass"` 和页面的 `tab_id`。工具沿用活动大屏使用的店铺校验及 Cookie 快照。登记同时核对两类报表的固定页面和接口路径。`shop_id` 是观看榜单的店铺，行内 `shop_name` 是上榜商品的来源。 [商品排行](https://compass.jinritemai.com/shop/chance/product-rank) · [商品榜单](https://compass.jinritemai.com/shop/chance/rank-product) · [官方页面路由](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_market/static/js/main.4a2e8063.js)
+打开经营版「商品排行」或「商品榜单」页面，用 `login` 传入 `{"platform":"douyin","primary_platform":"douyin_compass","platforms":["douyin_compass"]}` 和页面的 `tab_id`。工具沿用活动大屏使用的店铺校验及 Cookie 快照。登记同时核对两类报表的固定页面和接口路径。`shop_id` 是观看榜单的店铺，行内 `shop_name` 是上榜商品的来源。 [商品排行](https://compass.jinritemai.com/shop/chance/product-rank) · [商品榜单](https://compass.jinritemai.com/shop/chance/rank-product) · [官方页面路由](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_market/static/js/main.4a2e8063.js)
 
 `douyin_compass_read_current_product_ranking` 的最小请求为 `{}`，可传 `tab_id` 指定已登记标签。活动大屏和商品榜单可以同时打开，省略 `tab_id` 时各工具会选择支持本报表的标签。支持九种榜单。先在页面选择筛选和排序，翻页或加载更多后再次调用。工具读取页面上已加载的表格或实时播报卡片。 [官方榜单表格和筛选组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_market/static/js/1244.bc8014f2.js)
 
@@ -1171,7 +1156,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 金额指标按平台编码区分：`income_amt` 为成交金额，`pay_amt` 为用户支付金额；`refund_amt` 为成交退款金额（退款时间），`rfndsuc_amt` 为退款金额（退款时间）。金额保留 `currency_fen` 单位，展示人民币元时除以 100。2026-12-02 授权新版首页核对了这些字段的昨日金额；编码与数值保持不变，仅纠正无展示名时的标签回退，避免把不同口径误认为同一指标。
 
-在项目管理的 Chrome 中打开罗盘经营首页或商品流量分析页，选择店铺，通过 `merchant_platform_login` 登记 `douyin_compass` 会话。工具与活动大屏和商品榜单共用店铺及 Cookie 快照，各自选择匹配的报表标签。新报表路径的 Cookie 与本机快照不一致时，在对应标签重新登记。 [罗盘经营首页](https://compass.jinritemai.com/shop) · [商品流量分析](https://compass.jinritemai.com/shop/commodity/traffic-analysis)
+在项目管理的 Chrome 中打开罗盘经营首页或商品流量分析页，选择店铺，通过 `login` 登记 `douyin_compass` 会话。工具与活动大屏和商品榜单共用店铺及 Cookie 快照，各自选择匹配的报表标签。新报表路径的 Cookie 与本机快照不一致时，在对应标签重新登记。 [罗盘经营首页](https://compass.jinritemai.com/shop) · [商品流量分析](https://compass.jinritemai.com/shop/commodity/traffic-analysis)
 
 三个工具的最小请求是 `{}`。可传 `tab_id` 指定对应报表标签。`period` 可选 `last_day`、`last_7_days`、`last_30_days`，默认 `last_day`。也可成对提供 `start_date`、`end_date` 指定同一自然日或获该报表支持的自定义范围。明确日期使用 `YYYY-MM-DD`，与 `period` 二选一。统计日按北京时间计算。自定义范围的人数指标按平台规则逐日相加。各报表独立查询可用日期和周期，越界或平台未开放的周期返回 `REPORT_FILTER_INVALID`。 [经营首页周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=homepage_core_data_qianchuan&path=%2Fshop) · [新版经营首页周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=shop_transaction_overview_v3&path=%2Fshop) · [商品流量周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=product_flow_analysis&path=%2Fshop%2Fcommodity%2Ftraffic-analysis)
 
@@ -1327,7 +1312,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘商品列表
 
-打开罗盘经营版「商品 → 商品列表」，在项目管理的 Chrome 中用 `merchant_platform_login` 登记 `douyin_compass`。`douyin_compass_list_products` 最小请求为 `{}`。可用 `tab_id` 指定商品列表标签。周期默认 `last_7_days`，另支持日和近 30 日预设，或使用该报表日历配置允许的绝对日期范围。周期及最新产出日取商品列表自己的日期配置。 [商品列表](https://compass.jinritemai.com/shop/commodity/product-list) · [商品列表原生实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_list.140646ec.js)
+打开罗盘经营版「商品 → 商品列表」，在项目管理的 Chrome 中用 `login` 登记 `douyin_compass`。`douyin_compass_list_products` 最小请求为 `{}`。可用 `tab_id` 指定商品列表标签。周期默认 `last_7_days`，另支持日和近 30 日预设，或使用该报表日历配置允许的绝对日期范围。周期及最新产出日取商品列表自己的日期配置。 [商品列表](https://compass.jinritemai.com/shop/commodity/product-list) · [商品列表原生实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_list.140646ec.js)
 
 | 入参 | 取值和默认值 |
 |---|---|
@@ -1354,7 +1339,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘商品详情
 
-打开对应商品的罗盘详情页，用 `merchant_platform_login` 登记 `douyin_compass`。各工具可提供 `tab_id` 和 `product_id`。省略商品 ID 时沿用当前详情标签的商品。提供时须与当前标签匹配。工具在读取前后核对商品和店铺，并检查报表响应中的商品回显。同标签切换商品时结束读取。商品资料、核心指标和销售明细的最小请求为 `{}`。 [商品详情页实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_detail.5c0920ac.js) · [只读资料和指标请求](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
+打开对应商品的罗盘详情页，用 `login` 登记 `douyin_compass`。各工具可提供 `tab_id` 和 `product_id`。省略商品 ID 时沿用当前详情标签的商品。提供时须与当前标签匹配。工具在读取前后核对商品和店铺，并检查报表响应中的商品回显。同标签切换商品时结束读取。商品资料、核心指标和销售明细的最小请求为 `{}`。 [商品详情页实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_detail.5c0920ac.js) · [只读资料和指标请求](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
 
 `douyin_compass_get_product_details` 返回 `platform`、`tab_id`、`shop_id`、`product_id`、`status` 和 `product`。商品资料含标题 `title`、状态 `state`、类目 `category_path`、平台上架时间文本 `first_listed_at_text` 和安全的 HTTPS 封面 `cover_url`。状态可为 `on_sale`、`blocked`、`off_shelf`、`deleted` 或 `unknown`，缺失或未识别时为 `null`。类目按平台顺序保留，缺失时为 `[]`。缺项或无法安全返回的封面为 `null`。平台返回空资料时 `status` 为 `empty`、`product` 为 `null`。
 
@@ -1408,7 +1393,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘直播概览
 
-在项目管理的 Chrome 打开「罗盘经营版 → 直播 → 直播概览」，用 `merchant_platform_login` 登记 `douyin_compass`。两个工具都可传 `tab_id`，最小请求均为 `{}`。共同返回 `platform`、`tab_id`、`shop_id`、`status`，`status` 为 `results` 或 `empty`。继续沿用商家 Cookie、店铺身份和人工验证检查。 [罗盘直播概览](https://compass.jinritemai.com/shop/live-overview) · [直播概览组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_live_overview.7c8af95e.js)
+在项目管理的 Chrome 打开「罗盘经营版 → 直播 → 直播概览」，用 `login` 登记 `douyin_compass`。两个工具都可传 `tab_id`，最小请求均为 `{}`。共同返回 `platform`、`tab_id`、`shop_id`、`status`，`status` 为 `results` 或 `empty`。继续沿用商家 Cookie、店铺身份和人工验证检查。 [罗盘直播概览](https://compass.jinritemai.com/shop/live-overview) · [直播概览组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_live_overview.7c8af95e.js)
 
 `douyin_compass_list_current_live_rooms` 按罗盘显示范围读取七天内开播且仍在直播的自营场次及已授权合作场次。`page` 默认 1，上限 10000。`page_size` 可为 6、8（默认）或 10。结果包含 `pagination`、`rooms`。每个房间含 `id`、可为空的 `author`、UTC ISO 8601 `start_at` 与 `metrics`。`author` 内含可空的后台 `id`、展示 `display_id`、`nickname`。分页总数、是否有下一页和缺失语义沿用商品来源分页规则。 [正在直播卡片和原生页大小](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/1029.99a5186d.js)
 
@@ -1504,7 +1489,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘短视频列表
 
-打开罗盘自营或合作视频页面，在项目管理的 Chrome 中通过 `merchant_platform_login` 登记 `douyin_compass`。`douyin_compass_list_short_videos` 最小请求为 `{}`，默认自营。`tab_id` 可省略，下表列出其他筛选。历史统计期默认 `last_7_days`，可用 `last_day`、`last_30_days` 或本报表日历开放的明确日期区间。 [自营视频页面](https://compass.jinritemai.com/shop/video/self) · [合作视频页面](https://compass.jinritemai.com/shop/video/cooperate) · [列表及自营筛选](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_video_self.486c8a51.js) · [合作报表组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_video_cooperate.cd0a1876.js)
+打开罗盘自营或合作视频页面，在项目管理的 Chrome 中通过 `login` 登记 `douyin_compass`。`douyin_compass_list_short_videos` 最小请求为 `{}`，默认自营。`tab_id` 可省略，下表列出其他筛选。历史统计期默认 `last_7_days`，可用 `last_day`、`last_30_days` 或本报表日历开放的明确日期区间。 [自营视频页面](https://compass.jinritemai.com/shop/video/self) · [合作视频页面](https://compass.jinritemai.com/shop/video/cooperate) · [列表及自营筛选](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_video_self.486c8a51.js) · [合作报表组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_video_cooperate.cd0a1876.js)
 
 | 入参 | 取值和默认值 |
 |---|---|
@@ -1532,7 +1517,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖店商品库存
 
-在「商品 → 库存管理 → 商品库存管理」打开 `fxg.jinritemai.com/ffa/g/stock-manage/list`，用 `merchant_platform_login` 登记 `douyin_shop`。`douyin_shop_list_sku_inventory` 的最小入参为 `{}`。可传 `tab_id` 固定标签，传字符串 `product_id`、`sku_id` 按单个编号筛选。`page` 从 1 开始，`page_size` 可取 10 或 20，默认 20。查询采用抖店库存列表的初始商品创建时间排序，默认包含全部库存类型和商品状态。 [抖店库存操作手册](https://school.jinritemai.com/doudian/web/articlev0/aHdSiCdhurHj?from=wc_dydsxxzx_meum&from_school=1&should_full_screen=1&should_hide_bottom_nav=1) · [库存列表原生客户端](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/doudian/ffa-goods/async/stock-manage-list.a777414b.js)
+在「商品 → 库存管理 → 商品库存管理」打开 `fxg.jinritemai.com/ffa/g/stock-manage/list`，用 `login` 登记 `douyin_shop`。`douyin_shop_list_sku_inventory` 的最小入参为 `{}`。可传 `tab_id` 固定标签，传字符串 `product_id`、`sku_id` 按单个编号筛选。`page` 从 1 开始，`page_size` 可取 10 或 20，默认 20。查询采用抖店库存列表的初始商品创建时间排序，默认包含全部库存类型和商品状态。 [抖店库存操作手册](https://school.jinritemai.com/doudian/web/articlev0/aHdSiCdhurHj?from=wc_dydsxxzx_meum&from_school=1&should_full_screen=1&should_hide_bottom_nav=1) · [库存列表原生客户端](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/doudian/ffa-goods/async/stock-manage-list.a777414b.js)
 
 返回 `platform`、`tab_id`、`account_id`、`shop_id` 和实际请求的筛选及页码。`account_id` 来自抖店页面当前操作者，`shop_id` 来自同次平台身份响应。`total_rows` 和 `has_next` 基于平台总数。总数与本页行数不一致时两项均为 `null`。平台省略总数且当前页无行时，`has_next` 为 `false`。`status` 为 `results` 或 `empty`。每行返回商品及 SKU 编号、`product_name`、`sku_name`，以及以件为单位的 `total_stock`（SKU 总库存）、`sellable_stock`（平台的可售数量）和 `reserved_stock`（平台的预留数量）。平台隐藏库存分布、标记口径不适用或未提供名称或库存时，对应字段为 `null`。在适用范围内保留零值和负数。列表按平台返回的 SKU 行输出。汇总与仓库拆分需用实际店铺对账。页面、身份请求和库存请求的 Cookie 范围须一致。抖店签发的请求令牌仅用于当前浏览器内的原生库存查询。发现平台要求验证时停止，等待人工完成。
 
@@ -1542,7 +1527,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖店售后工作台
 
-在抖店「售后 → 售后工作台」打开 `/ffa/merchant-aftersale-workbench/aftersale/list`，用 `merchant_platform_login` 登记 `douyin_shop`。也可使用 `/ffa/maftersale/aftersale/list`。`douyin_shop_list_after_sales` 的最小入参是 `{}`。可传 `tab_id` 指定标签，或传一个字符串 `after_sale_id` 或 `order_id` 精确筛选售后单或主订单。可成对传入 `apply_start_date`、`apply_end_date`，按工作台开放的申请时间筛选北京时间的完整自然日。省略日期时由平台应用默认范围，工作台标注为最近六个月。查询按平台工作台默认的处理截止时间顺序分页，`page` 从 1 开始，`page_size` 可取 10、20、50 或 100，默认 10。 [抖店订单管理指南](https://school.jinritemai.com/doudian/web/articlev0/aHz4Rb6T2GLz?from=shop_dyh&from_school=1&hide_nav_bar=1&should_full_screen=1) · [售后工作台客户端](https://lf-ecom-gr-sourcecdn.bytegecko.com/obj/byte-gurd-source-gr/ecom/doudian-pigeon-desk/resource/ecommerce_maftersale_pc/resource/js/async/list_pc.83aaa302.js)
+在抖店「售后 → 售后工作台」打开 `/ffa/merchant-aftersale-workbench/aftersale/list`，用 `login` 登记 `douyin_shop`。也可使用 `/ffa/maftersale/aftersale/list`。`douyin_shop_list_after_sales` 的最小入参是 `{}`。可传 `tab_id` 指定标签，或传一个字符串 `after_sale_id` 或 `order_id` 精确筛选售后单或主订单。可成对传入 `apply_start_date`、`apply_end_date`，按工作台开放的申请时间筛选北京时间的完整自然日。省略日期时由平台应用默认范围，工作台标注为最近六个月。查询按平台工作台默认的处理截止时间顺序分页，`page` 从 1 开始，`page_size` 可取 10、20、50 或 100，默认 10。 [抖店订单管理指南](https://school.jinritemai.com/doudian/web/articlev0/aHz4Rb6T2GLz?from=shop_dyh&from_school=1&hide_nav_bar=1&should_full_screen=1) · [售后工作台客户端](https://lf-ecom-gr-sourcecdn.bytegecko.com/obj/byte-gurd-source-gr/ecom/doudian-pigeon-desk/resource/ecommerce_maftersale_pc/resource/js/async/list_pc.83aaa302.js)
 
 返回 `platform`、`tab_id`、`account_id`、`shop_id`、所用筛选、`timezone`、`page`、`page_size`、`total_rows`、`has_next`、`status` 和 `rows`。每行是一张售后单，含 `after_sale_id`、主订单号 `order_id`、原生 `after_sale_type_code` 和 `after_sale_status_code`、工作台展示的 `status_text`、含北京时间偏移的申请时间 `applied_at`、平台多次退款标记 `is_multi_refund` 和商品明细 `items`。类型、状态、时间和多次退款标记缺失时为 `null`。同一主订单可有多张售后单。总数和页内行数不一致时，`total_rows` 和 `has_next` 为 `null`。平台省略总数且当前页为空时，`has_next` 为 `false`。
 
@@ -1554,7 +1539,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖店飞鸽店铺客服数据
 
-在项目管理的 Chrome 中登录抖店，进入飞鸽「数据 → 店铺数据」，用 `merchant_platform_login` 登记 `douyin_shop`。有多个抖店相关标签时传 `tab_id` 指定飞鸽数据页。飞鸽会话按 `CustomerServiceInfo.id` 识别客服账号、按 `ShopId` 识别当前店铺。工具在读取前后校验身份、项目的 Cookie 快照和店铺数据权限。飞鸽菜单明确授予店铺数据权限后，工具通过官网第一方网关执行固定查询。 [飞鸽店铺数据](https://im.jinritemai.com/pc_seller_v2/main/data/shopData/index) · [飞鸽客服系统使用说明](https://school.jinritemai.com/doudian/web/articlev0/103160)
+在项目管理的 Chrome 中登录抖店，进入飞鸽「数据 → 店铺数据」，用 `login` 登记 `douyin_shop`。有多个抖店相关标签时传 `tab_id` 指定飞鸽数据页。飞鸽会话按 `CustomerServiceInfo.id` 识别客服账号、按 `ShopId` 识别当前店铺。工具在读取前后校验身份、项目的 Cookie 快照和店铺数据权限。飞鸽菜单明确授予店铺数据权限后，工具通过官网第一方网关执行固定查询。 [飞鸽店铺数据](https://im.jinritemai.com/pc_seller_v2/main/data/shopData/index) · [飞鸽客服系统使用说明](https://school.jinritemai.com/doudian/web/articlev0/103160)
 
 三个工具的最小请求都是 `{}`。可选 `tab_id` 为当前飞鸽店铺数据页的浏览器标签 ID。`period` 可取 `today`、`yesterday`、`last_7_days`、`last_30_days`，默认最近七个完整日。也可成对提供 `start_date` 和 `end_date`，格式 `YYYY-MM-DD`，与 `period` 二选一。历史连续区间最多 30 天，按当前网页版日期选择器保留范围及 `2025-01-01` 下限校验。今天单独选取，未来日期返回 `DATE_IN_FUTURE`。成功与空结果都返回 `platform`、`tab_id`、`account_id`、`shop_id`、`status`、`start_date`、`end_date`、`mode` 和 `timezone`。时区为 `Asia/Shanghai`，`mode` 为 `today` 或 `historical`。 [飞鸽报表页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/shopData.305ddfa0.js)
 
@@ -1598,9 +1583,9 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 飞鸽客服人员和分组
 
-打开飞鸽「数据 → 客服数据」，通过 `merchant_platform_login` 登记 `douyin_shop`。三个工具的最小请求均为 `{}`，也可用 `tab_id` 指定客服数据标签。每个结果包含 `platform`、`tab_id`、`account_id`、`shop_id`、`status`、`access_scope` 和 `rows`。`access_scope` 为 `shop` 或 `self`，分别对应全店和仅本人权限。 [飞鸽客服数据页](https://im.jinritemai.com/pc_seller_v2/main/data/customerService/index) · [飞鸽绩效页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/customerData.d51ac5a5.js)
+打开飞鸽「数据 → 客服数据」，通过 `login` 登记 `douyin_shop`。三个工具的最小请求均为 `{}`，也可用 `tab_id` 指定客服数据标签。每个结果包含 `platform`、`tab_id`、`account_id`、`shop_id`、`status`、`access_scope` 和 `rows`。`access_scope` 为 `shop` 或 `self`，分别对应全店和仅本人权限。 [飞鸽客服数据页](https://im.jinritemai.com/pc_seller_v2/main/data/customerService/index) · [飞鸽绩效页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/customerData.d51ac5a5.js)
 
-较早的登记快照可能缺少客服绩效请求路径上的 Cookie。浏览器仍登录而工具返回 `AUTH_EXPIRED` 时，可在原浏览器会话重新调用 `merchant_platform_login` 登记。读取完成时再次核对账号、店铺和客服权限，权限变化返回 `PERMISSION_DENIED`。
+较早的登记快照可能缺少客服绩效请求路径上的 Cookie。浏览器仍登录而工具返回 `AUTH_EXPIRED` 时，可在原浏览器会话重新调用 `login` 登记。读取完成时再次核对账号、店铺和客服权限，权限变化返回 `PERMISSION_DENIED`。
 
 `douyin_shop_list_customer_service_groups` 返回可见分组，每行含 `group_id` 和可空的 `name`。可将分组 ID 用于两种绩效查询。仅本人权限时调用平台的本人分组目录。
 
@@ -1687,7 +1672,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 巨量千川素材与关联计划
 
-在项目管理的 Chrome 中打开千川「数据 → 素材分析」，选择广告账户，通过 `merchant_platform_login` 登记 `douyin_qianchuan`。工具在读取前后核对该页面的广告账户、已绑定店铺和本机 Cookie 快照。页面的 `aavid` 必须与官网会话返回的广告账户一致。广告账户、店铺、素材和计划 ID 均保留为正十进制字符串。账号未提供店铺归属时，`shop_id` 为 `null`，报表如明确回传店铺则必须与已核验的绑定关系一致。有多个标签时可传 `tab_id` 指定已登记的 `/data/material-analysis` 页面。 [千川素材分析](https://qianchuan.jinritemai.com/data/material-analysis) · [素材分析课程](https://school.oceanengine.com/premium/course/7336028836495363336)
+在项目管理的 Chrome 中打开千川「数据 → 素材分析」，选择广告账户，通过 `login` 登记 `douyin_qianchuan`。工具在读取前后核对该页面的广告账户、已绑定店铺和本机 Cookie 快照。页面的 `aavid` 必须与官网会话返回的广告账户一致。广告账户、店铺、素材和计划 ID 均保留为正十进制字符串。账号未提供店铺归属时，`shop_id` 为 `null`，报表如明确回传店铺则必须与已核验的绑定关系一致。有多个标签时可传 `tab_id` 指定已登记的 `/data/material-analysis` 页面。 [千川素材分析](https://qianchuan.jinritemai.com/data/material-analysis) · [素材分析课程](https://school.oceanengine.com/premium/course/7336028836495363336)
 
 两个工具都返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `status`。日期使用北京时间。`period` 可选 `today`、`yesterday`、`last_7_days`、`last_30_days`。默认取以平台最新可用日结束的七个自然日。平台没有提供最新可用日时，该字段为 `null`，默认日期按官网行为以当天结束。今日数据可能有延迟。也可同时提供 `start_date` 和 `end_date`，格式 `YYYY-MM-DD`，与 `period` 二选一。明确日期最早可取当日往前 180 天，结束日期最晚为当日。 [素材分析页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.1622b669.js)
 
@@ -1727,7 +1712,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川全域投放新版素材
 
-`douyin_qianchuan_list_roi2_materials` 的最小请求是 `{}`。在项目管理的 Chrome 中打开「全域数据 → 素材分析」，通过 `merchant_platform_login` 登记 `douyin_qianchuan`。可用 `tab_id` 指定标签。`version` 默认 `v3`，商家仍使用旧版时传 `v2`。工具按所选版本读取对应标签，查询前后核对广告账户和已绑定店铺。若平台已把旧版迁移到新版，按浏览器所显示的版本选择入参。 [千川全域素材新版](https://qianchuan.jinritemai.com/dataV3/roi2-material-analysis) · [旧版素材页面](https://qianchuan.jinritemai.com/dataV2/roi2-material-analysis) · [新版素材报表实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js) · [旧版报表及迁移配置](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.d3f8cd7f.js)
+`douyin_qianchuan_list_roi2_materials` 的最小请求是 `{}`。在项目管理的 Chrome 中打开「全域数据 → 素材分析」，通过 `login` 登记 `douyin_qianchuan`。可用 `tab_id` 指定标签。`version` 默认 `v3`，商家仍使用旧版时传 `v2`。工具按所选版本读取对应标签，查询前后核对广告账户和已绑定店铺。若平台已把旧版迁移到新版，按浏览器所显示的版本选择入参。 [千川全域素材新版](https://qianchuan.jinritemai.com/dataV3/roi2-material-analysis) · [旧版素材页面](https://qianchuan.jinritemai.com/dataV2/roi2-material-analysis) · [新版素材报表实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js) · [旧版报表及迁移配置](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.d3f8cd7f.js)
 
 `material_type` 可选 `video`、`image`、`title`、`carousel`、`live_room`，默认 `video`。`marketing_goal` 可选 `live`、`product`。视频、标题和直播间默认 `live`，图片只支持 `product`。图文需要账号开放该类别，具备图文目标选择权限时默认 `live`，其余具有图文权限的账号只支持 `product`。直播间只支持 `live`。`keyword` 长度为 1 至 100，按素材名称或 ID 查询。直播间以及未开放目标选择的图文页不支持关键词。`page` 从 1 起算，`page_size` 为 1 至 100，分别默认 1 和 10。 [新版素材筛选实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js)
 
@@ -1792,7 +1777,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川乘方账户效果和商品推广计划
 
-在项目管理的 Chrome 中打开新版「乘方数据」，选择广告账户并用 `merchant_platform_login` 登记 `douyin_qianchuan`。三个工具共用项目商家会话，查询前后核对广告账户、店铺和路径 Cookie。可用 `tab_id` 指定新版标签。 [千川新版乘方数据](https://qianchuan.jinritemai.com/dataV3/overall-promotion) · [账户报表页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
+在项目管理的 Chrome 中打开新版「乘方数据」，选择广告账户并用 `login` 登记 `douyin_qianchuan`。三个工具共用项目商家会话，查询前后核对广告账户、店铺和路径 Cookie。可用 `tab_id` 指定新版标签。 [千川新版乘方数据](https://qianchuan.jinritemai.com/dataV3/overall-promotion) · [账户报表页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
 
 `douyin_qianchuan_get_promotion_account_effect` 的最小请求为 `{"marketing_goal":"product"}`，读取「效果数据」的实绩指标。`marketing_goal` 接受 `product` 或 `live`。`granularity` 接受 `total`、`day` 或 `hour`，默认 `day`，分时最多 7 个自然日。账号开放数据期间选择时，`data_scope` 接受 `overall`（乘方期间）、`roi2`（全域期间）和 `all`（整体），默认 `overall`。未开放该权限时，省略参数或显式选 `all` 均查询账号整体数据。 [数据期间与报表实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
 
@@ -1843,7 +1828,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川全域投放商品分析
 
-在项目管理的 Chrome 中打开千川新版「商品分析」，选好广告账户，再用 `merchant_platform_login` 登记 `douyin_qianchuan`。`douyin_qianchuan_list_roi2_products` 的最小请求为 `{}`。默认使用商品报表最新产出日及此前六天，可选 `last_7_days`、`last_30_days`、`yesterday` 或一对 `start_date`、`end_date`。若查询包含已产出数据的当天，统计区间截至查询时刻。日期均为北京时间，限于截至产出日的 180 个自然日。 [新版商品分析](https://qianchuan.jinritemai.com/dataV3/roi2-product-analysis) · [商品报表前端实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
+在项目管理的 Chrome 中打开千川新版「商品分析」，选好广告账户，再用 `login` 登记 `douyin_qianchuan`。`douyin_qianchuan_list_roi2_products` 的最小请求为 `{}`。默认使用商品报表最新产出日及此前六天，可选 `last_7_days`、`last_30_days`、`yesterday` 或一对 `start_date`、`end_date`。若查询包含已产出数据的当天，统计区间截至查询时刻。日期均为北京时间，限于截至产出日的 180 个自然日。 [新版商品分析](https://qianchuan.jinritemai.com/dataV3/roi2-product-analysis) · [商品报表前端实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
 
 可传 `tab_id` 指定标签，`keyword` 使用官网商品搜索，`page` 从 1 开始，`page_size` 默认 20，范围为 1 至 100。`sort_metric` 只能使用当前账号所选且允许排序的指标。可同时指定 `sort_order` 为 `asc` 或 `desc`，默认降序。省略排序时优先用已选的全域消耗，其次用首个可排序的已选指标。没有适用指标时由平台决定顺序，两个排序字段均为 `null`。
 
@@ -1928,7 +1913,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川全域投放直播分析
 
-在项目管理的 Chrome 中打开千川新版「直播分析」，选好广告账户，再用 `merchant_platform_login` 登记 `douyin_qianchuan`。两项工具共用登录和 Cookie，可用 `tab_id` 指定标签。两项均接受 `period`（默认 `last_7_days`，也可用 `today` 或 `yesterday`）或一对 `start_date` 和 `end_date`。默认以直播报表自己的最新产出日结束。平台未返回产出日时，默认以昨天为截止日，`latest_available_date` 为 `null`。也可按直播列表的日期规则，指定截至今天的最近 90 个自然日内的任一连续区间，单次最长 7 个自然日。日期均按北京时间计算。`page` 默认 1，`page_size` 默认 10，可传 1 至 100。 [新版直播分析](https://qianchuan.jinritemai.com/dataV3/roi2-live-analysis) · [账号选择和场次表格实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
+在项目管理的 Chrome 中打开千川新版「直播分析」，选好广告账户，再用 `login` 登记 `douyin_qianchuan`。两项工具共用登录和 Cookie，可用 `tab_id` 指定标签。两项均接受 `period`（默认 `last_7_days`，也可用 `today` 或 `yesterday`）或一对 `start_date` 和 `end_date`。默认以直播报表自己的最新产出日结束。平台未返回产出日时，默认以昨天为截止日，`latest_available_date` 为 `null`。也可按直播列表的日期规则，指定截至今天的最近 90 个自然日内的任一连续区间，单次最长 7 个自然日。日期均按北京时间计算。`page` 默认 1，`page_size` 默认 10，可传 1 至 100。 [新版直播分析](https://qianchuan.jinritemai.com/dataV3/roi2-live-analysis) · [账号选择和场次表格实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
 
 `douyin_qianchuan_list_roi2_live_anchors` 的最小请求为 `{}`，可传 `keyword` 搜索官网抖音账号名称。平台按 `stat_cost_for_roi2` 降序返回。`anchors` 每行含内部 `anchor_id`、可空的展示号 `display_id`、可空 `name`、可空 `avatar_url` 和 `auth_types`（平台授权类型数值数组）。目录记录可作为场次查询的输入。
 
@@ -2023,7 +2008,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 天猫品牌数据银行
 
-在项目管理的 Chrome 中打开数据银行，选择有权限的品牌，并用 `merchant_platform_login` 以 `platform: "taobao_databank"` 登记。登记时核对页面淘宝会话与后台账号，并在共用 Cookie 快照里保存当前品牌及生效的目录和资产请求 Cookie。切换品牌后，在该品牌页面重新登记。历史登记记录首次使用新工具时需要重新登记。各工具的最小请求按下文契约，可传 `tab_id` 指定标签。品牌 ID 由已登记会话提供。 [数据银行入口](https://databank.tmall.com/welcome)
+在项目管理的 Chrome 中打开数据银行，选择有权限的品牌，并用 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_databank","platforms":["taobao_databank"]}` 登记。登记时核对页面淘宝会话与后台账号，并在共用 Cookie 快照里保存当前品牌及生效的目录和资产请求 Cookie。切换品牌后，在该品牌页面重新登记。历史登记记录首次使用新工具时需要重新登记。各工具的最小请求按下文契约，可传 `tab_id` 指定标签。品牌 ID 由已登记会话提供。 [数据银行入口](https://databank.tmall.com/welcome)
 
 `taobao_databank_read_current_report` 的最小请求为 `{}`，可传 `tab_id`、`report_title` 和 `max_rows`。读取标题为「消费者资产」的当前表格，返回通用报表字段，以及登记会话的 `brand_id`。报表本身须明确对应所选品牌，缺少归属证据返回 `unrecognized`，品牌冲突返回 `IDENTITY_MISMATCH`。消费者资产卡片使用下文专用工具读取。
 
@@ -2203,7 +2188,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 品牌增长机会发现
 
-`taobao_databank_read_current_opportunity_audiences` 读取消费者资产分析中「品牌增长机会发现」。最小入参为 `{}`，可传 `tab_id`。在浏览器选定统计日后调用。工具沿用 `merchant_platform_login`，以当前标签的品牌和统计日同源核对卡片与报表响应。相应请求为 `GET /api/paasapi`，查询路径固定为 `/api/v1/brand/chance/customer`，`ds` 为页面选中的日期。商家快照包含该路径的 Cookie。旧快照若缺少该路径独有的 Cookie，会要求重新登记当前标签。 [官方卡片与报表实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js)
+`taobao_databank_read_current_opportunity_audiences` 读取消费者资产分析中「品牌增长机会发现」。最小入参为 `{}`，可传 `tab_id`。在浏览器选定统计日后调用。工具沿用 `login`，以当前标签的品牌和统计日同源核对卡片与报表响应。相应请求为 `GET /api/paasapi`，查询路径固定为 `/api/v1/brand/chance/customer`，`ds` 为页面选中的日期。商家快照包含该路径的 Cookie。旧快照若缺少该路径独有的 Cookie，会要求重新登记当前标签。 [官方卡片与报表实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js)
 
 出参包含 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`report_date`（`YYYY-MM-DD`）和 `groups`。每组包含 `group`、`count_state`、`consumer_count` 和 `segments`。人数以人计，按网页显示精度返回，单位缩写及高潜人群的 `100,000,000+` 保留显示形式。
 
@@ -2450,7 +2435,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 活动人群来源详情
 
-`taobao_databank_read_current_campaign_crowd_source` 读取数据银行营销活动沉淀人群列表中，已打开的直播、短视频或营销平台「详情」。最小请求为 `{}`，可选 `tab_id` 为 `browser_list_tabs` 返回的标签 ID。工具核对品牌、`#/fetchCrowd` 当前人群、类型和表单，通过已登记的商家会话对 `/api/paasapi` 发出固定 GET，请求路径为 `/api/v1/marketing`。 [官方详情页面及读取方式](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/9397.js)
+`taobao_databank_read_current_campaign_crowd_source` 读取数据银行营销活动沉淀人群列表中，已打开的直播、短视频或营销平台「详情」。最小请求为 `{}`，可选 `tab_id` 用于显式指定标签，省略时自动选择页面。工具核对品牌、`#/fetchCrowd` 当前人群、类型和表单，通过已登记的商家会话对 `/api/paasapi` 发出固定 GET，请求路径为 `/api/v1/marketing`。 [官方详情页面及读取方式](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/9397.js)
 
 结果包含 `platform`、`tab_id`、`account_id`、`brand_id` 和 `status`。`crowd_id`、`crowd_name` 对应当前人群，`activity_type` 为 `live`、`short_video` 或 `marketing_platform`。直播和短视频的 `selection_start_date` 和 `selection_end_date` 是保存的圈选开始日和结束日，格式为 `YYYY-MM-DD`。直播两条规则的日期和场次编号须一致。`source_scope` 为 `selected` 时，`source_ids` 按页面顺序返回直播场次或短视频编号，分别最多 10 项和 50 项。范围为 `all` 时，`source_ids` 为空数组。编号保留为字符串，需屏蔽的名称或编号字段为 `null`。
 
@@ -2580,7 +2565,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 已购会员应用报告
 
-用有已购应用报告权限的品牌账号，在数据银行打开「粉丝会员分析」下的「已购应用报告」，沿用 `merchant_platform_login` 登记当前品牌标签。两项工具的最小请求均为 `{}`，可用 `tab_id` 指定标签。目录通过 `GET /api/paasapi` 的 `/customizeReport/getInnerPurchaseReport` 读取，参数为 `source=CUSTOM` 和 `menu=memberFans`。当前报告详情通过同一代理的 `/customizeReport/getReport` 读取，`reportId` 来自当前标签中已核对的报告。 [官方已购报告页面](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6142.js)
+用有已购应用报告权限的品牌账号，在数据银行打开「粉丝会员分析」下的「已购应用报告」，沿用 `login` 登记当前品牌标签。两项工具的最小请求均为 `{}`，可用 `tab_id` 指定标签。目录通过 `GET /api/paasapi` 的 `/customizeReport/getInnerPurchaseReport` 读取，参数为 `source=CUSTOM` 和 `menu=memberFans`。当前报告详情通过同一代理的 `/customizeReport/getReport` 读取，`reportId` 来自当前标签中已核对的报告。 [官方已购报告页面](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6142.js)
 
 `taobao_databank_list_purchased_member_reports` 按目录原顺序分页。可选的 `offset` 范围为 `0` 到 `4096`，默认 `0`。可选的 `limit` 范围为 `1` 到 `100`，默认 `50`。返回会话字段 `platform`、`tab_id`、`account_id`、`brand_id`，以及 `status`、`current_report_id`、`offset`、`total_count`、`next_offset` 和 `rows`。每条记录含 `report_id` 和 `report_name`。源目录为空且页面显示空态时为 `empty`。页面不匹配时为 `unrecognized`，`rows` 为空数组，`current_report_id`、`total_count` 和 `next_offset` 为 `null`。超出目录末尾时保留 `results` 和源目录总数，`rows` 为空数组。源目录超过 `4096` 条时返回 `PAGE_RESULT_TOO_LARGE`。
 
@@ -2799,7 +2784,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 淘宝星河订单管理
 
-在项目管理的 Chrome 登录已开通淘宝星河的账号，选择有订单权限的身份，并打开「订单管理」。使用 `merchant_platform_login` 以 `platform: "taobao_star"` 登记标签。工具核对所选标签已挂载的身份、平台用户信息和权限，各自确认操作人、资产账号和员工角色。订单读取前后核对同一身份和路径 Cookie。其他标签切换账号后，若此标签仍显示原账号订单，工具返回 `IDENTITY_MISMATCH`。登录失效、权限不足和需要人工验证时返回项目标准错误。 [星河账号范围](https://terms.alicdn.com/legal-agreement/terms/b_platform_service_agreement/20260203202028210/20260203202028210.html) · [官网会话客户端](https://g.alicdn.com/mm/union-star/0.7.11/portal.js)
+在项目管理的 Chrome 登录已开通淘宝星河的账号，选择有订单权限的身份，并打开「订单管理」。使用 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_star","platforms":["taobao_star"]}` 登记标签。工具核对所选标签已挂载的身份、平台用户信息和权限，各自确认操作人、资产账号和员工角色。订单读取前后核对同一身份和路径 Cookie。其他标签切换账号后，若此标签仍显示原账号订单，工具返回 `IDENTITY_MISMATCH`。登录失效、权限不足和需要人工验证时返回项目标准错误。 [星河账号范围](https://terms.alicdn.com/legal-agreement/terms/b_platform_service_agreement/20260203202028210/20260203202028210.html) · [官网会话客户端](https://g.alicdn.com/mm/union-star/0.7.11/portal.js)
 
 `taobao_star_list_orders` 的最小请求为 `{}`。可用 `tab_id` 指定已登记的订单管理页，`page` 从 1 起，`page_size` 接受 10、20、30 或 50，默认为 20。`keyword` 去掉两端空白后最长 240 字符，默认按订单名称（`order_name`）搜索。指定 `search_by: "order_id"` 时填页面展示订单号的数字字符串。`order_status` 接受状态字典的编码。`member_type` 仅适用于品牌身份，接受投放方式字典的编码，默认沿用官网品牌投放值 `"5"`。工具先核对指定值在当前字典中可用，再发起订单查询。已挂载的订单管理页通过 `GET /api/one/order/list` 使用工具入参分页及筛选。 [订单页面、筛选与字段](https://g.alicdn.com/mm/union-star/0.7.11/caefc703.async.js) · [订单查询及字典接口](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js)
 
@@ -2890,7 +2875,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-已确认的空页返回 `status: "empty"` 和 `rows: []`。当前标签未打开可识别的抽屉时返回 `status: "unrecognized"` 和 `report: null`。平台回显页与请求不一致时返回 `PAGE_READ_FAILED`。读取期间关闭抽屉或切换分页时返回 `PAGE_CHANGED`。平台要求人工验证时停止读取。已有星河登记首次读取遇到 `AUTH_EXPIRED` 时，可在当前已登录标签通过原有 `merchant_platform_login` 更新 Cookie 范围。
+已确认的空页返回 `status: "empty"` 和 `rows: []`。当前标签未打开可识别的抽屉时返回 `status: "unrecognized"` 和 `report: null`。平台回显页与请求不一致时返回 `PAGE_READ_FAILED`。读取期间关闭抽屉或切换分页时返回 `PAGE_CHANGED`。平台要求人工验证时停止读取。已有星河登记首次读取遇到 `AUTH_EXPIRED` 时，可在当前已登录标签通过原有 `login` 更新 Cookie 范围。
 
 ### 投流产品
 
@@ -2898,7 +2883,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 最小请求为 `{}`。可用 `tab_id` 指定已登记的标签，`page` 指定从 1 起的页码，`page_size` 指定 10、20、30 或 50 条。省略分页字段时使用当前页设置。任务状态沿用页面选择。已选项在返回中带原始编码和标签，编码可以是字符串或整数。平台状态目录未提供已选项且当前为无筛选时，`status_filter` 为 `null`。
 
-每行返回产品名称、属性名称、状态、投流预算金额和目标交付金额。金额使用平台文本或原始十进制数字文本，保留零值和大数精度。两项金额的单位按授权页面对账。行字段缺失、显示为占位符或命中凭据过滤时为 `null`。媒体、总条数或状态编码命中凭据过滤时，对应的 `media`、`total_count` 或 `status_filter` 为 `null`。只有状态标签被过滤时保留编码，`status_filter.label` 为 `null`。已确认的空页返回 `empty` 和 `rows: []`。当前页面范围无法确认、状态目录发生变化或筛选尚未生效时，可返回 `unrecognized` 和 `report: null`。平台拒绝访问、返回其他订单或要求人工验证时停止读取。已有星河登记遇到新请求路径的 Cookie 范围变化时，可通过原有 `merchant_platform_login` 更新登记。
+每行返回产品名称、属性名称、状态、投流预算金额和目标交付金额。金额使用平台文本或原始十进制数字文本，保留零值和大数精度。两项金额的单位按授权页面对账。行字段缺失、显示为占位符或命中凭据过滤时为 `null`。媒体、总条数或状态编码命中凭据过滤时，对应的 `media`、`total_count` 或 `status_filter` 为 `null`。只有状态标签被过滤时保留编码，`status_filter.label` 为 `null`。已确认的空页返回 `empty` 和 `rows: []`。当前页面范围无法确认、状态目录发生变化或筛选尚未生效时，可返回 `unrecognized` 和 `report: null`。平台拒绝访问、返回其他订单或要求人工验证时停止读取。已有星河登记遇到新请求路径的 Cookie 范围变化时，可通过原有 `login` 更新登记。
 
 ```json
 {
@@ -2936,7 +2921,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-已确认的空页返回 `empty` 和 `rows: []`。无法确认当前标签或状态选项时返回 `unrecognized` 和 `report: null`。已有星河登记遇到新请求路径的 Cookie 范围变化时，可通过原有 `merchant_platform_login` 更新登记。
+已确认的空页返回 `empty` 和 `rows: []`。无法确认当前标签或状态选项时返回 `unrecognized` 和 `report: null`。已有星河登记遇到新请求路径的 Cookie 范围变化时，可通过原有 `login` 更新登记。
 
 ### 达人信息
 
@@ -2962,7 +2947,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-已确认的空页返回 `empty`，保留筛选、列和分页，`rows` 为 `[]`。无法确认当前达人信息标签、列配置或状态时返回 `unrecognized` 和 `report: null`。权限、订单或页面范围变化，以及人工验证提示会停止读取。如果现有星河登记因新状态路径上的 Cookie 范围变化而失效，可通过原有 `merchant_platform_login` 更新登记。
+已确认的空页返回 `empty`，保留筛选、列和分页，`rows` 为 `[]`。无法确认当前达人信息标签、列配置或状态时返回 `unrecognized` 和 `report: null`。权限、订单或页面范围变化，以及人工验证提示会停止读取。如果现有星河登记因新状态路径上的 Cookie 范围变化而失效，可通过原有 `login` 更新登记。
 
 ### 搜索词分析
 
@@ -2981,7 +2966,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-确认无搜索词时返回 `empty`，保留订单与内容范围，`rows` 为 `[]`。当前子页或已选内容无法确认，或所选内容编号在请求前命中凭据过滤时，返回 `unrecognized`，`report` 为 `null`。权限拒绝、读取时页面或内容变化、订单错配及人工验证会停止读取。如果新路径的 Cookie 范围发生变化，可通过原有 `merchant_platform_login` 更新登记。
+确认无搜索词时返回 `empty`，保留订单与内容范围，`rows` 为 `[]`。当前子页或已选内容无法确认，或所选内容编号在请求前命中凭据过滤时，返回 `unrecognized`，`report` 为 `null`。权限拒绝、读取时页面或内容变化、订单错配及人工验证会停止读取。如果新路径的 Cookie 范围发生变化，可通过原有 `login` 更新登记。
 
 ### TOP 商品分析
 
@@ -3000,7 +2985,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-平台返回空榜时，工具返回 `empty` 和 `rows: []`，保留订单与媒体字段。当前 TOP 商品子页无法识别时返回 `unrecognized` 和 `report: null`。当前账号权限、订单或媒体错配、读取期间切换子页、人工验证均会停止读取。新请求路径上的 Cookie 范围变更时，可通过原有 `merchant_platform_login` 更新登记。
+平台返回空榜时，工具返回 `empty` 和 `rows: []`，保留订单与媒体字段。当前 TOP 商品子页无法识别时返回 `unrecognized` 和 `report: null`。当前账号权限、订单或媒体错配、读取期间切换子页、人工验证均会停止读取。新请求路径上的 Cookie 范围变更时，可通过原有 `login` 更新登记。
 
 ### 转化分析
 
@@ -3024,7 +3009,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-平台返回空数组时，工具返回 `empty` 和 `rows: []`，保留当期范围与列配置。当前子页、选项或列配置无法核对，或请求前命中凭据过滤时，返回 `unrecognized` 和 `report: null`。权限不足、订单或范围错配、读取期间切换内容或人群，以及人工验证均会停止读取。新路径 Cookie 范围变化时，可通过原有 `merchant_platform_login` 更新登记。
+平台返回空数组时，工具返回 `empty` 和 `rows: []`，保留当期范围与列配置。当前子页、选项或列配置无法核对，或请求前命中凭据过滤时，返回 `unrecognized` 和 `report: null`。权限不足、订单或范围错配、读取期间切换内容或人群，以及人工验证均会停止读取。新路径 Cookie 范围变化时，可通过原有 `login` 更新登记。
 
 ### 货品转化效率分析
 
@@ -3115,7 +3100,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 `target`、`comparison_target` 为分析和对比对象的显示名称，未配置对比对象时后者为 `null`。`coverage` 和 `comparison_coverage` 分别给出可用、因数据安全限制隐藏或暂不可用的覆盖量状态。`suppressed` 对应 `value: null`，可附页面提示。没有对比对象时 `comparison_coverage` 为 `null`。
 
-画像对象、覆盖量和图表请求使用达摩盘网关。网关专用 Cookie 纳入星河现有的会话校验与结果脱敏，作用域变化时通过 `merchant_platform_login` 更新登记。
+画像对象、覆盖量和图表请求使用达摩盘网关。网关专用 Cookie 纳入星河现有的会话校验与结果脱敏，作用域变化时通过 `login` 更新登记。
 
 `distributions` 按页面标签及图表排序返回 `tag_id`、`label`、方向、状态和分类数据。`rate`、`comparison_rate` 取平台返回的比例值，`tgi` 按官网的分类匹配和计算口径返回。`exclude_unknown` 与 `sort_by` 保留页面的未知分类开关和排序维度。页面完成加载且无可读结果时返回 `empty` 并保留范围和覆盖量状态。页面仍在加载或对象、图表状态无法核对时返回 `unrecognized`，读取中变更、权限不足和平台人工验证均会停止读取。平台要求人工验证时，会取消本次工具已发出且仍在途的原生画像请求。
 
@@ -3130,7 +3115,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 淘宝联盟生态伙伴效果报表
 
-在项目管理的 Chrome 中打开淘宝联盟生态伙伴后台的「效果报表」，通过 `merchant_platform_login` 以 `platform: "taobao_affiliate_partner"` 登记。`taobao_affiliate_partner_read_current_report` 的最小请求为 `{}`，可传 `tab_id`、`report_title` 和 `max_rows`。返回通用报表字段与当前可读的表格行。效果报表必须明确属于已登记账号。无法确认归属时为 `unrecognized`，与登记账号冲突时返回 `IDENTITY_MISMATCH`。后台 `/myunion.htm` 跳转到淘宝登录页时返回 `AUTH_EXPIRED`。实际子报表字段和统计周期待授权账号对账。 [淘宝联盟生态伙伴后台](https://pub.alimama.com/myunion.htm) · [联盟效果报表入口说明](https://open.thor.alimama.com/page_20220422_144912_432)
+在项目管理的 Chrome 中打开淘宝联盟生态伙伴后台的「效果报表」，通过 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_affiliate_partner","platforms":["taobao_affiliate_partner"]}` 登记。`taobao_affiliate_partner_read_current_report` 的最小请求为 `{}`，可传 `tab_id`、`report_title` 和 `max_rows`。返回通用报表字段与当前可读的表格行。效果报表必须明确属于已登记账号。无法确认归属时为 `unrecognized`，与登记账号冲突时返回 `IDENTITY_MISMATCH`。后台 `/myunion.htm` 跳转到淘宝登录页时返回 `AUTH_EXPIRED`。实际子报表字段和统计周期待授权账号对账。 [淘宝联盟生态伙伴后台](https://pub.alimama.com/myunion.htm) · [联盟效果报表入口说明](https://open.thor.alimama.com/page_20220422_144912_432)
 
 ```json
 {"platform":"taobao_affiliate_partner","tab_id":"tab","account_id":"生态伙伴账号","store_id":null,"report_title":"效果报表",
@@ -3159,7 +3144,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 结构化日结算和结算订单
 
-`taobao_affiliate_merchant_read_current_account_detail` 读取「账户明细」，`taobao_affiliate_merchant_read_current_settled_orders` 读取「结算订单明细」。在商家中心打开对应报表，通过 `merchant_platform_login` 以 `platform: "taobao_affiliate_merchant"` 登记。两个工具的最小请求都是 `{}`。可传 `tab_id` 绑定已登记的标签，或传整数 `max_rows`（1 至 200，默认 50）限制本次返回的可识别行数。工具读取当前可见页，日期范围和页码在商家页面选择。阿里妈妈的公开示例展示了按日结算和按订单查看佣金。当前页面布局、列名与结算口径待授权账号核对。 [官方结算说明](https://m.alimama.com/college_detail.htm?contentId=1174) · [官方结算订单示例](https://img.alicdn.com/imgextra/i3/528241132/TB2gIeUaVXXXXakXpXXXXXXXXXX_!!528241132-2-matrixgapp.png)
+`taobao_affiliate_merchant_read_current_account_detail` 读取「账户明细」，`taobao_affiliate_merchant_read_current_settled_orders` 读取「结算订单明细」。在商家中心打开对应报表，通过 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_affiliate_merchant","platforms":["taobao_affiliate_merchant"]}` 登记。两个工具的最小请求都是 `{}`。可传 `tab_id` 绑定已登记的标签，或传整数 `max_rows`（1 至 200，默认 50）限制本次返回的可识别行数。工具读取当前可见页，日期范围和页码在商家页面选择。阿里妈妈的公开示例展示了按日结算和按订单查看佣金。当前页面布局、列名与结算口径待授权账号核对。 [官方结算说明](https://m.alimama.com/college_detail.htm?contentId=1174) · [官方结算订单示例](https://img.alicdn.com/imgextra/i3/528241132/TB2gIeUaVXXXXakXpXXXXXXXXXX_!!528241132-2-matrixgapp.png)
 
 结果包含固定 `platform`、字符串 `tab_id` 和 `account_id`，以及可空字符串 `store_id`、`report_title` 和 `period_text`。标题、加载状态和分页按同一报表归属核对。可归属的绝对周期提供 `start_date` 和 `end_date`，格式为 `YYYY-MM-DD`，未知时返回 `null`。`pagination` 按通用契约提供可空 `page` 和 `has_next`。`status` 可为 `results`、`empty` 或 `unrecognized`。`skipped_rows` 统计本次已读取但缺少可辨识字段或结算日超出明确报表周期的行。达到行数限制或页面存在未读取的列或行时，`truncated` 为 `true`。空态返回 `rows: []`。多个可见报表同时匹配时返回 `REPORT_REQUIRED`。
 
@@ -3210,7 +3195,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 淘宝直播中控台当前直播报表
 
-使用已登录的淘宝直播中控台数据页 `/restful/index/live/data/`。从 `browser_list_tabs` 选择该标签后，通过 `merchant_platform_login` 以 `platform: "taobao_live"` 登记。页面账号必须与页面内淘宝会话检查的认证账号一致。直播中控台和淘宝联盟各自登记。淘宝官方 HTTPS 登录页 `/member/login.jhtml` 的跳转目标为直播数据页时，返回 `AUTH_EXPIRED`。页面身份或会话不可核验时返回 `AUTH_UNVERIFIED`。
+使用已登录的淘宝直播中控台数据页 `/restful/index/live/data/`。将该标签切到前台后，通过 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_live","platforms":["taobao_live"]}` 登记。页面账号必须与页面内淘宝会话检查的认证账号一致。直播中控台和淘宝联盟各自登记。淘宝官方 HTTPS 登录页 `/member/login.jhtml` 的跳转目标为直播数据页时，返回 `AUTH_EXPIRED`。页面身份或会话不可核验时返回 `AUTH_UNVERIFIED`。
 
 `taobao_live_read_current_report` 的最小请求为 `{}`，可传 `tab_id`、`report_title`、`max_rows`。当前适配范围是该数据页上可识别的「直播概览」表格。可见行、周期、分页、身份限制遵循通用契约。受控样本中读取商品名称、访客数和成交金额，实际页面版式、指标名、归因及账号权限待授权对账。 [淘宝直播数据页](https://liveplatform.taobao.com/restful/index/live/data/)
 

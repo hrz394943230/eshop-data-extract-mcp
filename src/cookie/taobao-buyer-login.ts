@@ -164,7 +164,7 @@ function assertAccount(session: BuyerSession, expected?: string) {
   if (!storedAccountIdPattern.test(session.accountId)) throw new CdpPageError('AUTH_UNVERIFIED');
 }
 
-async function readLocalBuyer(expectedAccountId: string): Promise<BuyerSession> {
+async function readLocalBuyer(expectedAccountId?: string): Promise<BuyerSession> {
   const browser = await connectChromeProfile(localChromeDir()).catch(() => {
     throw new Error('请在本机 Chrome 打开 chrome://inspect/#remote-debugging，启用远程调试后重试');
   });
@@ -190,8 +190,10 @@ async function readLocalBuyer(expectedAccountId: string): Promise<BuyerSession> 
 export async function loginTaobaoBuyer(
   platform: PlatformDef, options: BuyerLoginOptions = {}, timeoutMs = 300_000,
 ): Promise<{ accountId: string; cookies: CookieEntry[]; cookieString: string; tokens: Record<string, string> }> {
-  const { expectedAccountId, reuseLocalChrome } = options;
-  if (reuseLocalChrome && !expectedAccountId) throw new Error('首次复用本机 Chrome 时必须提供淘宝买家昵称');
+  const { reuseLocalChrome } = options;
+  // Re-check the explicitly selected source on every call, including verification retries.
+  const local = reuseLocalChrome ? await readLocalBuyer(options.expectedAccountId) : undefined;
+  const expectedAccountId = options.expectedAccountId ?? local?.accountId;
   const browser = await openBuyerChrome();
   try {
     const tabs = await getProfileTabs(browser);
@@ -220,9 +222,8 @@ export async function loginTaobaoBuyer(
         return { accountId: state.accountId, cookies, cookieString, tokens };
       }
       if (state === 'expired' || state === 'login') {
-        if (mayImport && expectedAccountId && !buyerIdCookie(await tab.cookies())) {
+        if (mayImport && local && !buyerIdCookie(await tab.cookies())) {
           mayImport = false;
-          const local = await readLocalBuyer(expectedAccountId);
           await tab.importCookies(local.cookies);
           await tab.navigate(homeUrl);
         } else if (!manualLogin) {
@@ -232,7 +233,7 @@ export async function loginTaobaoBuyer(
       }
       await wait(500);
     } while (Date.now() < deadline);
-    throw new Error('等待淘宝买家登录超时。请在原 Chrome 标签完成登录后再次调用 tb_login');
+    throw new Error('等待淘宝买家登录超时。请在原 Chrome 标签完成登录后再次调用 login（platform=taobao）');
   } catch (err) {
     if (err instanceof CdpPageError || (err instanceof Error && !('request' in err))) throw err;
     throw new CdpPageError('PAGE_READ_FAILED');

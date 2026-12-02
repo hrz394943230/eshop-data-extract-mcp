@@ -48,7 +48,7 @@ function readStorePromotion<T extends object>(tabId: string | undefined,
 
 export function registerJdJztTools(server: McpServer): void {
   server.registerTool('jd_jzt_get_account_context', {
-    description: '核对京准通首页、消费记录、快车、全站营销或站外广告报表的当前广告账号及其所属主账号。需已通过 merchant_platform_login 登记。',
+    description: '核对京准通首页、消费记录、快车、全站营销或站外广告报表的当前广告账号及其所属主账号。需已通过 login 登记。',
     inputSchema: z.strictObject({ tab_id }),
     outputSchema: z.strictObject(context),
     annotations: { readOnlyHint: true },

@@ -2,9 +2,9 @@
 
 带工具名的响应示例中，MCP 文本返回内层 JSON。
 
-现有打爆路径、对比报表与单品洞察工具从本机 Chrome 的已登录达摩盘标签读取。`alimama_login` 和已有 `dmp` 平台登记继续管理商家登录和 Cookie。工具默认使用唯一达摩盘报表标签。存在多个候选时使用可唯一识别的同源焦点标签，也可从 `browser_list_tabs` 取得 `tab_id` 后显式指定。前台的同源登录页或验证页返回自身状态。已选标签跳转到共享登录页时返回 `AUTH_EXPIRED`。商家快照存在时，按所选标签核验的账号查找对应快照，并核对快照中登记的店铺 ID。
+现有打爆路径、对比报表与单品洞察工具从本机 Chrome 的已登录达摩盘标签读取。`login` 和已有 `dmp` 平台登记继续管理商家登录和 Cookie。工具默认使用唯一达摩盘报表标签。存在多个候选时使用可唯一识别的同源焦点标签，也可传 `tab_id` 显式指定；无法确定目标时，切到目标标签页或关闭多余的同平台标签后重试。前台的同源登录页或验证页返回自身状态。已选标签跳转到共享登录页时返回 `AUTH_EXPIRED`。商家快照存在时，按所选标签核验的账号查找对应快照，并核对快照中登记的店铺 ID。
 
-工具优先使用标签账号对应的快照。旧快照以 `default` 标记未知账号时，即便本地同时有其他账号的快照，也可用当前标签的 Cookie 核验旧会话。旧快照含店铺 ID 时还需核对店铺。会话更新后，可重新调用 `alimama_login` 登记实际账号和店铺。
+工具优先使用标签账号对应的快照。旧快照以 `default` 标记未知账号时，即便本地同时有其他账号的快照，也可用当前标签的 Cookie 核验旧会话。旧快照含店铺 ID 时还需核对店铺。会话更新后，可重新调用 `login` 登记实际账号和店铺。
 
 每次 MCP 调用固定在同一个标签。工具在此标签内读取当前登录状态，从同一页面获得报表请求所需的 CSRF 和 Cookie。在发送业务请求前核对账号和可获取的店铺标识，成功读取整个操作后再核对一次。账号或店铺变化返回 `IDENTITY_MISMATCH`。登录失效或跳转到已知登录地址返回 `AUTH_EXPIRED`，明确缺少权限返回 `PERMISSION_DENIED`。页面、业务响应或已知的验证跳转要求人工操作时，返回 `PLATFORM_VERIFICATION` 并立即停止本次队列中的报表和身份请求。无法确认目的地的跳转返回 `AUTH_UNVERIFIED`。浏览器保持原页面，由账号使用人在 Chrome 中完成验证。 [Chrome 网络事件](https://chromedevtools.github.io/devtools-protocol/tot/Network/#event-responseReceivedExtraInfo)
 
@@ -1034,6 +1034,6 @@ SPU 页面在流入和加深方向展示渠道，在流入和流出方向展示�
 
 ## 验收记录
 
-受控 Chrome/MCP 测试从空目录经 `alimama_login` 登记达摩盘，再读取该店铺最新数据日期。其他测试核对原有分页和默认日期、本域与网关调用、独立子报表、SPU 与市场、店铺新品、渠道与漏斗、对比指标的数值和区间、店铺切换及旧快照、权限失败和凭据过滤。同域 HTTP 302，以及跨域 HTTPS 预检和报表 POST 返回 302 时，均核对中止后的请求记录。授权商家的实际报表值、店铺和商品维度、对标口径与多层人群数据留待统一验收。 [Chrome 网络事件](https://chromedevtools.github.io/devtools-protocol/tot/Network/#event-responseReceivedExtraInfo)
+受控 Chrome/MCP 测试从空目录经 `login` 登记达摩盘，再读取该店铺最新数据日期。其他测试核对原有分页和默认日期、本域与网关调用、独立子报表、SPU 与市场、店铺新品、渠道与漏斗、对比指标的数值和区间、店铺切换及旧快照、权限失败和凭据过滤。同域 HTTP 302，以及跨域 HTTPS 预检和报表 POST 返回 302 时，均核对中止后的请求记录。授权商家的实际报表值、店铺和商品维度、对标口径与多层人群数据留待统一验收。 [Chrome 网络事件](https://chromedevtools.github.io/devtools-protocol/tot/Network/#event-responseReceivedExtraInfo)
 
 竞争关系探测和竞争态势分析的公开页面分别读取 `compete_detect` 和 `compete-situation` 组件配置。公开的服务模型登记了竞争关系和指标接口。匿名请求两个组件配置均未取得有效业务配置。需要有权限的店铺在这两个页面实际选择商品，记录可比范围、交集人群的分母、期间、样本门槛和返回字段，以确认商品对商品的重叠契约。 [关系探测页面](https://g.alicdn.com/mm/dmp-new/20261126.151604.335/dmp-new/views/pages/compete/compete-detect.js) · [竞争态势页面](https://g.alicdn.com/mm/dmp-new/20261126.151604.335/dmp-new/views/pages/compete/compete-situation.js) · [组件配置读取](https://g.alicdn.com/mm/dmp-new/20261126.151604.335/dmp-new/viewBrix.js)

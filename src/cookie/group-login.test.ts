@@ -59,13 +59,13 @@ describe('merchant group login', () => {
     expect(browser.Target.createTarget).toHaveBeenCalledTimes(1);
     expect(activateAndFocus).toHaveBeenCalledWith(first.tab_ids.douyin_shop);
     capture.mockImplementation(async platform => ({ accountId: platform, storeId: `different-${platform}` }));
-    const resumed = await run({ group: 'douyin', tab_ids: first.tab_ids });
+    const resumed = await run({ group: 'douyin' });
     expect(resumed.success).toBe(true);
     expect(resumed.platforms.map(p => p.identity?.storeId)).toEqual([
       'different-douyin_shop', 'different-douyin_compass', 'different-douyin_qianchuan',
     ]);
     expect(browser.Target.createTarget).toHaveBeenCalledTimes(3);
-    await run({ group: 'douyin', tab_ids: resumed.tab_ids });
+    await run({ group: 'douyin' });
     expect(browser.Target.createTarget).toHaveBeenCalledTimes(3);
   });
 

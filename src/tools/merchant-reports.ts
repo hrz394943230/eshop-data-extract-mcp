@@ -1,3 +1,4 @@
+import { isPlatformExposed } from '../platform-exposure.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { merchantPlatformIds, merchantPlatforms, type MerchantPlatformId } from '../cdp/merchant-platforms.js';
@@ -7,20 +8,18 @@ import { readReportPeriod, reportPeriodLabels } from '../cdp/report-period.js';
 import { createReportSanitizer, sanitizeReportPagination } from '../cdp/report-sanitizer.js';
 import { canReadLingxiSearchReport, isLingxiSearchPage } from '../cdp/xhs-lingxi.js';
 import { xhsCredentialFields } from '../cdp/xhs-note-page.js';
-import { captureMerchantPlatformSession, withRegisteredMerchantPage } from '../cookie/manager.js';
-import { withOutputFormat } from '../output-format.js';
+import { withRegisteredMerchantPage } from '../cookie/manager.js';
 import { pageToolResponse } from './browser-page.js';
 
-import { groupPlatformIds, loginGroups, loginMerchantGroup } from '../cookie/group-login.js';
 
-const tabId = z.string().min(1).max(128).optional().describe('从 browser_list_tabs 获取的商家标签 ID');
+const tabId = z.string().min(1).max(128).optional().describe('商家标签 ID');
 const reportInput = z.strictObject({
   tab_id: tabId,
   report_title: z.string().trim().min(1).max(240).optional().describe('当前页有多张报表时填写页面上的报表标题'),
   max_rows: z.int().min(1).max(200).optional().describe('最多返回多少行，默认 50'),
 });
 const reportOutput = z.strictObject({
-  platform: z.enum(merchantPlatformIds),
+  platform: z.enum(merchantPlatformIds.filter(isPlatformExposed)),
   tab_id: z.string(),
   account_id: z.string(),
   store_id: z.string().nullable(),
@@ -83,34 +82,8 @@ async function currentReport(platform: MerchantPlatformId, args: z.infer<typeof 
 }
 
 export function registerMerchantReportTools(server: McpServer): void {
-  server.registerTool('merchant_group_login', {
-    outputSchema: z.strictObject({
-      group: z.enum(loginGroups), success: z.boolean(), status: z.enum(['ready', 'partial', 'action_required']), message: z.string(),
-      platforms: z.array(z.strictObject({
-        platform: z.enum(groupPlatformIds), tab_id: z.string().optional(),
-        status: z.enum(['ready', 'needs_login', 'needs_verification', 'permission_denied', 'needs_selection', 'unverified', 'error']),
-        identity: z.strictObject({ accountId: z.string(), masterAccountId: z.string().optional(), businessId: z.string().optional(),
-          storeId: z.string().optional(), brandId: z.string().optional(), authorizationScope: z.string().optional() }).optional(),
-        code: z.string().optional(), message: z.string(),
-      })),
-      pending_platforms: z.array(z.enum(groupPlatformIds)), tab_ids: z.record(z.string(), z.string()),
-    }),
-    description: '统一商家登录：抖店/罗盘/千川或淘宝天猫后台在同一 Chrome 中复用官方登录态，各自核验并登记。首次打开扫码页后返回，扫码完成用相同参数重试。支持部分成功，不包含淘宝买家账号。',
-    inputSchema: z.strictObject({
-      group: z.enum(loginGroups),
-      primary_platform: z.enum(groupPlatformIds).optional().describe('首先登录的平台，默认抖店或生意参谋'),
-      platforms: z.array(z.enum(groupPlatformIds)).min(1).max(12).optional().describe('要联动的平台，默认当前体系全部已接入后台'),
-      tab_ids: z.partialRecord(z.enum(groupPlatformIds), z.string().min(1).max(128)).optional().describe('指定各平台标签；可回传上次结果以继续登录'),
-    }),
-  }, args => pageToolResponse(() => loginMerchantGroup(args)));
-
-  server.registerTool('merchant_platform_login', {
-    description: '登记已在 Chrome 登录的商家平台页面。凭据由本机统一 Cookie 管理器保存。',
-    inputSchema: z.strictObject({ platform: z.enum(merchantPlatformIds), tab_id: tabId }),
-  }, withOutputFormat(args => captureMerchantPlatformSession(args.platform, args.tab_id), { module: 'cookie' }));
-
   for (const platform of merchantPlatformIds) {
-    if (!merchantPlatforms[platform].reportTitles.length) continue;
+    if (!isPlatformExposed(platform) || !merchantPlatforms[platform].reportTitles.length) continue;
     server.registerTool(`${platform}_read_current_report`, {
       description: `读取${merchantPlatforms[platform].name}当前页可见报表，保留列名、已加载行，以及可以明确归属的统计周期和分页。`,
       inputSchema: reportInput,

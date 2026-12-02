@@ -30,7 +30,7 @@ const labelsByTitle = Object.fromEntries(views.flatMap(view => overviewTitles[vi
 const unavailableMetricText = /^(?:暂无数据|--|—|–)$/;
 
 const input = z.strictObject({
-  tab_id: z.string().min(1).max(128).optional().describe('从 browser_list_tabs 获取的生意参谋标签 ID'),
+  tab_id: z.string().min(1).max(128).optional().describe('生意参谋标签 ID'),
   view: z.enum(views).optional().describe('选择实时概况、经营看板或交易总览。页面只有一个时可省略'),
 });
 

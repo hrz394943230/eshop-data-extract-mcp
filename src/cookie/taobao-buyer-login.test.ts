@@ -86,7 +86,7 @@ describe('淘宝持久化买家登录', () => {
     expect(result).toMatchObject({ accountId: 'fixture-buyer', cookieString: 'unb=fixture-buyer-id' });
     expect(buyer.Target.attachToTarget).toHaveBeenCalledWith({ targetId: 'regular-tab', flatten: true });
     expect(buyer.Target.createTarget).not.toHaveBeenCalled();
-    expect(cdp).toHaveBeenCalledTimes(1);
+    expect(cdp).toHaveBeenCalledTimes(2);
     expect(launch).not.toHaveBeenCalled();
   });
 
@@ -120,7 +120,7 @@ describe('淘宝持久化买家登录', () => {
     }
   });
 
-  it('首次从授权本机 Chrome 读取指定账号，仅导入适用的淘宝会话并重新核验', async () => {
+  it('不填昵称时自动核验本机 Chrome 账号，仅导入适用会话并重新核验', async () => {
     vi.useFakeTimers();
     try {
       buyer = fixtureBrowser(loginUrl, false);
@@ -129,7 +129,7 @@ describe('淘宝持久化买家登录', () => {
         { ...buyerCookie, name: 'partitioned', partitionKey: 'https://example.org' },
       );
       const pending = loginTaobaoBuyer(getPlatform('taobao'), {
-        reuseLocalChrome: true, expectedAccountId: 'fixture-buyer',
+        reuseLocalChrome: true,
       });
       await vi.advanceTimersByTimeAsync(500);
       expect(await pending).toMatchObject({ accountId: 'fixture-buyer', cookies: [
@@ -154,4 +154,51 @@ describe('淘宝持久化买家登录', () => {
     })).rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' });
     expect(buyer.send.mock.calls.map(([method]) => method)).not.toContain('Network.setCookies');
   });
+  it('自动识别来源身份后，拒绝目标买家配置出现不同账号', async () => {
+    vi.useFakeTimers();
+    try {
+      buyer = fixtureBrowser(loginUrl, false);
+      local.state.buyer = 'source-buyer';
+      const pending = loginTaobaoBuyer(getPlatform('taobao'), { reuseLocalChrome: true })
+        .catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await pending).toMatchObject({ code: 'IDENTITY_MISMATCH' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('来源有多个淘宝首页时不自动挑选或导入账号', async () => {
+    buyer = fixtureBrowser(homeUrl, false);
+    local.Target.getTargets.mockResolvedValue({ targetInfos: [
+      { type: 'page', targetId: 'first', url: homeUrl },
+      { type: 'page', targetId: 'second', url: homeUrl },
+    ] });
+    await expect(loginTaobaoBuyer(getPlatform('taobao'), { reuseLocalChrome: true }))
+      .rejects.toThrow('保留一个已登录');
+    expect(buyer.send.mock.calls.map(([method]) => method)).not.toContain('Network.setCookies');
+  });
+
+  it('导入后人工验证中断，同参重试重新核验来源并拒绝另一账号', async () => {
+    vi.useFakeTimers();
+    try {
+      buyer = fixtureBrowser(loginUrl, false);
+      const originalSend = buyer.send.getMockImplementation()!;
+      buyer.send.mockImplementation(async (method, args) => {
+        const result = await originalSend(method, args);
+        if (method === 'Network.setCookies') buyer.state.verify = true;
+        return result;
+      });
+      const first = loginTaobaoBuyer(getPlatform('taobao'), { reuseLocalChrome: true }).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await first).toMatchObject({ code: 'PLATFORM_VERIFICATION' });
+      buyer.state.verify = false;
+      buyer.state.buyer = 'other-buyer';
+      await expect(loginTaobaoBuyer(getPlatform('taobao'), { reuseLocalChrome: true }))
+        .rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' });
+      buyer.state.buyer = local.state.buyer;
+      await expect(loginTaobaoBuyer(getPlatform('taobao'), { reuseLocalChrome: true }))
+        .resolves.toMatchObject({ accountId: local.state.buyer });
+      expect(local.Target.getTargets).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+
 });

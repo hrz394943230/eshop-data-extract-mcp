@@ -27,7 +27,7 @@ import { withRegisteredMerchantPage } from '../cookie/manager.js';
 import { pageToolResponse } from './browser-page.js';
 
 const platform = 'douyin_compass';
-const tabId = z.string().min(1).max(128).optional().describe('从 browser_list_tabs 获取的罗盘标签 ID');
+const tabId = z.string().min(1).max(128).optional().describe('罗盘标签 ID');
 const activityId = z.string().regex(compassIdentifier).describe('从 douyin_compass_list_activities 获取的活动 ID');
 const activityFields = {
   activity_id: activityId,

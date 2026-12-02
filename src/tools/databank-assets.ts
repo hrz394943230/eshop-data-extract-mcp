@@ -69,7 +69,7 @@ import { pageToolResponse } from './browser-page.js';
 
 const platform = 'taobao_databank';
 const input = z.strictObject({
-  tab_id: z.string().min(1).max(128).optional().describe('从 browser_list_tabs 获取的天猫品牌数据引擎标签 ID'),
+  tab_id: z.string().min(1).max(128).optional().describe('天猫品牌数据引擎标签 ID'),
 });
 const brandIdSchema = z.string().regex(/^(?!0+$)\d{1,32}$/);
 const identitySchema = z.strictObject({

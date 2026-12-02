@@ -86,11 +86,11 @@ try {
     env: { CDP_PORT: port, ...(process.env.ESHOP_MCP_DATA_DIR && { ESHOP_MCP_DATA_DIR: process.env.ESHOP_MCP_DATA_DIR }) },
     stderr: 'ignore',
   }));
-  const login = await client.callTool({name:'merchant_platform_login', arguments:{platform:'sycm', tab_id:tabId}});
+  const login = await client.callTool({name:'login', arguments:{platform:'taobao_tmall', primary_platform:'sycm', platforms:['sycm']}});
   const registered = unpack(login);
-  emit({ tool: 'merchant_platform_login', outcome: registered?.success ? 'registered' : 'error', code: registered?.code ?? null });
+  emit({ tool: 'login', outcome: registered?.success ? 'registered' : 'error', code: registered?.code ?? null });
   if (!registered?.success) throw Error(registered?.code ?? 'LOGIN_INCOMPLETE');
-  accountId = registered.accountId;
+  accountId = registered.platforms.find(p => p.platform === 'sycm')?.identity?.accountId;
   assert.ok(accountId);
 
   if (process.argv.includes('--register-only')) process.exitCode = 0;

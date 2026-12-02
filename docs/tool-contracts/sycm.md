@@ -1,6 +1,6 @@
 # 生意参谋工具契约
 
-生意参谋包含 38 个只读 MCP 工具。使用已登录的生意参谋 Chrome 标签调用 `merchant_platform_login`，传 `{"platform":"sycm"}`，有多个标签时用 `browser_list_tabs` 选择 `tab_id`。本地会话管理器登记当前账号、店铺和报表路径 Cookie。页面已登录时，登录昵称与淘宝 MTop 会话一致，店铺编号与生意参谋页眉的当前店铺一致。
+生意参谋包含 38 个只读 MCP 工具。使用已登录的生意参谋 Chrome 标签调用 `login`，传 `{"platform":"taobao_tmall","primary_platform":"sycm","platforms":["sycm"]}`，有多个标签时切到目标标签页，无法确定目标时关闭多余的同平台标签后重试。本地会话管理器登记当前账号、店铺和报表路径 Cookie。页面已登录时，登录昵称与淘宝 MTop 会话一致，店铺编号与生意参谋页眉的当前店铺一致。
 
 同一会话中，淘宝浏览器 Cookie `tfstk` 和生意参谋同站 Cookie `JSESSIONID` 的值可在校验与查询之间轮换。读取商品榜单时平台还可能首次发放 `/cc/item/view` 的专用 Cookie。会话仍核对 Cookie 域、路径和其他值，并检查报表返回是否含凭据。已登记的其他凭据变化时重新核对登录。遇到平台验证时由账号使用人在 Chrome 中完成。 [生意参谋网页客户端](https://g.alicdn.com/dt/sycm-micro-v2/2.0.214/index.js)
 

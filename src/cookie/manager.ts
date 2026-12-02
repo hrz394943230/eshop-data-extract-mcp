@@ -218,7 +218,7 @@ export async function getValidCookie(
   }
   if (refreshMode === 'none' && platform.getReportPage && (platformId === 'wxt' || platformId === 'dmp')) {
     const registrations = options.reportRegistrations ?? await loadCookieSnapshots(platformId);
-    if (!registrations.snapshots.length) throw new Error(`COOKIE_EXPIRED: 请使用 alimama_login 登录（平台: ${platformId}）`);
+    if (!registrations.snapshots.length) throw new Error(`COOKIE_EXPIRED: 请使用 login（platform=taobao_tmall） 登录（平台: ${platformId}）`);
     const definition = await platform.getReportPage();
     const selection = { tabId: await resolvePlatformTab(definition) };
     let checkedSnapshot: StoredCookie | null = null;
@@ -253,7 +253,7 @@ export async function getValidCookie(
     }
   }
 
-  const loginHint = platform.merchantPage ? 'merchant_platform_login' : platformId === 'taobao' ? 'tb_login' : 'alimama_login';
+  const loginHint = platformId === 'taobao' ? 'login（platform=taobao）' : 'login（选择对应商家登录体系）';
   throw new Error(`COOKIE_EXPIRED: 请使用 ${loginHint} 登录（平台: ${platformId}）`);
 }
 
@@ -495,7 +495,7 @@ export async function taobaoLogin(options: BuyerLoginOptions = {}): Promise<Buye
   } catch (err) {
     const verifying = isPlatformVerification(err);
     const message = verifying
-      ? '等待人工验证。请在原 Chrome 标签完成淘宝验证，然后再次调用 tb_login'
+      ? '等待人工验证。请在原 Chrome 标签完成淘宝验证，然后再次调用 login（platform=taobao）'
       : err instanceof Error ? err.message : String(err);
     return {
       success: false,
@@ -517,7 +517,7 @@ export async function refreshCookie(): Promise<RefreshResult> {
     return {
       success: false,
       accountId: '',
-      message: 'CDP_UNAVAILABLE: Chrome 未启动，请使用 alimama_login 登录',
+      message: 'CDP_UNAVAILABLE: Chrome 未启动，请使用 login（platform=taobao_tmall） 登录',
       platforms: [],
       expiresHint: '',
     };
@@ -558,7 +558,7 @@ export async function refreshCookie(): Promise<RefreshResult> {
     accountId: primaryAccountId,
     message: anySuccess
       ? `Cookie 刷新成功，账号: ${primaryAccountId}`
-      : 'Cookie 刷新失败，请使用 alimama_login 重新登录',
+      : 'Cookie 刷新失败，请使用 login（platform=taobao_tmall） 重新登录',
     platforms: platformStatuses,
     expiresHint: '',
   };

@@ -3,7 +3,7 @@ import { getOverview } from '../wxt/index.js';
 import { trimOptionalString, trimStringArray } from './params.js';
 
 export const getWxtOverviewSchema = {
-  tab_id: z.string().min(1).max(128).optional().describe('万相台页面标签，由 browser_list_tabs 获取'),
+  tab_id: z.string().min(1).max(128).optional().describe('万相台页面标签（可选；省略时自动选择页面）'),
   scenes: z
     .array(z.string().trim())
     .optional()
