@@ -402,7 +402,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     let wrongTransactionLayer: 'modules' | 'module' | 'format' | undefined;
     let switchDashboardOnRead = false;
     let switchOnTrend = false;
-    let sourceReply: 'normal' | 'empty' | 'wrong_page' | 'wrong_shop' | 'verification' = 'normal';
+    let sourceReply: 'normal' | 'empty' | 'wrong_page' | 'wrong_shop' | 'verification' | 'risk' | 'network' = 'normal';
     let lossCategoryShop = shopId;
     let lossProductPage: number | undefined;
     let conversionFilterEcho: string | undefined;
@@ -555,6 +555,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           { shop_id: shopId, content_type: Number(params.content_type), meta: metrics });
         }
         if (url.pathname === sourceDetailPath) {
+          if (sourceReply === 'risk') return void respond({ st: -1, code: '10001010A', msg: '当前环境存在风险，请稍后重试', data: null });
+          if (sourceReply === 'network') return void respond({ st: -1, code: 11001, msg: '当前网络不稳定，请稍后再试', data: null });
           if (sourceReply === 'verification') return void respond({ st: 0, data: { error_code: 2046 } }, 403);
           if (sourceReply === 'empty') return void ok([]);
           const name = (value: string, children?: unknown[]) => ({ compass_entrance_prd_show_name: {
@@ -831,6 +833,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       sourceReply = 'verification';
       expect(resultCode(await call(sourceDetailTool, videoArgs))).toBe('PLATFORM_VERIFICATION');
       expect(requests.at(-1)?.route).toBe(sourceDetailPath);
+
+      sourceReply = 'risk';
+      expect(resultCode(await call(sourceDetailTool, videoArgs))).toBe('PLATFORM_RISK_CONTROL');
+      expect(requests.at(-1)?.route).toBe(sourceDetailPath);
+      sourceReply = 'network';
+      expect(resultCode(await call(sourceDetailTool, videoArgs))).toBe('PAGE_READ_FAILED');
 
       const totalLoss = await call(lossSummaryTool, { period: 'last_7_days' });
       expect(totalLoss.structuredContent).toMatchObject({ ...scope, status: 'results', start_date: '2026-11-20', end_date: '2026-11-26',

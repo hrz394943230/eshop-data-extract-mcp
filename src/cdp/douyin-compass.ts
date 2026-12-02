@@ -148,6 +148,7 @@ async function get(page: PageProbe, route: keyof typeof routes, query: Record<st
     ? 400_000 : undefined, isBrowserVerificationResult, isBrowserOpaqueRedirect));
   const envelope = object(result?.envelope);
   if (result?.outsidePage) throw new CdpPageError('PAGE_UNSUPPORTED');
+  if (envelope?.code === '10001010A') throw new CdpPageError('PLATFORM_RISK_CONTROL');
   const status = typeof envelope?.st === 'string' && /^\d+$/.test(envelope.st) ? Number(envelope.st) : envelope?.st;
   if (result?.httpStatus === 401 || status === 10005 || status === 62110005) {
     throw new CdpPageError('AUTH_EXPIRED');

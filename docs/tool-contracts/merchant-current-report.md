@@ -104,6 +104,7 @@
 | `PERMISSION_DENIED`、`PLATFORM_VERIFICATION` | 当前报表权限不足，或需在浏览器内完成人工验证 |
 | `REPORT_REQUIRED` | 有多个匹配的报表，需要更明确的标题或切换到单表页面 |
 | `TAB_REQUIRED`、`TAB_NOT_FOUND`、`PAGE_UNSUPPORTED` | 需选择正确且仍打开的后台标签 |
+| `PLATFORM_RISK_CONTROL` | 平台明确以当前环境风险拒绝读取；停止本次操作，在官网查看提示并等待平台恢复，不假定存在验证码。罗盘 `10001010A` 使用此状态。 |
 | `CDP_UNAVAILABLE`、`PAGE_CHANGED`、`PAGE_READ_FAILED`、`PAGE_RESULT_TOO_LARGE` | Chrome 连接或读页失败 |
 
 ## 验证范围

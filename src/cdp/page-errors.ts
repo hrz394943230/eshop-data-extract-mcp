@@ -11,6 +11,7 @@ const messages = {
   PERMISSION_DENIED: '当前账号没有读取此报表的权限',
   IDENTITY_MISMATCH: '页面账号、所属主账号、店铺或品牌与本次读取的身份不一致',
   PLATFORM_VERIFICATION: '平台要求人工验证。请在 Chrome 中完成验证后重试。如果临时页已关闭，请前往对应平台官网完成验证。',
+  PLATFORM_RISK_CONTROL: '平台因当前环境风险拒绝读取，已停止本次操作。请在官网检查提示，等待平台恢复后再试。',
   DATE_IN_FUTURE: '结束日期不能晚于浏览器当天',
   REPORT_FILTER_INVALID: '所选筛选项不在当前报表可用范围内',
   PAGE_READ_FAILED: '页面读取失败或超时',
@@ -64,5 +65,5 @@ export function isPlatformVerification(error: unknown): boolean {
 
 export function isCdpSessionFailure(error: unknown): boolean {
   return error instanceof CdpPageError &&
-    ['IDENTITY_MISMATCH', 'PAGE_CHANGED', 'AUTH_EXPIRED', 'AUTH_UNVERIFIED', 'PLATFORM_VERIFICATION'].includes(error.code);
+    ['IDENTITY_MISMATCH', 'PAGE_CHANGED', 'AUTH_EXPIRED', 'AUTH_UNVERIFIED', 'PLATFORM_VERIFICATION', 'PLATFORM_RISK_CONTROL'].includes(error.code);
 }
