@@ -3,6 +3,7 @@ import { getOverview } from '../wxt/index.js';
 import { trimOptionalString, trimStringArray } from './params.js';
 
 export const getWxtOverviewSchema = {
+  tab_id: z.string().min(1).max(128).optional().describe('万相台页面标签，由 browser_list_tabs 获取'),
   scenes: z
     .array(z.string().trim())
     .optional()
@@ -20,11 +21,13 @@ export const getWxtOverviewSchema = {
 };
 
 export async function getWxtOverviewTool(params: {
+  tab_id?: string;
   scenes?: string[];
   startDate?: string;
   endDate?: string;
 }) {
   return await getOverview({
+    tabId: params.tab_id,
     scenes: trimStringArray(params.scenes),
     startDate: trimOptionalString(params.startDate),
     endDate: trimOptionalString(params.endDate),

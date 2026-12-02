@@ -10,15 +10,6 @@ export interface DmpResponse<T = unknown> {
   };
 }
 
-// ─── 认证 ───
-
-export interface DmpUserInfo {
-  loginUser?: string;
-  csrfId?: string;
-  accountLevel?: string;
-  nick?: string;
-}
-
 // ─── 店铺 ───
 
 export interface ShopCategoryLeaf {
@@ -216,6 +207,15 @@ export interface DateRangeData {
   startDate?: string;
   endDate?: string;
   [key: string]: unknown;
+}
+
+export function readDmpReportValue(value: unknown): number | string | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)) ? value : null;
+  }
+  if (typeof value !== 'string') return null;
+  const display = value.trim();
+  return display && display !== '[redacted]' ? value : null;
 }
 
 export interface LatestDateData {

@@ -1,6 +1,5 @@
 /**
- * 搜索（CDP backend）：复用 Node 直连版的构参 + 解析，
- * 只把"发请求"的部分换成 callMtop（页面内 lib.mtop）。
+ * 使用页面内 lib.mtop 搜索，复用请求参数和响应解析逻辑。
  */
 
 import {

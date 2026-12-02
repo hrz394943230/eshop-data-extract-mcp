@@ -8,6 +8,7 @@ const statusDesc = Object.entries(PLAN_STATUS)
   .join('、');
 
 export const getWxtPlansSchema = {
+  tab_id: z.string().min(1).max(128).optional().describe('万相台页面标签，由 browser_list_tabs 获取'),
   scenes: z
     .array(z.string().trim())
     .optional()
@@ -27,7 +28,7 @@ export const getWxtPlansSchema = {
     .optional()
     .describe(
       `计划状态过滤，可选值：${statusDesc}。` +
-      `默认 ['start']。不传或传空数组 [] 表示全部状态。` +
+      `省略或传空数组 [] 时使用 ['start']。` +
       `有效推广 = ['start','pause','wait_pay']`,
     ),
   itemIds: z
@@ -37,6 +38,7 @@ export const getWxtPlansSchema = {
 };
 
 export async function getWxtPlansTool(params: {
+  tab_id?: string;
   scenes?: string[];
   startDate?: string;
   endDate?: string;
@@ -44,6 +46,7 @@ export async function getWxtPlansTool(params: {
   itemIds?: string[];
 }) {
   return await getPlans({
+    tabId: params.tab_id,
     scenes: trimStringArray(params.scenes),
     startDate: trimOptionalString(params.startDate),
     endDate: trimOptionalString(params.endDate),

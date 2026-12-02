@@ -31,9 +31,10 @@ export const ALL_SCENES: SceneKey[] = ['onesite', 'search', 'display'];
 
 export const API_BASE = 'https://one.alimama.com';
 
+export const WXT_IDENTITY_COOKIE_NAMES = ['lid', 'sn'] as const;
+
 export const HEADERS_BASE = {
   'Content-Type': 'application/json',
-  'Referer': 'https://one.alimama.com/index.html',
   'X-Requested-With': 'XMLHttpRequest',
   'bx-v': '2.5.36',
 } as const;
