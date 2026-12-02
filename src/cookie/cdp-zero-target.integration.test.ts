@@ -10,9 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import CDP from 'chrome-remote-interface';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CDP, StdioClientTransport, it } from '../../tests/support/chrome-resources.js';
+import type ChromeProtocol from 'chrome-remote-interface';
+import { afterAll, beforeAll, describe, expect, vi } from 'vitest';
 import type { PageDefinition } from '../cdp/page-session.js';
 
 function chromePath(): string {
@@ -336,6 +336,51 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     if (previousPort === undefined) delete process.env.CDP_PORT;
     else process.env.CDP_PORT = previousPort;
   }, 20_000);
+
+  // A timed-out body can resume during the next test; its original scope must stay closed.
+  let timeoutProbeRelease: (() => void) | undefined;
+  let timeoutProbeTarget: string | undefined;
+  let timeoutProbeLateError: string | undefined;
+  let timeoutProbeTransport: StdioClientTransport;
+  let timeoutProbeFinished: Promise<void>;
+  let timeoutProbeResolve: (() => void) | undefined;
+  it.fails('timeout isolation probe: timed-out owner', async () => {
+    timeoutProbeFinished = new Promise(resolve => { timeoutProbeResolve = resolve; });
+    const target = await CDP.New({ port, url: 'about:blank' });
+    timeoutProbeTarget = target.id;
+    timeoutProbeTransport = new StdioClientTransport({ command: process.execPath, args: ['-e', 'process.stdin.resume()'], stderr: 'ignore' });
+    await timeoutProbeTransport.start();
+    try {
+      await new Promise<void>(resolve => { timeoutProbeRelease = resolve; });
+      try { await CDP.New({ port, url: 'about:blank' }); }
+      catch (error) { timeoutProbeLateError = (error as Error).message; }
+    } finally {
+      await CDP.Close({ port, id: target.id });
+      timeoutProbeResolve?.();
+    }
+  }, 1000);
+  it('timeout isolation probe: next test has no previous target', async () => {
+    try {
+      const pages = (await CDP.List({ port })).filter(target => target.type === 'page');
+      console.log(JSON.stringify({probe: 'after_timeout', previous_target_present: pages.some(target => target.id === timeoutProbeTarget), page_count: pages.length}));
+      expect(pages.some(target => target.id === timeoutProbeTarget)).toBe(false);
+    } finally {
+      timeoutProbeRelease?.();
+      await timeoutProbeFinished;
+    }
+    expect(timeoutProbeLateError).toBe('Test resource scope has finished');
+    expect(timeoutProbeTransport.pid).toBe(null);
+    await expect(timeoutProbeTransport.start()).rejects.toThrow('Test resource scope has finished');
+    expect((await CDP.List({ port })).filter(target => target.type === 'page')).toHaveLength(0);
+  });
+
+  it.fails('timeout isolation probe: explicit failure owns its resources', async () => {
+    await CDP.New({ port, url: 'about:blank' });
+    throw new Error('intentional fixture failure');
+  });
+  it('timeout isolation probe: explicit failure has been cleaned', async () => {
+    expect((await CDP.List({ port })).filter(target => target.type === 'page')).toHaveLength(0);
+  });
 
   it('识别零 Target Browser 并创建首个页面', async () => {
     expect((await CDP.List({ port })).filter(target => target.type === 'page')).toHaveLength(0);
@@ -12229,9 +12274,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       },
       stderr: 'ignore',
     });
-    let browser: CDP.Client | undefined;
-    let page: CDP.Client | undefined;
-    let sourcePage: CDP.Client | undefined;
+    let browser: ChromeProtocol.Client | undefined;
+    let page: ChromeProtocol.Client | undefined;
+    let sourcePage: ChromeProtocol.Client | undefined;
     let sourceTab: string | undefined;
     try {
       const activePortFile = path.join(buyerProfileDir, 'DevToolsActivePort');
@@ -12241,7 +12286,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       browser = await CDP({ target: `ws://127.0.0.1:${portText}${endpoint}`, local: true });
       const { targetId } = await browser.Target.createTarget({ url: 'about:blank' });
       page = await CDP({ port: Number(portText), target: targetId });
-      async function mockHome(client: CDP.Client) {
+      async function mockHome(client: ChromeProtocol.Client) {
         await client.Page.enable();
         await client.Fetch.enable({ patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
         client.Fetch.requestPaused(({ requestId }) => {
@@ -12252,7 +12297,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           });
         });
       }
-      async function visit(client: CDP.Client, url: string) {
+      async function visit(client: ChromeProtocol.Client, url: string) {
         const loaded = client.Page.loadEventFired();
         await client.Page.navigate({ url });
         await loaded;
@@ -19634,7 +19679,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const dataDir = path.join(profileDir, `${platform}-multiple-accounts`);
     const cookieDir = path.join(dataDir, 'cookies', platform);
     const mcp = new Client({ name: 'multiple-merchant-accounts', version: '1.0.0' });
-    const pages: Array<{ id: string; client: CDP.Client }> = [];
+    const pages: Array<{ id: string; client: ChromeProtocol.Client }> = [];
     await fs.mkdir(cookieDir, { recursive: true });
     await fs.writeFile(path.join(cookieDir, 'damaged.json'), '{');
 
