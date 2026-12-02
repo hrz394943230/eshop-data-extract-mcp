@@ -10955,6 +10955,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           chrome.Fetch.fulfillRequest({requestId,responseCode:status,responseHeaders:[{name:'Content-Type',value:type}],
             body:Buffer.from(body).toString('base64')});
         if (url.origin !== origin) return void respond('{}',404);
+        if (resourceType === 'Document' && url.pathname === '/ffa/morder/stock-manage/list') return void respond(
+          '<main class="styles_noAuthWrapper__fixture"><div class="styles_headerTitle__fixture">抱歉，你所属的岗位没有访问该页面的权限</div></main>',200,'text/html; charset=utf-8');
         if (resourceType === 'Document' && [inventoryPath,inventoryPath+'/', '/ffa/mshop/homepage/index'].includes(url.pathname)) return void respond(
           '<meta charset="utf-8"><main><h1>商品库存管理</h1><button onclick="document.body.dataset.clicked=1">编辑库存</button></main>',
           200,'text/html; charset=utf-8');
@@ -11002,6 +11004,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await loaded;
       await mcp.connect(new StdioClientTransport({command:process.execPath,args:['--import','tsx',fileURLToPath(new URL('../index.ts',import.meta.url))],
         env:{CDP_PORT:String(port),ESHOP_MCP_DATA_DIR:path.join(profileDir,'fxg-inventory-mcp')},stderr:'ignore'}));
+      const deniedLoaded = chrome.Page.loadEventFired();
+      await chrome.Page.navigate({url:origin+'/ffa/morder/stock-manage/list'});
+      await deniedLoaded;
+      expect(resultCode(await login())).toBe('PERMISSION_DENIED');
+      await chrome.Runtime.evaluate({expression: `document.querySelector('[class*=headerTitle]').textContent = '库存管理';`});
+      expect(resultCode(await login())).toBe('PAGE_UNSUPPORTED');
       const homeLoaded = chrome.Page.loadEventFired();
       await chrome.Page.navigate({url: origin + '/ffa/mshop/homepage/index'});
       await homeLoaded;
