@@ -155,7 +155,7 @@
 
 直播推广管理支持按页读取推广状态、预算日限额、出价和期间效果指标，也可读取已打开推广的详情配置、效果趋势、对比期、直播场次、今日推广诊断和操作记录。 [直播推广管理](docs/tool-contracts/merchant-current-report.md#拼多多直播推广管理) · [操作记录](docs/tool-contracts/merchant-current-report.md#拼多多直播推广操作记录)
 
-拼多多商家后台支持登记并核对操作者和店铺，按下单日期和状态查询订单并翻页，从售后列表和详情读取状态、时间、退款展示金额，以及读取能确认店铺归属的经营、流量和库存表格。 [商家后台契约](docs/tool-contracts/merchant-current-report.md#拼多多商家后台会话与当前报表) · [订单查询](docs/tool-contracts/merchant-current-report.md#拼多多商家后台当前订单) · [售后工作台](docs/tool-contracts/merchant-current-report.md#拼多多售后工作台当前列表) · [售后详情](docs/tool-contracts/merchant-current-report.md#拼多多当前售后详情)
+拼多多商家后台支持登记并核对操作者和店铺，读取当前页已加载的订单、页面显示的筛选条件和分页信息。请先在 Chrome 中提交下单日期、状态等筛选并选择页码，再调用 `pdd_shop_read_current_orders`；工具接受 `tab_id` 和 `max_rows`，自动提交筛选和翻页尚待授权样本验证与接入。还可从售后列表和详情读取状态、时间、退款展示金额，以及读取能确认店铺归属的经营、流量和库存表格。 [商家后台契约](docs/tool-contracts/merchant-current-report.md#拼多多商家后台会话与当前报表) · [订单查询](docs/tool-contracts/merchant-current-report.md#拼多多商家后台当前订单) · [售后工作台](docs/tool-contracts/merchant-current-report.md#拼多多售后工作台当前列表) · [售后详情](docs/tool-contracts/merchant-current-report.md#拼多多当前售后详情)
 
 订单详情支持读取实付、实收和可见的预估及优惠承担金额。商品列表读取价格区间、活动价和商品总库存。已打开的规格表提供 SKU 库存、拼单价和单买价，并注明覆盖范围和可编辑字段。 [订单金额与优惠](docs/tool-contracts/merchant-current-report.md#拼多多当前订单金额与优惠) · [商品列表与 SKU 库存](docs/tool-contracts/merchant-current-report.md#拼多多商品列表与-sku-库存)
 
