@@ -519,3 +519,9 @@ git push --follow-tags
 **Made with ❤️ by TuringDistract**
 
 </div>
+
+### 一次扫码，关联商家后台
+
+使用 `merchant_group_login`，传 `{"group":"douyin"}` 联动抖店、罗盘和巨量千川；传 `{"group":"taobao_tmall"}` 联动已接入的淘宝天猫商家后台。首次调用打开登录页，扫码后用相同参数重试；可回传结果中的 `tab_ids` 继续原来的标签。各平台分别验证登录态，不要求属于同一家店铺。补充授权或验证会单独提示，已成功平台可继续使用。
+
+淘宝天猫可用 `{"group":"taobao_tmall","primary_platform":"wxt","platforms":["wxt","dmp","sycm"]}` 选择主入口和需要联动的后台。淘宝买家仍使用 `tb_login`。平台 SSO 决定实际免扫码范围。[参数、状态与使用边界](docs/tool-contracts/merchant-current-report.md#统一商家登录)。

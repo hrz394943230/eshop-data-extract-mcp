@@ -26,7 +26,7 @@ const contracts = [
   [/^pdd_ads_(?:get_live_promotion_(?:overview|settings|performance|diagnosis)|list_live_promotions|list_live_promotion_(?:units|sessions|detail_sessions|operation_logs))$/, 'merchant-current-report.md'],
   [/^pdd_shop_(?:get_account_context|read_current_orders|query_orders|read_current_order_receipt|read_current_after_sales|read_current_after_sale_detail|read_current_products|read_current_product_skus|read_current_customer_service|read_current_traffic)$/, 'merchant-current-report.md'],
   [/^taobao_star_(?:list_orders|read_current_order_effect|list_current_order_effect_details|list_current_order_content_links|list_current_order_feed_products|list_current_order_talents|list_current_order_creator_info|list_current_order_search_words|list_current_order_top_items|read_current_order_conversion|read_current_order_goods_conversion|read_current_order_crowd_funnel|read_current_order_crowd_search|read_current_order_crowd_portrait)$/, 'merchant-current-report.md'],
-  [/^sycm_|^douyin_compass_|^douyin_shop_(?:get|list)_customer_service_|^douyin_qianchuan_(?:list_(?:roi2_)?material|list_roi2_(?:products|product_|live_|current_live_sessions)|get_roi2_(?:live_|product_detail_)|get_promotion_|list_promotion_)|^xhs_lingxi_(?:get_(?:search_context|related_search_words|demand_attributes)|list_search_words)$|^xhs_pgy_(?:get_(?:keyword_heat|note_interactions)|list_notes)$|^merchant_platform_login$|_read_current_report$|^taobao_databank_|^taobao_affiliate_merchant_read_current_(?:account_detail|settled_orders|refund_orders)$/, 'merchant-current-report.md'],
+  [/^sycm_|^douyin_compass_|^douyin_shop_(?:get|list)_customer_service_|^douyin_qianchuan_(?:list_(?:roi2_)?material|list_roi2_(?:products|product_|live_|current_live_sessions)|get_roi2_(?:live_|product_detail_)|get_promotion_|list_promotion_)|^xhs_lingxi_(?:get_(?:search_context|related_search_words|demand_attributes)|list_search_words)$|^xhs_pgy_(?:get_(?:keyword_heat|note_interactions)|list_notes)$|^merchant_(?:platform|group)_login$|_read_current_report$|^taobao_databank_|^taobao_affiliate_merchant_read_current_(?:account_detail|settled_orders|refund_orders)$/, 'merchant-current-report.md'],
 ];
 const structuredTools = new Set([
   'xhs_read_current_note', 'xhs_read_current_note_comments',
@@ -166,7 +166,7 @@ const structuredTools = new Set([
   'taobao_star_read_current_order_crowd_portrait',
   ...merchantPlatformIds.filter(platform => merchantPlatforms[platform].reportTitles.length).map(platform => `${platform}_read_current_report`),
 ]);
-const sessionTools = ['merchant_platform_login', 'check_cookie_status', 'alimama_login', 'tb_login'];
+const sessionTools = ['merchant_group_login', 'merchant_platform_login', 'check_cookie_status', 'alimama_login', 'tb_login'];
 // The public tool names from the CDP migration baseline (0cbc3e5).
 const legacyTools = [
   'alimama_login', 'check_cookie_status', 'run_python_on_data',

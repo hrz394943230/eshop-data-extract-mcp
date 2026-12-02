@@ -11,6 +11,9 @@ export interface PlatformDef {
   /** 平台标识，用于存储目录名和日志 */
   id: string;
 
+  /** Official landing page used to establish a session in the existing browser profile. */
+  loginEntry?: { group: 'douyin' | 'taobao_tmall'; url: string };
+
   /** 独立商家后台使用已打开的核验页面登记会话。 */
   merchantPage?: PageDefinition;
   merchantRequestUrls?: readonly string[] | ((page: URL) => readonly string[]);

@@ -9,6 +9,7 @@ async function getDmpReportPage() {
 
 export const dmpPlatform: PlatformDef = {
   id: 'dmp',
+  loginEntry: { group: 'taobao_tmall', url: 'https://dmp.taobao.com' },
   getReportPage: getDmpReportPage,
   cookieUrls: ['https://dmp.taobao.com'],
   seedUrl: 'https://dmp.taobao.com',

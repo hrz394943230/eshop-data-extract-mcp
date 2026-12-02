@@ -792,6 +792,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await page.Network.deleteCookies({ name: conflictCookie.name, domain: new URL(origin).hostname, path: conflictCookie.path });
       const login = await call('merchant_platform_login', { platform: scope.platform, tab_id: target.id });
       expect(jsonContent(login)).toMatchObject({ success: true, accountId: shopId });
+      const groupLogin = await call('merchant_group_login', { group: 'douyin', primary_platform: scope.platform,
+        platforms: [scope.platform], tab_ids: { [scope.platform]: target.id } });
+      expect(groupLogin.isError, JSON.stringify(groupLogin.content)).not.toBe(true);
+      expect(groupLogin.structuredContent).toMatchObject({ success: true, status: 'ready',
+        platforms: [{ platform: scope.platform, tab_id: target.id, status: 'ready', identity: { accountId: shopId } }] });
+      expect(JSON.stringify(groupLogin)).not.toContain(cookie.value);
       const homeResult = await call(transactionTool);
       expect(homeResult.structuredContent).toEqual({ ...scope, status: 'results', operate_type: 'all', period_type: 'last_day',
         start_date: '2026-11-28', end_date: '2026-11-28', latest_available_date: '2026-11-28', metrics: [
@@ -12767,6 +12773,16 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       const { targetInfos } = await browser.Target.getTargets();
       const wxt = targetInfos.find(target => target.type === 'page' && target.url === 'https://one.alimama.com/index.html');
       expect(wxt).toBeDefined();
+      const groupLogin = await mcp.callTool({ name: 'merchant_group_login', arguments: {
+        group: 'taobao_tmall', primary_platform: 'wxt', platforms: ['wxt', 'dmp'], tab_ids: { wxt: wxt!.targetId },
+      } });
+      expect(groupLogin.isError, JSON.stringify(groupLogin.content)).not.toBe(true);
+      expect(groupLogin.structuredContent).toMatchObject({ success: true, status: 'ready', platforms: [
+        { platform: 'wxt', status: 'ready', identity: { accountId: 'fixture-advertiser', storeId: '23' } },
+        { platform: 'dmp', status: 'ready', identity: { accountId: 'fixture-data-merchant', storeId: '31' } },
+      ] });
+      expect(await snapshot('wxt', 'fixture-advertiser')).toMatchObject({ authSource: 'alimama_login', csrfId: wxtCsrf });
+      expect(await snapshot('dmp', 'fixture-data-merchant')).toMatchObject({ authSource: 'alimama_login' });
       await browser.Target.activateTarget({ targetId: wxt!.targetId });
       const managerUrl = new URL('./manager.ts', import.meta.url).href;
       await promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
@@ -12781,7 +12797,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(jsonContent(overview)).toMatchObject({ scenes: { onesite: { spend: 13.75, gmv: 42 } } });
       const latest = await mcp.callTool({ name: 'dmp_boom_get_latest_date', arguments: {} });
       expect(jsonContent(latest)).toMatchObject({ latestDate: '2026-10-02' });
-      for (const result of [login, overview, latest]) {
+      for (const result of [login, groupLogin, overview, latest]) {
         expect(JSON.stringify(result)).not.toContain(wxtSession);
         expect(JSON.stringify(result)).not.toContain(wxtCsrf);
         expect(JSON.stringify(result)).not.toContain(dmpSession);
