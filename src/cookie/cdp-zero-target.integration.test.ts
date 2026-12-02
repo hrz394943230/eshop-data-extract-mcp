@@ -405,6 +405,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     let sourceReply: 'normal' | 'empty' | 'wrong_page' | 'wrong_shop' | 'verification' | 'risk' | 'network' = 'normal';
     let lossCategoryShop = shopId;
     let lossProductPage: number | undefined;
+    let lossReply: 'normal' | 'risk' | 'verification' | 'risk-navigation' = 'normal';
     let conversionFilterEcho: string | undefined;
     let productSellerShop = shopId;
     let productDetailReply: 'normal' | 'wrong_id' | 'navigate' | 'empty' = 'normal';
@@ -455,7 +456,26 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           const hidden = `<div style="opacity:0">${v1}</div>`;
           const homeMarkup = { v3: hidden + v3, both: v1 + v3, duplicate: v3 + v3, hidden, missing: '' };
           const markup = url.pathname === home ? homeMarkup[variant as keyof typeof homeMarkup] ?? v1 : '';
-          return void respond(`<!doctype html><title>罗盘经营报表</title>${markup}`, 200, 'text/html; charset=utf-8');
+          const nativeFetch = `<script>const originalFetch=window.fetch;
+            window.fetch=async(input,options)=>{const target=new URL(input,location.href);
+              if(target.pathname!==${JSON.stringify(lossProductsPath)}) return originalFetch(input,options);
+              for(const key of ['_lid','verifyFp','fp','msToken','a_bogus']) target.searchParams.set(key,'fixture-native-auth');
+              const mode=window.fixtureFetchMode;
+              if(mode==='changed') target.searchParams.set('page_no','99');
+              if(mode==='missing') target.searchParams.delete('page_no');
+              if(mode==='unknown') target.searchParams.set('unexpected_scope','99');
+              if(mode==='duplicate-business') target.searchParams.append('page_no',target.searchParams.get('page_no'));
+              if(mode==='duplicate-auth') target.searchParams.append('a_bogus','fixture-native-auth');
+              if(mode==='path') target.pathname='/compass_api/unknown';
+              if(mode==='method') options={...options,method:'POST'};
+              if(mode==='unmarked') options={...options,headers:{}};
+              if(mode==='fabricated') return new Response(JSON.stringify({st:0,data:[]}));
+              const response=await originalFetch(target.href,options);
+              const payload=await response.clone().json();
+              if(payload.code==='10001010A'||payload.st===600005){window.fixtureNativeReplay=true;
+                return originalFetch(target.href,options);}
+              return response;};</script>`;
+          return void respond(`<!doctype html><title>罗盘经营报表</title>${markup}${nativeFetch}`, 200, 'text/html; charset=utf-8');
         }
         if (url.pathname === '/favicon.ico') return void respond({}, 404);
         const params = Object.fromEntries(url.searchParams.entries());
@@ -588,6 +608,11 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
             { category_id: 12, category_name: token }] }] });
         }
         if (url.pathname === lossProductsPath) {
+          if (params.a_bogus !== 'fixture-native-auth') return void respond({ st: -1, code: 11001, data: null });
+          if (lossReply === 'risk-navigation') return void page.Runtime.evaluate({ expression: "history.replaceState(null, '', '#changed')" })
+            .then(() => respond({ st: -1, code: '10001010A', data: null }));
+          if (lossReply === 'risk') return void respond({ st: -1, code: '10001010A', data: null });
+          if (lossReply === 'verification') return void respond({ st: 600005, data: null });
           const product = (id: string, name: string, price: unknown) => ({
             product_id: { value: { unit: 1, value_str: id } }, product_name: { value: { unit: 'str', value_str: name } },
             product_price: { value: price },
@@ -858,6 +883,20 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         }] });
       expect(lastRequest(lossProductsPath)).toMatchObject({ page_no: '2', page_size: '5', category_id_selected: '900719925474099309',
         sort_field: 'flow_out_ucnt', is_asc: 'true' });
+      expect(JSON.stringify(products)).not.toContain('fixture-native-auth');
+      expect(businessHeaders.every(headers => !('x-eshop-cdp-read' in headers))).toBe(true);
+      for (const mode of ['changed', 'missing', 'unknown', 'duplicate-business', 'duplicate-auth', 'path', 'method', 'unmarked', 'fabricated']) {
+        await page.Runtime.evaluate({ expression: `window.fixtureFetchMode=${JSON.stringify(mode)}` });
+        expect(resultCode(await call(lossProductsTool, lossArgs)), mode).toBe('PAGE_READ_FAILED');
+      }
+      await page.Runtime.evaluate({ expression: 'window.fixtureFetchMode=undefined' });
+      for (const reply of ['risk', 'verification', 'risk-navigation'] as const) {
+        lossReply = reply;
+        expect(resultCode(await call(lossProductsTool, lossArgs))).toBe(reply === 'verification' ? 'PLATFORM_VERIFICATION' : 'PLATFORM_RISK_CONTROL');
+        expect((await page.Runtime.evaluate({ expression: 'Boolean(window.fixtureNativeReplay)', returnByValue: true })).result.value).toBe(false);
+      }
+      await page.Runtime.evaluate({ expression: "history.replaceState(null, '', location.pathname)" });
+      lossReply = 'normal';
       expect(JSON.stringify(categories)).not.toContain(token);
       const beforeUnknownCategory = requests.length;
       expect(resultCode(await call(lossProductsTool, { category_ids: ['99'] }))).toBe('REPORT_FILTER_INVALID');
