@@ -7,6 +7,7 @@ import { fetchDmpPage, getDmpReportIdentity, withDmpReportPage } from './cdp-ses
 import { fetchAssetTransferOverview, fetchAssetTransferChannels, fetchAssetTransferSubjects } from './asset-transfer.js';
 import { assertDmpReportScopeId, readDmpReportFlag, readSpuReportId } from './report-values.js';
 import type { CompeteSubjectsData } from './types.js';
+import { getLeafAudienceSelection } from './leaf-audience.js';
 
 type JsonObject = Record<string, unknown>;
 type InsightBenchmarkId = string | number;
@@ -713,9 +714,13 @@ export async function getInsightCrowdAnalysis(params: InsightReportParams): Prom
       optionalRaw(() => cdpDmpGet(DMP_API_BASE, '/api_2/goods/insight/portrait/channel', { type: 4 })),
       optionalRaw(() => cdpDmpGet(DMP_API_BASE, '/api_2/goods/insight/portrait/channel', { type: 3 })),
       optionalRaw(() => fetchDetailViewCrowd(numericAudienceSubjectId(params.itemId), period)),
-      optionalRaw(() => cdpDmpPost(DMP_API_BASE, '/api_2/goods/insight/portrait/coverage', {
-        selectTagOptionSet: {},
-      })),
+      optionalRaw(async () => {
+        const selection = await getLeafAudienceSelection({ kind: 'item', id: numericAudienceSubjectId(params.itemId) }, period, [
+          { channelValue: 0, channelName: '全部渠道', behaviorValue: 2, behaviorName: '商详浏览' },
+        ]);
+        if (!selection) throw new CdpPageError('PAGE_READ_FAILED');
+        return cdpDmpPost(DMP_API_BASE, '/api_2/goods/insight/portrait/coverage', { selectTagOptionSet: selection });
+      }),
       optionalRaw(() => fetchAudienceFeatures(params.itemId, params.period ?? 30)),
     ]);
     return { portraitLatestDay, featureLatestDay, portraitChannels, compareChannels, crowd, coverage, feature };

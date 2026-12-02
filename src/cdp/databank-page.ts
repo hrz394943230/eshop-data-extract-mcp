@@ -82,7 +82,7 @@ const pageContextExpression = String.raw`(() => {
 
 type BrandContext = { state: 'unverified' | 'absent' | 'forbidden' | 'verification' } | { state: 'ok'; accountId: string; brandId: string };
 type DatabankAccessFailure = 'AUTH_EXPIRED' | 'AUTH_UNVERIFIED' | 'PERMISSION_DENIED' | 'PLATFORM_VERIFICATION';
-const permissionPaths = /^\/(?:comingSoon|groupExpired)\/?$/;
+const permissionPaths = /^\/(?:comingSoon|groupExpired|errorPage\/noGroupAuth)\/?$/;
 
 export function databankPageDefinition(legacy: PageDefinition): PageDefinition {
   return {
