@@ -10,9 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { CDP, StdioClientTransport, it } from '../../tests/support/chrome-resources.js';
+import { CDP, StdioClientTransport, it, ResourceScope, runInScope } from '../../tests/support/chrome-resources.js';
 import type ChromeProtocol from 'chrome-remote-interface';
-import { afterAll, beforeAll, describe, expect, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, onTestFinished, vi } from 'vitest';
 import type { PageDefinition } from '../cdp/page-session.js';
 
 function chromePath(): string {
@@ -337,49 +337,80 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     else process.env.CDP_PORT = previousPort;
   }, 20_000);
 
-  // A timed-out body can resume during the next test; its original scope must stay closed.
-  let timeoutProbeRelease: (() => void) | undefined;
-  let timeoutProbeTarget: string | undefined;
-  let timeoutProbeLateError: string | undefined;
-  let timeoutProbeTransport: StdioClientTransport;
-  let timeoutProbeFinished: Promise<void>;
-  let timeoutProbeResolve: (() => void) | undefined;
-  it.fails('timeout isolation probe: timed-out owner', async () => {
-    timeoutProbeFinished = new Promise(resolve => { timeoutProbeResolve = resolve; });
-    const target = await CDP.New({ port, url: 'about:blank' });
-    timeoutProbeTarget = target.id;
-    timeoutProbeTransport = new StdioClientTransport({ command: process.execPath, args: ['-e', 'process.stdin.resume()'], stderr: 'ignore' });
-    await timeoutProbeTransport.start();
-    try {
-      await new Promise<void>(resolve => { timeoutProbeRelease = resolve; });
-      try { await CDP.New({ port, url: 'about:blank' }); }
-      catch (error) { timeoutProbeLateError = (error as Error).message; }
-    } finally {
-      await CDP.Close({ port, id: target.id });
-      timeoutProbeResolve?.();
-    }
-  }, 1000);
-  it('timeout isolation probe: next test has no previous target', async () => {
-    try {
-      const pages = (await CDP.List({ port })).filter(target => target.type === 'page');
-      console.log(JSON.stringify({probe: 'after_timeout', previous_target_present: pages.some(target => target.id === timeoutProbeTarget), page_count: pages.length}));
-      expect(pages.some(target => target.id === timeoutProbeTarget)).toBe(false);
-    } finally {
-      timeoutProbeRelease?.();
-      await timeoutProbeFinished;
-    }
-    expect(timeoutProbeLateError).toBe('Test resource scope has finished');
-    expect(timeoutProbeTransport.pid).toBe(null);
-    await expect(timeoutProbeTransport.start()).rejects.toThrow('Test resource scope has finished');
-    expect((await CDP.List({ port })).filter(target => target.type === 'page')).toHaveLength(0);
-  });
+  describe.sequential('timeout isolation probe', () => {
+    const ownerScope = new ResourceScope();
+    let targetId: string;
+    let transport: StdioClientTransport;
+    let release!: () => void;
+    const resumed = new Promise<void>(resolve => { release = resolve; });
+    let finish!: () => void;
+    const finished = new Promise<void>(resolve => { finish = resolve; });
+    let reachedGate = false;
+    let lateError: string | undefined;
+    let tailError: unknown;
 
-  it.fails('timeout isolation probe: explicit failure owns its resources', async () => {
-    await CDP.New({ port, url: 'about:blank' });
-    throw new Error('intentional fixture failure');
-  });
-  it('timeout isolation probe: explicit failure has been cleaned', async () => {
-    expect((await CDP.List({ port })).filter(target => target.type === 'page')).toHaveLength(0);
+    // Cold browser/process setup belongs to a hook, not the deliberate 1 s
+    // timeout. A setup failure must fail the suite, never satisfy it.fails.
+    beforeAll(async () => {
+      try {
+        await runInScope(ownerScope, async () => {
+          targetId = (await CDP.New({ port, url: 'about:blank' })).id;
+          transport = new StdioClientTransport({ command: process.execPath, args: ['-e', 'process.stdin.resume()'], stderr: 'ignore' });
+          await transport.start();
+        });
+        expect((await CDP.List({ port })).some(target => target.id === targetId)).toBe(true);
+        expect(transport.pid).not.toBe(null);
+      } catch (error) {
+        await ownerScope.dispose();
+        throw error;
+      }
+    });
+    afterAll(async () => {
+      release();
+      await ownerScope.dispose();
+      if (reachedGate) await finished;
+    });
+
+    it.fails('timed-out owner', async () => {
+      onTestFinished(() => ownerScope.dispose());
+      return runInScope(ownerScope, async () => {
+        try {
+          expect(targetId).toBeTruthy();
+          expect(transport.pid).not.toBe(null);
+          reachedGate = true;
+          await resumed;
+          try { await CDP.New({ port, url: 'about:blank' }); }
+          catch (error) { lateError = (error as Error).message; }
+        } finally {
+          try { await CDP.Close({ port, id: targetId }); }
+          catch (error) { tailError = error; }
+          finally { finish(); }
+        }
+      });
+    }, 1000);
+    it('next test has no previous target', async () => {
+      // Filtering this dependent case alone must fail clearly, not await a body
+      // that never ran or count an empty browser as a successful timeout probe.
+      expect(reachedGate, 'Run the complete timeout isolation probe group').toBe(true);
+      try {
+        expect((await CDP.List({ port })).some(target => target.id === targetId)).toBe(false);
+      } finally {
+        release();
+        await finished;
+      }
+      expect(tailError).toBeUndefined();
+      expect(lateError).toBe('Test resource scope has finished');
+      expect(transport.pid).toBe(null);
+      await expect(transport.start()).rejects.toThrow('Test resource scope has finished');
+      expect((await CDP.List({ port })).filter(target => target.type === 'page')).toHaveLength(0);
+    });
+    it.fails('explicit failure owns its resources', async () => {
+      await CDP.New({ port, url: 'about:blank' });
+      throw new Error('intentional fixture failure');
+    });
+    it('explicit failure has been cleaned', async () => {
+      expect((await CDP.List({ port })).filter(target => target.type === 'page')).toHaveLength(0);
+    });
   });
 
   it('识别零 Target Browser 并创建首个页面', async () => {
