@@ -1494,6 +1494,16 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(resultCode(await call(materialsTool))).toBe('IDENTITY_MISMATCH');
       expect(requests.filter(({ route }) => route !== accountPath)).toHaveLength(businessRequests);
       await deleteConflict();
+      await visit('/uni-prom');
+      await page.Runtime.evaluate({expression: `document.body.insertAdjacentHTML('beforeend', '<div class="account-info-container"><div class="account-info-box"><div class="shop-name gray">ID：${advertiserId}</div></div></div>'); performance.clearResourceTimings();`});
+      expect(jsonContent(await session())).toMatchObject({success:true,accountId:advertiserId});
+      activeAdvertiser = secondAccount;
+      expect(resultCode(await session())).toBe('IDENTITY_MISMATCH');
+      activeAdvertiser = advertiserId;
+      accountStatusCode = 997;
+      expect(resultCode(await session())).toBe('AUTH_EXPIRED');
+      accountStatusCode = 0;
+      await visit(`${materialPage}?aavid=${advertiserId}`);
       const scope = { platform, tab_id: target.id, advertiser_id: advertiserId, shop_id: shopId, timezone: 'Asia/Shanghai' };
       const table = `<section aria-label="素材分析"><h2>素材分析</h2><table data-report-shop-id="${shopId}" data-advertiser-id="${advertiserId}">
         <tr><th>素材名称</th><th>消耗</th></tr><tr><td>试用素材</td><td>¥0.00</td></tr></table></section>`;
@@ -10945,7 +10955,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           chrome.Fetch.fulfillRequest({requestId,responseCode:status,responseHeaders:[{name:'Content-Type',value:type}],
             body:Buffer.from(body).toString('base64')});
         if (url.origin !== origin) return void respond('{}',404);
-        if (resourceType === 'Document' && [inventoryPath,inventoryPath+'/'].includes(url.pathname)) return void respond(
+        if (resourceType === 'Document' && [inventoryPath,inventoryPath+'/', '/ffa/mshop/homepage/index'].includes(url.pathname)) return void respond(
           '<meta charset="utf-8"><main><h1>商品库存管理</h1><button onclick="document.body.dataset.clicked=1">编辑库存</button></main>',
           200,'text/html; charset=utf-8');
         if (url.pathname === profilePath && request.method === 'GET' && url.searchParams.get('appid') === '1') {
@@ -10992,7 +11002,18 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await loaded;
       await mcp.connect(new StdioClientTransport({command:process.execPath,args:['--import','tsx',fileURLToPath(new URL('../index.ts',import.meta.url))],
         env:{CDP_PORT:String(port),ESHOP_MCP_DATA_DIR:path.join(profileDir,'fxg-inventory-mcp')},stderr:'ignore'}));
-      expect(resultCode(await inventory())).toBe('SESSION_REQUIRED');
+      const homeLoaded = chrome.Page.loadEventFired();
+      await chrome.Page.navigate({url: origin + '/ffa/mshop/homepage/index'});
+      await homeLoaded;
+      expect(resultCode(await login())).toBe('AUTH_EXPIRED');
+      profileState = 'active';
+      await chrome.Network.setCookie({url:origin,name:'sessionid',value:secret,path:'/',secure:true,httpOnly:true});
+      expect(jsonContent(await login())).toMatchObject({success:true,accountId});
+      const inventoryLoaded = chrome.Page.loadEventFired();
+      await chrome.Page.navigate({url:origin+inventoryPath});
+      await inventoryLoaded;
+      profileState = 'expired';
+      expect(resultCode(await inventory())).toBe('AUTH_EXPIRED');
       expect(resultCode(await login())).toBe('AUTH_EXPIRED');
       await chrome.Network.setCookie({url:origin+inventoryPath,name:'sessionid',value:secret,path:'/',secure:true,httpOnly:true});
       await chrome.Network.setCookie({...otherCookie,value:'feige-first'});

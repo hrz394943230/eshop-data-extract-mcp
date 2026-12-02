@@ -15,7 +15,8 @@ export const fxgAftersaleSurface = {
   requests:['/shopuser/aftersale/getAfterSaleListShowConfig','/after_sale/pc/list'],
   client:{appid:'1',_bid:'ffa_aftersale',aid:'4272',aftersale_platform_source:'fxg'},
 } as const;
-type Surface = typeof fxgInventorySurface | typeof fxgAftersaleSurface;
+const fxgHomeSurface = { paths: ['/ffa/mshop/homepage/index'], requests: [], client: { appid: '1' } } as const;
+type Surface = typeof fxgInventorySurface | typeof fxgAftersaleSurface | typeof fxgHomeSurface;
 
 function pagePaths(surface: Surface) {
   return surface.paths.flatMap(path => [path,path+'/']);
@@ -24,7 +25,7 @@ export function isFxgSurface(url: URL, surface: Surface) {
   return url.origin === fxgOrigin && !url.username && !url.password && pagePaths(surface).includes(url.pathname);
 }
 function fxgSurface(url: URL) {
-  return [fxgInventorySurface,fxgAftersaleSurface].find(surface => isFxgSurface(url,surface));
+  return [fxgInventorySurface,fxgAftersaleSurface,fxgHomeSurface].find(surface => isFxgSurface(url,surface));
 }
 function requestUrls(surface?: Surface) {
   return [profileUrl.origin + profileUrl.pathname,...(surface?.requests ?? []).map(path => fxgOrigin + path)];
