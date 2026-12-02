@@ -8,6 +8,7 @@ async function getWxtReportPage() {
 
 export const wxtPlatform: PlatformDef = {
   id: 'wxt',
+  loginEntry: { group: 'taobao_tmall', url: 'https://one.alimama.com' },
   getReportPage: getWxtReportPage,
   cookieUrls: ['https://one.alimama.com'],
   seedUrl: null,

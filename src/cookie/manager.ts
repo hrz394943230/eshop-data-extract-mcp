@@ -602,22 +602,39 @@ export async function withRegisteredMerchantPage<T>(
 
 /** Capture a selected, already logged-in merchant page via the shared store. */
 export async function captureMerchantPlatformSession(platformId: string, tabId?: string): Promise<LoginResult> {
+  const identity = await captureBrowserPlatformSession(platformId, tabId);
+  return {
+    success: true, accountId: identity.accountId, message: '已登记当前商家浏览器会话',
+    platforms: [{ platformId, success: true, accountId: identity.accountId, message: '就绪' }],
+  };
+}
+
+/** Verify each product independently; never copy credentials between platforms. */
+export async function captureBrowserPlatformSession(
+  platformId: string, tabId?: string, expectedIdentity?: PageIdentity,
+): Promise<PageIdentity> {
   const platform = getPlatform(platformId);
-  const definition = platform.merchantPage;
-  if (!definition) throw new CdpPageError('PAGE_UNSUPPORTED');
-  const session = await readAuthorizedPage(definition, { tabId: await resolvePlatformTab(definition, tabId) },
+  const definition = platform.merchantPage ?? await platform.getReportPage?.();
+  if (!definition || platformId === 'taobao') throw new CdpPageError('PAGE_UNSUPPORTED');
+  const session = await readAuthorizedPage(definition, { tabId: await resolvePlatformTab(definition, tabId), expectedIdentity },
     async (page, selectedTab, identity) => {
-      const captured = await readMerchantCookieScope(platform, page, selectedTab, identity);
-      if (!captured.cookieString) throw new CdpPageError('AUTH_UNVERIFIED');
-      return { identity, captured };
+      if (platform.merchantPage) {
+        const captured = await readMerchantCookieScope(platform, page, selectedTab, identity);
+        if (!captured.cookieString) throw new CdpPageError('AUTH_UNVERIFIED');
+        return { identity, captured };
+      }
+      const candidate = await extractCookies(platform, selectedTab);
+      const access = await platform.checkAccess(candidate.cookieString, candidate.csrfId, candidate.tokens, { tabId: selectedTab, candidate });
+      if (!access.valid || !access.accountId || !candidate.cookieString || (platformId === 'wxt' && !candidate.csrfId)) {
+        throw new CdpPageError('AUTH_UNVERIFIED');
+      }
+      if (access.accountId !== identity.accountId || access.storeId !== identity.storeId) throw new CdpPageError('IDENTITY_MISMATCH');
+      return { identity, captured: access.checkedSnapshot ?? candidate };
     });
   const { accountId, masterAccountId, businessId, storeId, brandId, authorizationScope } = session.identity;
   if (platform.merchantPersistAuthorizationScope && !authorizationScope) throw new CdpPageError('AUTH_UNVERIFIED');
   await saveCookie({ ...session.captured, platformId, accountId, masterAccountId, businessId, storeId, brandId,
     ...(platform.merchantPersistAuthorizationScope && { authorizationScope }),
-    authSource: 'merchant_platform_login', updatedAt: new Date().toISOString() });
-  return {
-    success: true, accountId, message: '已登记当前商家浏览器会话',
-    platforms: [{ platformId, success: true, accountId, message: '就绪' }],
-  };
+    authSource: platform.merchantPage ? 'merchant_platform_login' : 'alimama_login', updatedAt: new Date().toISOString() });
+  return session.identity;
 }

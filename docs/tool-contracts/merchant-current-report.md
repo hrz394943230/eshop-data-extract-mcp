@@ -1,5 +1,31 @@
 # 多平台当前页报表
 
+## 统一商家登录
+
+`merchant_group_login` 在同一个 Chrome 用户配置中打开官方入口，复用浏览器已有登录态与平台 SSO，分别核验并保存各后台会话。不会复制或改写跨域 Cookie，也不要求各后台账号或店铺相同。各平台的业务身份独立返回。平台要求首次授权、账号选择或安全验证时保留原标签，完成后重试。
+
+```json
+{"group":"douyin"}
+```
+
+抖音组包含 `douyin_shop`、`douyin_compass`、`douyin_qianchuan`，默认先登录抖店。淘宝天猫组使用 `group: "taobao_tmall"`，包含生意参谋 `sycm`、万相台 `wxt`、达摩盘 `dmp`、天猫品牌数据引擎 `taobao_databank`、淘宝直播 `taobao_live`、淘宝联盟商家 `taobao_affiliate_merchant` 与生态伙伴 `taobao_affiliate_partner`、淘宝星河 `taobao_star`。默认先登录生意参谋。`primary_platform` 可改为同组其他平台，例如 `wxt`；`platforms` 可只选择需要使用且有权限的后台。主登录平台始终包含在结果中。淘宝买家 `tb_login` 不参与联动。
+
+第一次调用打开登录页并返回；用户扫码后，用同样参数再次调用即可继续建立关联平台会话。`tab_ids` 可回传上次输出或指定各平台现有标签，服务重启后也可继续；同一平台存在多个候选标签时需明确指定。页面必须属于同一普通浏览器环境，不采用自动化隔离上下文，也不自动选择其他账号。登录步骤不做跨平台账号或店铺匹配；只防止同一平台在一次核验期间切换身份。
+
+```json
+{"group":"taobao_tmall","primary_platform":"wxt","platforms":["wxt","dmp","sycm"]}
+```
+
+返回结构化 `group`、`success`、`status`、`message`、`platforms`、`pending_platforms`、`tab_ids`。所有所选平台通过核验时 `success: true`、`status: "ready"`；仅部分成功时为 `partial`，均未成功时为 `action_required`。`pending_platforms` 为主平台尚未就绪而还未尝试的后台。平台结果中的 `identity` 是各自已验证的账号与可用店铺/品牌信息；不会返回 Cookie、令牌或含凭据的跳转 URL。
+
+```json
+{"merchant_group_login":{"group":"douyin","success":true,"status":"ready","message":"所选平台均已就绪","platforms":[{"platform":"douyin_shop","tab_id":"shop-tab","status":"ready","identity":{"accountId":"101","storeId":"201"},"message":"会话已核验并登记"},{"platform":"douyin_compass","tab_id":"compass-tab","status":"ready","identity":{"accountId":"102","storeId":"202"},"message":"会话已核验并登记"},{"platform":"douyin_qianchuan","tab_id":"ads-tab","status":"ready","identity":{"accountId":"103"},"message":"会话已核验并登记"}],"pending_platforms":[],"tab_ids":{"douyin_shop":"shop-tab","douyin_compass":"compass-tab","douyin_qianchuan":"ads-tab"}}}
+```
+
+平台状态：`ready` 可用；`needs_login` 需要登录；`needs_verification` 需要人工验证；`permission_denied` 无权限；`needs_selection` 需要指定标签；`unverified` 当前页面身份无法核验，需完成账号选择或打开支持的后台页面；`error` 页面连接或读取失败。失败不阻止其他关联平台核验，也不会将未核验的平台标为成功。已有成功平台仍可单独使用。
+
+关联页面访问结束后重新核验各成功平台，保存 SSO 可能更新的 Cookie。此工具负责会话建立，不会自动开户、购买服务、批准权限或保证所有账号永久免验证。真实跨平台免扫码能力依赖平台 SSO 和当前账号授权；自动化测试覆盖编排与会话登记，不代表已完成真实账号的一次扫码验收。
+
 在项目管理的 Chrome 中登录目标后台，切到报表页面，再用 `browser_list_tabs` 查找对应的 `tab_id`。
 
 生意参谋、天猫品牌数据引擎、淘宝直播中控台和淘宝联盟两类后台用页面内的淘宝会话检查核对当前账号。抖音罗盘活动大屏、商品榜单、经营首页和商品流量分析用平台会话接口核对当前店铺。飞鸽店铺数据及客服数据页用抖店飞鸽会话核对客服账号及店铺。千川素材分析使用广告账户会话核对当前广告账户及已绑定抖店。小红书蒲公英和灵犀用各自页面的会话接口核对当前账号及相应报表权限。拼多多商家后台和推广中心分别用各自的官网会话核对操作者及当前店铺。未核验身份时返回 `AUTH_UNVERIFIED`。

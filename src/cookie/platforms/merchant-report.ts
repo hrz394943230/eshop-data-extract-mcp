@@ -92,10 +92,23 @@ export async function requireMerchantCookieScope(
   observeCookies?.(current.cookies);
 }
 
+const loginEntries: Partial<Record<import('../../cdp/merchant-platforms.js').MerchantPlatformId, NonNullable<PlatformDef['loginEntry']>>> = {
+  douyin_shop: { group: 'douyin', url: 'https://fxg.jinritemai.com/ffa/g/stock-manage/list' },
+  douyin_compass: { group: 'douyin', url: 'https://compass.jinritemai.com/shop' },
+  douyin_qianchuan: { group: 'douyin', url: 'https://qianchuan.jinritemai.com/data/material-analysis' },
+  sycm: { group: 'taobao_tmall', url: 'https://sycm.taobao.com/portal/home.htm' },
+  taobao_databank: { group: 'taobao_tmall', url: 'https://databank.tmall.com' },
+  taobao_live: { group: 'taobao_tmall', url: 'https://liveplatform.taobao.com/restful/index/live/data/' },
+  taobao_affiliate_merchant: { group: 'taobao_tmall', url: 'https://ad.alimama.com' },
+  taobao_affiliate_partner: { group: 'taobao_tmall', url: 'https://pub.alimama.com/myunion.htm' },
+  taobao_star: { group: 'taobao_tmall', url: 'https://adstar.alimama.com/portal/v2/pages/home/index.htm' },
+};
+
 export const merchantReportPlatforms = merchantPlatformIds.map(id => {
   const definition = merchantDefinition(id);
   const platform: PlatformDef = {
     id,
+    loginEntry: loginEntries[id],
     merchantPage: definition,
     cookieUrls: [...merchantPlatforms[id].origins],
     ...(id === 'sycm' && { merchantRequestUrls: sycmNativeCookieUrls, merchantIdentityCookieNames: ['sn'] }),
