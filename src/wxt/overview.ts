@@ -1,6 +1,6 @@
 import { SOURCE, SCENE_CONFIG, ALL_SCENES, TOOL_VERSION, type SceneKey } from './config.js';
-import { getValidCookie } from '../cookie/manager.js';
 import { fetchSummary } from './api/client.js';
+import { assertReportOutcome, reportSceneError, withWxtReportSession } from './api/cdp-session.js';
 import { summaryToOverviewScene } from './normalize/overview-scene.js';
 import { formatTimestamp, todayLocal } from './utils/time.js';
 import type {
@@ -14,6 +14,7 @@ export interface GetOverviewParams {
   scenes?: string[];
   startDate?: string;
   endDate?: string;
+  tabId?: string;
 }
 
 export async function getOverview(
@@ -29,58 +30,42 @@ export async function getOverview(
     );
   }
 
-  const cookie = await getValidCookie('wxt');
-  const storeName = cookie.accountId.split(':')[0] || cookie.accountId;
+  return withWxtReportSession(params.tabId, async ({ accountId, post }) => {
+    const storeName = accountId.split(':')[0] || accountId;
 
-  const sceneData: Record<string, OverviewSceneData> = {};
-  const byScene: Record<string, SceneOverviewMeta> = {};
-  const errors: SceneError[] = [];
+    const sceneData: Record<string, OverviewSceneData> = {};
+    const byScene: Record<string, SceneOverviewMeta> = {};
+    const errors: SceneError[] = [];
 
-  await Promise.all(
-    scenes.map(async (sceneKey) => {
+    for (const sceneKey of new Set(scenes)) {
       const key = sceneKey as SceneKey;
-      if (!(key in SCENE_CONFIG)) {
+      if (!Object.hasOwn(SCENE_CONFIG, key)) {
         errors.push({ scene: sceneKey, error: `未知场景: ${sceneKey}` });
-        return;
+        continue;
       }
       try {
-        const summary = await fetchSummary(
-          key,
-          cookie.cookieString,
-          cookie.csrfId,
-          startDate,
-          endDate,
-        );
-        sceneData[key] = summaryToOverviewScene(summary, key);
-        byScene[key] = { fetchedAt: formatTimestamp() };
+        const summary = await fetchSummary(key, post, startDate, endDate, true, 'overview');
+        sceneData[key] = summaryToOverviewScene(summary ?? {}, key);
+        byScene[key] = { fetchedAt: formatTimestamp(), ...(summary === undefined && { empty: true }) };
       } catch (err) {
-        errors.push({
-          scene: sceneKey,
-          error: err instanceof Error ? err.message : String(err),
-        });
+        errors.push(reportSceneError(sceneKey, err));
       }
-    }),
-  );
+    }
 
-  if (Object.keys(sceneData).length === 0 && errors.length > 0) {
-    throw new Error(
-      `NO_DATA: 所有场景数据获取失败 - ${errors
-        .map((e) => `${e.scene}: ${e.error}`)
-        .join('; ')}`,
-    );
-  }
+    assertReportOutcome(Object.keys(sceneData).length, errors);
 
-  return {
-    meta: {
-      source: SOURCE,
-      storeName,
-      accountId: cookie.accountId,
-      filters: { scenes, startDate, endDate },
-      byScene,
-      fetchedAt: formatTimestamp(),
-      toolVersion: TOOL_VERSION,
-      errors,
-    },
-    scenes: sceneData,
-  };
+    return {
+      meta: {
+        source: SOURCE,
+        storeName,
+        accountId,
+        filters: { scenes, startDate, endDate },
+        byScene,
+        fetchedAt: formatTimestamp(),
+        toolVersion: TOOL_VERSION,
+        errors,
+      },
+      scenes: sceneData,
+    };
+  });
 }

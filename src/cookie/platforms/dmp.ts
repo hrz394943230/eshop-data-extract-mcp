@@ -1,8 +1,15 @@
 import type { PlatformDef } from '../platform.js';
-import { DMP_API_BASE, DMP_HEADERS_BASE } from '../../dmp/config.js';
+import { DMP_API_BASE } from '../../dmp/config.js';
+import { verifyAlimamaPageCookie } from '../cdp.js';
+
+async function getDmpReportPage() {
+  const { dmpPageDefinition } = await import('../../dmp/api/cdp-session.js');
+  return dmpPageDefinition;
+}
 
 export const dmpPlatform: PlatformDef = {
   id: 'dmp',
+  getReportPage: getDmpReportPage,
   cookieUrls: ['https://dmp.taobao.com'],
   seedUrl: 'https://dmp.taobao.com',
   interactiveRefreshUrl: 'https://dmp.taobao.com',
@@ -18,21 +25,7 @@ export const dmpPlatform: PlatformDef = {
     };
   },
 
-  async checkAccess(cookieString, csrf, tokens) {
-    const url = `${DMP_API_BASE}/api_2/login/loginuserinfo?bizCode=dmp&_tb_token_=${tokens.tbToken}`;
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: {
-        ...DMP_HEADERS_BASE,
-        'X-XSRF-TOKEN': csrf,
-        Cookie: cookieString,
-      },
-    });
-    if (!res.ok) return { valid: false };
-    const data = await res.json();
-    return {
-      valid: !!data?.data,
-      accountId: data?.data?.nick || undefined,
-    };
+  async checkAccess(cookieString, _csrf, _tokens, context) {
+    return verifyAlimamaPageCookie(dmpPlatform, await getDmpReportPage(), cookieString, context);
   },
 };

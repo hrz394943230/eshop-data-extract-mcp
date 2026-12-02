@@ -2,8 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 
 let mockAccessValid = false;
+let mockAccessRequiresVerification = false;
 let mockAccountId = 'test-user';
 
 // 在 import 被测模块前，先 mock 依赖
@@ -13,7 +16,10 @@ vi.mock('./cdp.js', () => ({
   extractCookies: vi.fn(),
   openPage: vi.fn(),
   waitForLogin: vi.fn(),
-  taobaoIsolatedLogin: vi.fn(),
+}));
+
+vi.mock('./taobao-buyer-login.js', () => ({
+  loginTaobaoBuyer: vi.fn(),
 }));
 
 vi.mock('./platform-registry.js', async () => {
@@ -31,12 +37,16 @@ vi.mock('./platform-registry.js', async () => {
           silentRefreshAllowed: true,
           extractCsrf: () => '',
           extractTokens: () => ({}),
-          checkAccess: vi.fn().mockImplementation(() =>
-            Promise.resolve({
+          checkAccess: vi.fn().mockImplementation(async () => {
+            if (mockAccessRequiresVerification) {
+              const { CdpPageError } = await import('../cdp/page-errors.js');
+              throw new CdpPageError('PLATFORM_VERIFICATION');
+            }
+            return {
               valid: mockAccessValid,
               accountId: mockAccessValid ? mockAccountId : undefined,
-            }),
-          ),
+            };
+          }),
         };
       }
       if (id === 'dmp') {
@@ -95,6 +105,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  mockAccessRequiresVerification = false;
   vi.restoreAllMocks();
   vi.resetModules();
   await fs.rm(tmpDir, { recursive: true, force: true });
@@ -183,10 +194,19 @@ describe('cookie 过期场景', () => {
     expect(isCdpAvailable).not.toHaveBeenCalled();
   });
 
+  it('会话需要人工验证时，即使允许交互式刷新也不重开页面', async () => {
+    await writeExpiredCookie();
+    mockAccessRequiresVerification = true;
+    const { isCdpAvailable, openPage } = await import('./cdp.js');
+    vi.mocked(isCdpAvailable).mockResolvedValue(true);
+    const { getValidCookie } = await import('./manager.js');
+    await expect(getValidCookie('wxt',{refresh:'interactive'})).rejects.toMatchObject({code:'PLATFORM_VERIFICATION'});
+    expect(openPage).not.toHaveBeenCalled();
+  });
+
   it('silent 刷新只提取 cookie，不打开页面', async () => {
     await writeExpiredCookie();
     mockAccessValid = true;
-    mockAccountId = 'refreshed-user';
 
     const { isCdpAvailable, extractCookies, openPage } = await import('./cdp.js');
     (isCdpAvailable as any).mockResolvedValue(true);
@@ -208,6 +228,19 @@ describe('cookie 过期场景', () => {
     expect(result!.cookieString).toBe('valid=yes');
     expect(extractCookies).toHaveBeenCalled();
     expect(openPage).not.toHaveBeenCalled();
+  });
+
+  it('既有账号刷新不会为另一个浏览器账号覆写快照', async () => {
+    await writeExpiredCookie();
+    mockAccessValid = true;
+    mockAccountId = 'refreshed-user';
+    const { isCdpAvailable, extractCookies } = await import('./cdp.js');
+    vi.mocked(isCdpAvailable).mockResolvedValue(true);
+    vi.mocked(extractCookies).mockResolvedValue({ cookies: [], cookieString: 'valid=yes', csrfId: 'csrf_valid', tokens: {} });
+    const { refreshCookieViaCdp, loadLatestCookie } = await import('./manager.js');
+    const before = await loadLatestCookie('wxt');
+    await expect(refreshCookieViaCdp('wxt', { mode: 'silent', existingAccountId: 'test-user' })).resolves.toBeNull();
+    await expect(loadLatestCookie('wxt')).resolves.toEqual(before);
   });
 
   it('interactive 刷新允许打开交互式刷新页面', async () => {
@@ -235,6 +268,67 @@ describe('cookie 过期场景', () => {
 });
 
 describe('saveCookie', () => {
+  it('拒绝跨目录的账号或平台名称并保留合法的历史昵称', async () => {
+    const { saveCookie, loadLatestCookie } = await import('./manager.js');
+    const snapshot = { platformId: 'dmp', accountId: '示例 店铺', cookieString: 'fixture=yes', csrfId: '', tokens: {}, cookies: [],
+      updatedAt: '2026-11-28T12:00:00.000Z' };
+    for (const fields of [{ accountId: '店铺/分组' }, { accountId: '店铺\\分组' }, { platformId: 'dmp/other' }]) {
+      await expect(saveCookie({ ...snapshot, ...fields })).rejects.toMatchObject({ code: 'AUTH_UNVERIFIED' });
+    }
+    await expect(fs.access(path.join(tmpDir, 'cookies'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await saveCookie(snapshot);
+    expect(await loadLatestCookie('dmp')).toMatchObject({ accountId: snapshot.accountId });
+  });
+
+  it('跨 MCP 进程的同账号登录保留完整快照，并拒绝旧续签', async () => {
+    const { saveCookie, saveCookieIfUnchanged, loadLatestTaobaoBuyerCookie } = await import('./manager.js');
+    const original = {
+      platformId: 'taobao', accountId: 'test-buyer', authSource: 'tb_login' as const,
+      cookieString: 'unb=100; _m_h5_tk=old', csrfId: '', tokens: { _m_h5_tk: 'old' }, cookies: [],
+      updatedAt: '2026-11-28T12:00:00.000Z',
+    };
+    const renewed = { ...original, cookieString: 'unb=100; _m_h5_tk=renewed', tokens: { _m_h5_tk: 'renewed' } };
+    await saveCookie(original);
+    expect(await saveCookieIfUnchanged(renewed, original)).toBe(true);
+
+    const relogged = {
+      ...original, cookieString: 'unb=100; _m_h5_tk=new', tokens: { _m_h5_tk: 'new' },
+      updatedAt: '2026-11-28T13:00:00.000Z',
+    };
+    const script = `
+      import fs from 'node:fs/promises';
+      import { once } from 'node:events';
+      const rename = fs.rename;
+      fs.rename = async (...args) => {
+        process.stdout.write('staged\\n');
+        for await (const input of process.stdin) break;
+        await rename(...args);
+      };
+      const { saveCookie } = await import(process.argv[1]);
+      await saveCookie(JSON.parse(process.argv[2]));
+    `;
+    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script,
+      new URL('./manager.ts', import.meta.url).href, JSON.stringify(relogged)], {
+      env: { ...process.env, ESHOP_MCP_DATA_DIR: tmpDir }, stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    const exited = once(child, 'exit');
+    try {
+      await Promise.race([
+        once(child.stdout, 'data').then(([chunk]) => expect(String(chunk)).toBe('staged\n')),
+        exited.then(([code]) => { throw new Error(`Cookie writer exited early (${code})`); }),
+      ]);
+      const renewal = saveCookieIfUnchanged({ ...renewed, cookieString: 'unb=100; _m_h5_tk=stale' }, renewed);
+      expect(await loadLatestTaobaoBuyerCookie()).toEqual(renewed);
+      child.stdin.end('continue');
+      expect((await exited)[0]).toBe(0);
+      expect(await renewal).toBe(false);
+    } finally {
+      if (child.exitCode === null) child.kill();
+      await exited.catch(() => {});
+    }
+    expect(await loadLatestTaobaoBuyerCookie()).toEqual(relogged);
+  });
+
   it('保存后能读取，包含 platformId 和 tokens', async () => {
     const { saveCookie, loadLatestCookie } = await import('./manager.js');
 
@@ -308,27 +402,34 @@ describe('淘宝买家 cookie 来源', () => {
     expect(loaded?.authSource).toBe('tb_login');
   });
 
-  it('taobaoLogin 保存的 cookie 标记为 tb_login 来源', async () => {
-    mockAccessValid = true;
-    mockAccountId = 'buyer';
-    const { ensureCdpAvailable, taobaoIsolatedLogin } = await import('./cdp.js');
-    (ensureCdpAvailable as any).mockResolvedValue(true);
-    (taobaoIsolatedLogin as any).mockResolvedValue({
-      cookies: [{ name: 'unb', value: 'buyer', domain: '.taobao.com', path: '/', expires: 0 }],
-      cookieString: 'unb=buyer',
-      tokens: { _m_h5_tk: 'tk' },
+  it('taobaoLogin 保存浏览器核验的买家身份和 tb_login 来源', async () => {
+    const { loginTaobaoBuyer } = await import('./taobao-buyer-login.js');
+    vi.mocked(loginTaobaoBuyer).mockResolvedValueOnce({
+      accountId: 'buyer', cookieString: 'unb=123', tokens: {},
+      cookies: [{ name: 'unb', value: '123', domain: '.taobao.com', path: '/', expires: 0 }],
     });
 
     const { taobaoLogin, loadLatestCookie } = await import('./manager.js');
-    const result = await taobaoLogin();
+    const options = { expectedAccountId: 'buyer', reuseLocalChrome: true };
+    const result = await taobaoLogin(options);
 
-    expect(result.success).toBe(true);
-    const loaded = await loadLatestCookie('taobao');
-    expect(loaded?.authSource).toBe('tb_login');
+    expect(result).toMatchObject({ success: true, accountId: 'buyer' });
+    expect(loginTaobaoBuyer).toHaveBeenCalledWith(expect.objectContaining({ id: 'taobao' }), options);
+    const stored = await loadLatestCookie('taobao');
+    expect(stored).toMatchObject({ authSource: 'tb_login', accountId: 'buyer' });
   });
-});
 
-describe('legacy cookie 兼容', () => {
+  it('需要验证时返回等待状态且不登记新快照', async () => {
+    const { loginTaobaoBuyer } = await import('./taobao-buyer-login.js');
+    const { CdpPageError } = await import('../cdp/page-errors.js');
+    vi.mocked(loginTaobaoBuyer).mockRejectedValueOnce(new CdpPageError('PLATFORM_VERIFICATION'));
+    const { taobaoLogin, loadLatestCookie } = await import('./manager.js');
+    expect(await taobaoLogin()).toMatchObject({
+      success: false, status: 'waiting_for_verification', message: expect.stringContaining('等待人工验证'),
+    });
+    expect(await loadLatestCookie('taobao')).toBeNull();
+  });
+
   it('缺少 platformId 和 tokens 的旧文件能正常读取', async () => {
     const cookiesDir = path.join(tmpDir, 'cookies', 'wxt');
     await fs.mkdir(cookiesDir, { recursive: true });

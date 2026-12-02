@@ -1,34 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-// ─── Mock 依赖 ───
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock('./cdp-proxy.js', () => ({ cdpDmpPost: mockReport }));
 
-vi.mock('../../cookie/manager.js', () => ({
-  getValidCookie: vi.fn().mockResolvedValue({
-    platformId: 'dmp',
-    accountId: 'test-shop',
-    cookieString: 'cookie=abc',
-    csrfId: 'xsrf',
-    tokens: { tbToken: 'tbk' },
-    cookies: [],
-    updatedAt: new Date().toISOString(),
-  }),
-}));
-
-// Mock CDP 代理 — 强制走 apiPost fallback（单元测试不依赖真实 Chrome）
-vi.mock('./cdp-proxy.js', () => ({
-  isCdpReportProxyAvailable: vi.fn().mockResolvedValue(false),
-  cdpPost: vi.fn(),
-}));
-
-const mockFetch = vi.fn();
-vi.stubGlobal('fetch', mockFetch);
-
-// 为 report 的 apiPost 提供 ensureAuth
-function setupAuth() {
-  mockFetch.mockResolvedValueOnce({
-    ok: true,
-    json: () => Promise.resolve({ data: { csrfId: 'test-csrf' }, info: { ok: true } }),
-  });
+function replyToReport(response: { ok: boolean; json(): Promise<{ data: unknown }> }) {
+  mockReport.mockResolvedValueOnce(response.json().then(reply => reply.data));
 }
 
 import {
@@ -37,11 +13,8 @@ import {
   queryCrowdCompare,
 } from './report.js';
 
-import { resetCsrfCache } from './client.js';
-
 beforeEach(() => {
-  mockFetch.mockReset();
-  resetCsrfCache();
+  mockReport.mockReset();
 });
 
 // ═══════════════════════════════════════════════════════
@@ -50,8 +23,7 @@ beforeEach(() => {
 
 describe('queryKeyMetricsCompare', () => {
   it('解析 INDEX_CARD 响应 → my + comp 英文字段名 + 数值解析', async () => {
-    setupAuth();
-    mockFetch.mockResolvedValueOnce({
+    replyToReport({
       ok: true,
       json: () =>
         Promise.resolve({
@@ -83,20 +55,16 @@ describe('queryKeyMetricsCompare', () => {
   });
 
   it('API body 包含正确的 datasetId 和 filterCondition', async () => {
-    setupAuth();
-    mockFetch.mockResolvedValueOnce({
+    replyToReport({
       ok: true,
       json: () => Promise.resolve({ data: { INDEX_CARD: { fields: [], values: [] } }, info: { ok: true } }),
     });
 
     await queryKeyMetricsCompare('111', '222', '2026-04-01', '2026-04-07');
 
-    // 第二个 fetch 调用 = report query
-    const [url, opts] = mockFetch.mock.calls[1];
-    expect(url).toContain('/dataplatform/dataset/report/query.json');
-    expect(opts.method).toBe('POST');
-
-    const body = JSON.parse(opts.body);
+    const [base, path, body] = mockReport.mock.calls[0];
+    expect(base).toBe('https://dmp.advgateway.taobao.com');
+    expect(path).toBe('/dataplatform/dataset/report/query.json');
     expect(body.datasetId).toBe(156);
     expect(body.type).toBe('INDEX_CARD');
 
@@ -110,8 +78,7 @@ describe('queryKeyMetricsCompare', () => {
   });
 
   it('返回无 INDEX_CARD → null', async () => {
-    setupAuth();
-    mockFetch.mockResolvedValueOnce({
+    replyToReport({
       ok: true,
       json: () => Promise.resolve({ data: {}, info: { ok: true } }),
     });
@@ -127,8 +94,7 @@ describe('queryKeyMetricsCompare', () => {
 
 describe('queryPromoSceneCompare', () => {
   it('解析 TABLE 响应 → colNames 英文 + rowNames + data', async () => {
-    setupAuth();
-    mockFetch.mockResolvedValueOnce({
+    replyToReport({
       ok: true,
       json: () =>
         Promise.resolve({
@@ -171,8 +137,7 @@ describe('queryPromoSceneCompare', () => {
   });
 
   it('ds=160 filter/compare 方向正确（filter=竞品, compare=本品）', async () => {
-    setupAuth();
-    mockFetch.mockResolvedValueOnce({
+    replyToReport({
       ok: true,
       json: () =>
         Promise.resolve({ data: { TABLE: { columns: [], rows: [], values: [] } }, info: { ok: true } }),
@@ -180,7 +145,7 @@ describe('queryPromoSceneCompare', () => {
 
     await queryPromoSceneCompare('MY_ID', 'COMP_ID', '2026-04-01', '2026-04-07');
 
-    const body = JSON.parse(mockFetch.mock.calls[1][1].body);
+    const body = mockReport.mock.calls[0][2];
     expect(body.datasetId).toBe(160);
 
     // filter = 竞品
@@ -192,9 +157,28 @@ describe('queryPromoSceneCompare', () => {
     expect(compare[0].values).toEqual(['MY_ID']);
   });
 
+  it.each([
+    { ownCpc: '3', ownSpend: 60, ownDaily: 30 },
+    { ownCpc: '1–2', ownSpend: null, ownDaily: null },
+    { ownCpc: undefined, ownSpend: null, ownDaily: null },
+  ])('按 DS160 主体方向估算花费并保留缺值和真实零转化率（$ownCpc）', async ({ ownCpc, ownSpend, ownDaily }) => {
+    replyToReport({ ok: true, json: async () => ({ data: { TABLE: {
+      columns: [{ cells: [{ field: { id: 6985, name: '点击量' } }] }, { cells: [{ field: { id: 6909, name: '点击单价' } }] }],
+      rows: [{ cells: [{ value: '推广渠道' }] }],
+      values: [[{ value: '10', c_value: '20' }, { value: '2', c_value: ownCpc }]],
+    } }, info: { ok: true } }) });
+    replyToReport({ ok: true, json: async () => ({ data: { INDEX_CARD: {
+      fields: [{ id: 6896, name: '支付转化率' }], values: [{ value: '0', c_value: '12.5%' }],
+    } }, info: { ok: true } }) });
+
+    expect(await queryPromoSceneCompare('111', '222', '2026-04-01', '2026-04-02')).toMatchObject({
+      data: [{ clicks: 10, clicks_comp: 20 }], spend: { my: ownSpend, comp: 20 },
+      avg_daily_spend: { my: ownDaily, comp: 10 }, stat_days: 2, cvr: { my: 0, comp: 12.5 },
+    });
+  });
+
   it('返回无 TABLE → null', async () => {
-    setupAuth();
-    mockFetch.mockResolvedValueOnce({
+    replyToReport({
       ok: true,
       json: () => Promise.resolve({ data: {}, info: { ok: true } }),
     });
@@ -210,8 +194,7 @@ describe('queryPromoSceneCompare', () => {
 
 describe('queryCrowdCompare', () => {
   it('解析人群对比数据', async () => {
-    setupAuth();
-    mockFetch.mockResolvedValueOnce({
+    replyToReport({
       ok: true,
       json: () =>
         Promise.resolve({
@@ -251,8 +234,7 @@ describe('queryCrowdCompare', () => {
   });
 
   it('ds=175 filter/compare 方向正确（filter=本品, compare=竞品）', async () => {
-    setupAuth();
-    mockFetch.mockResolvedValueOnce({
+    replyToReport({
       ok: true,
       json: () =>
         Promise.resolve({ data: { TABLE: { columns: [], rows: [], values: [] } }, info: { ok: true } }),
@@ -260,7 +242,7 @@ describe('queryCrowdCompare', () => {
 
     await queryCrowdCompare('MY_ID', 'COMP_ID', '2026-04-01', '2026-04-07');
 
-    const body = JSON.parse(mockFetch.mock.calls[1][1].body);
+    const body = mockReport.mock.calls[0][2];
     expect(body.datasetId).toBe(175);
 
     // filter = 本品

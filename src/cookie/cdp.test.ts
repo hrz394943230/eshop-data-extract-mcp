@@ -33,6 +33,12 @@ function createMockPageClient() {
     close: vi.fn().mockResolvedValue(undefined),
     Page: {
       bringToFront: mockPageBringToFront,
+      navigate: vi.fn().mockResolvedValue({}),
+    },
+    Runtime: {
+      evaluate: vi.fn().mockImplementation(async ({ expression }: { expression: string }) => ({
+        result: { value: expression.includes('mtop.user.getUserSimple') ? { state: 'verified', accountId: 'buyer-001' } : true },
+      })),
     },
   };
 }
@@ -244,7 +250,7 @@ describe('waitForLogin', () => {
   it('没有默认页面 target 时通过 Browser WebSocket 查询全部 targets', async () => {
     mockBrowserClient.Target.getTargets.mockResolvedValue({
       targetInfos: [
-        { url: 'https://one.alimama.com/index.html?csrfId=browser-level' },
+        { type: 'page', url: 'https://one.alimama.com/index.html?csrfId=browser-level' },
       ],
     });
     cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
@@ -273,7 +279,7 @@ describe('waitForLogin', () => {
   it('检测到已登录页面时返回 csrfId', async () => {
     mockBrowserClient.Target.getTargets.mockResolvedValue({
       targetInfos: [
-        { url: 'https://one.alimama.com/index.html?csrfId=abc123' },
+        { type: 'page', url: 'https://one.alimama.com/index.html?csrfId=abc123' },
       ],
     });
 
@@ -285,7 +291,7 @@ describe('waitForLogin', () => {
   it('已登录但无 csrfId 时返回空字符串', async () => {
     mockBrowserClient.Target.getTargets.mockResolvedValue({
       targetInfos: [
-        { url: 'https://one.alimama.com/index.html' },
+        { type: 'page', url: 'https://one.alimama.com/index.html' },
       ],
     });
 
@@ -318,7 +324,7 @@ describe('waitForLogin', () => {
       if (callCount <= 2) throw new Error('Temporary error');
       mockBrowserClient.Target.getTargets.mockResolvedValue({
         targetInfos: [
-          { url: 'https://one.alimama.com/index.html?csrfId=recovered' },
+          { type: 'page', url: 'https://one.alimama.com/index.html?csrfId=recovered' },
         ],
       });
       return Promise.resolve(mockBrowserClient);
@@ -337,126 +343,3 @@ describe('waitForLogin', () => {
 });
 
 // ────────────────────────────────────────
-// taobaoIsolatedLogin — 淘宝隔离登录
-// ────────────────────────────────────────
-
-describe('taobaoIsolatedLogin', () => {
-  it('登录成功时返回隔离 context 中的买家 cookie，不清理主 profile cookie', async () => {
-    mockPageClient.Network = {
-      enable: vi.fn().mockResolvedValue(undefined),
-      getCookies: vi.fn().mockResolvedValue({
-        cookies: [
-          { name: 'unb', value: '123', domain: '.taobao.com', path: '/', expires: 0 },
-          { name: '_m_h5_tk', value: 'token_abc', domain: '.taobao.com', path: '/', expires: 0 },
-        ],
-      }),
-    } as any;
-
-    mockPageClient.Network.getCookies.mockResolvedValue({
-      cookies: [
-        { name: 'unb', value: '123', domain: '.taobao.com', path: '/', expires: 0 },
-        { name: '_m_h5_tk', value: 'token_abc', domain: '.taobao.com', path: '/', expires: 0 },
-      ],
-    });
-
-    const { taobaoIsolatedLogin } = await import('./cdp.js');
-    const platform = makePlatformDef();
-    const result = await taobaoIsolatedLogin(platform, 60_000);
-
-    expect(result.cookieString).toContain('unb=123');
-    expect(mockBrowserClient.Target.createBrowserContext).toHaveBeenCalled();
-    expect(mockBrowserClient.Target.disposeBrowserContext).toHaveBeenCalledWith(
-      { browserContextId: 'mock-context-id' },
-    );
-    expect(mockBrowserClient.Network.clearBrowserCookies).not.toHaveBeenCalled();
-    expect(mockBrowserClient.Network.setCookie).not.toHaveBeenCalled();
-  });
-
-  it('创建隔离登录 tab 后通过 Page.bringToFront 激活到前台', async () => {
-    mockPageClient.Network = {
-      enable: vi.fn().mockResolvedValue(undefined),
-      getCookies: vi.fn().mockResolvedValue({
-        cookies: [
-          { name: 'unb', value: '1', domain: '.taobao.com', path: '/', expires: 0 },
-          { name: '_m_h5_tk', value: 'tk', domain: '.taobao.com', path: '/', expires: 0 },
-        ],
-      }),
-    } as any;
-    mockPageClient.Network.getCookies.mockResolvedValue({
-      cookies: [
-        { name: 'unb', value: '1', domain: '.taobao.com', path: '/', expires: 0 },
-        { name: '_m_h5_tk', value: 'tk', domain: '.taobao.com', path: '/', expires: 0 },
-      ],
-    });
-
-    const { taobaoIsolatedLogin } = await import('./cdp.js');
-    const platform = makePlatformDef();
-    await taobaoIsolatedLogin(platform, 60_000);
-
-    // 验证 createTarget
-    expect(mockBrowserClient.Target.createTarget).toHaveBeenCalledWith({
-      url: 'https://www.taobao.com',
-      browserContextId: 'mock-context-id',
-    });
-    // 验证 activateAndFocus 连接到该 target
-    expect(cdpConnectFn).toHaveBeenCalledWith({ port: 9222, target: 'mock-target-id' });
-    // 验证 Page.bringToFront 被调用
-    expect(mockPageBringToFront).toHaveBeenCalled();
-  });
-
-  it('浏览器关闭时抛出 USER_CANCELLED 并尝试恢复 cookie', async () => {
-    mockPageClient.Network = {
-      enable: vi.fn().mockResolvedValue(undefined),
-      getCookies: vi.fn().mockRejectedValue(new Error('Session closed')),
-    } as any;
-
-    cdpVersionFn = vi.fn()
-      .mockResolvedValueOnce({ webSocketDebuggerUrl: mockBrowserWebSocketUrl })
-      .mockRejectedValue(new Error('Connection refused'));
-    cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
-      if (opts?.target === mockBrowserWebSocketUrl) {
-        return Promise.resolve(mockBrowserClient);
-      }
-      if (opts?.target) return Promise.resolve(mockPageClient);
-      return Promise.reject(new Error('Connection refused'));
-    });
-
-    const { taobaoIsolatedLogin } = await import('./cdp.js');
-    const platform = makePlatformDef();
-    const promise = taobaoIsolatedLogin(platform, 60_000);
-    const rejection = promise.catch((e: Error) => e);
-
-    for (let i = 0; i < 4; i++) {
-      await vi.advanceTimersByTimeAsync(2000);
-    }
-
-    const error = await rejection;
-    expect(error).toBeInstanceOf(Error);
-    expect(error.message).toContain('USER_CANCELLED');
-    expect(mockBrowserClient.Target.disposeBrowserContext).toHaveBeenCalledWith(
-      { browserContextId: 'mock-context-id' },
-    );
-  });
-
-  it('登录超时时关闭隔离 context 后抛出超时错误', async () => {
-    mockPageClient.Network = {
-      enable: vi.fn().mockResolvedValue(undefined),
-      getCookies: vi.fn().mockResolvedValue({ cookies: [] }),
-    } as any;
-
-    const { taobaoIsolatedLogin } = await import('./cdp.js');
-    const platform = makePlatformDef();
-    const promise = taobaoIsolatedLogin(platform, 5_000);
-    const rejection = promise.catch((e: Error) => e);
-
-    await vi.advanceTimersByTimeAsync(6_000);
-
-    const error = await rejection;
-    expect(error).toBeInstanceOf(Error);
-    expect(error.message).toContain('登录超时');
-
-    expect(mockBrowserClient.Target.disposeBrowserContext).toHaveBeenCalledWith(
-      { browserContextId: 'mock-context-id' },
-    );
-  });
-});

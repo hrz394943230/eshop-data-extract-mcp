@@ -8,17 +8,15 @@
  * 认证：Cookie + _tb_token_ + csrfId（从 loginuserinfo 动态获取）
  */
 
-import { REQUEST_TIMEOUT, MAX_CONCURRENCY } from '../../config.js';
 import {
   DMP_API_BASE,
   DMP_GW_BASE,
-  DMP_HEADERS_BASE,
 } from '../config.js';
-import { RateLimiter } from '../../wxt/api/rate-limiter.js';
-import { getValidCookie } from '../../cookie/manager.js';
+import { cdpDmpGet, cdpDmpPost } from './cdp-proxy.js';
+import { fetchDmpPage } from './cdp-session.js';
+import { CdpPageError } from '../../cdp/page-errors.js';
+import { assertDmpReportScopeId, readDmpReportDate, readSpuReportId } from './report-values.js';
 import type {
-  DmpResponse,
-  DmpUserInfo,
   ShopCategory1,
   ShopItemsPage,
   ItemInfo,
@@ -37,166 +35,192 @@ import type {
   CompeteDiagnoseData,
 } from './types.js';
 
-const limiter = new RateLimiter(MAX_CONCURRENCY);
-
-// ─── csrfId 缓存（进程内单例） ───
-
-let cachedCsrfId: string | null = null;
-
-/**
- * 获取 DMP cookie + ensureAuth（确保 csrfId 已获取）。
- * 返回 { cookieString, tbToken, csrfId }
- */
-export async function getDmpAuth(): Promise<{
-  cookieString: string;
-  tbToken: string;
-  csrfId: string;
-  xsrfToken: string;
-}> {
-  const cookie = await getValidCookie('dmp');
-  const tbToken = cookie.tokens?.tbToken ?? '';
-  const xsrfToken = cookie.csrfId ?? '';
-
-  if (!cachedCsrfId) {
-    // 首次请求：从 loginuserinfo 获取 csrfId
-    const params = new URLSearchParams({ bizCode: 'dmp' });
-    if (tbToken) params.set('_tb_token_', tbToken);
-    const url = `${DMP_API_BASE}/api_2/login/loginuserinfo?${params}`;
-
-    const res = await fetch(url, {
-      headers: {
-        ...DMP_HEADERS_BASE,
-        'X-XSRF-TOKEN': xsrfToken,
-        Cookie: cookie.cookieString,
-      },
-    });
-    if (!res.ok) throw new Error(`DMP loginuserinfo HTTP ${res.status}`);
-    const json = (await res.json()) as DmpResponse<DmpUserInfo>;
-    if (!json.data?.csrfId) {
-      throw new Error('DMP loginuserinfo: 无法获取 csrfId，登录态可能已失效');
-    }
-    cachedCsrfId = json.data.csrfId;
-  }
-
-  return {
-    cookieString: cookie.cookieString,
-    tbToken,
-    csrfId: cachedCsrfId,
-    xsrfToken,
-  };
-}
-
-/** 重置认证缓存（cookie 刷新后调用） */
-export function resetCsrfCache(): void {
-  cachedCsrfId = null;
-  cachedMaxDate = null;
-}
-
-// ─── 通用请求 ───
-
-function buildAuthParams(tbToken: string, csrfId: string): Record<string, string> {
-  const p: Record<string, string> = { bizCode: 'dmp' };
-  if (tbToken) p._tb_token_ = tbToken;
-  if (csrfId) {
-    p._csrf = csrfId;
-    p.csrfId = csrfId;
-  }
-  return p;
-}
-
-export async function apiGet<T>(
+export function apiGet<T>(
   base: string,
   path: string,
   extraParams: Record<string, string | number> = {},
 ): Promise<T> {
-  const { cookieString, tbToken, csrfId, xsrfToken } = await getDmpAuth();
-  const authParams = buildAuthParams(tbToken, csrfId);
-  const params = new URLSearchParams(
-    Object.fromEntries(
-      Object.entries({ ...authParams, ...extraParams }).map(([k, v]) => [k, String(v)]),
-    ),
-  );
-  const url = `${base}${path}?${params}`;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-
-  try {
-    const res = await limiter.run(() =>
-      fetch(url, {
-        headers: {
-          ...DMP_HEADERS_BASE,
-          'X-XSRF-TOKEN': xsrfToken,
-          Cookie: cookieString,
-        },
-        signal: controller.signal,
-      }),
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    const json = (await res.json()) as DmpResponse<T>;
-    if (json.info && json.info.ok === false) {
-      throw new Error(
-        `DMP API error: ${json.info.message || json.info.code || 'unknown'} (${path})`,
-      );
-    }
-    return json.data as T;
-  } finally {
-    clearTimeout(timer);
-  }
+  return cdpDmpGet<T>(base, path, extraParams);
 }
 
-export async function apiPost<T>(
+export function apiPost<T>(
   base: string,
   path: string,
   body: Record<string, unknown>,
   extraParams: Record<string, string | number> = {},
 ): Promise<T> {
-  const { cookieString, tbToken, csrfId, xsrfToken } = await getDmpAuth();
-  const authParams = buildAuthParams(tbToken, csrfId);
-  const params = new URLSearchParams(
-    Object.fromEntries(
-      Object.entries({ ...authParams, ...extraParams }).map(([k, v]) => [k, String(v)]),
-    ),
-  );
-  const url = `${base}${path}?${params}`;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-
-  try {
-    const res = await limiter.run(() =>
-      fetch(url, {
-        method: 'POST',
-        headers: {
-          ...DMP_HEADERS_BASE,
-          'Content-Type': 'application/json',
-          'X-XSRF-TOKEN': xsrfToken,
-          Cookie: cookieString,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      }),
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    const json = (await res.json()) as DmpResponse<T>;
-    if (json.info && json.info.ok === false) {
-      throw new Error(
-        `DMP API error: ${json.info.message || json.info.code || 'unknown'} (${path})`,
-      );
-    }
-    return json.data as T;
-  } finally {
-    clearTimeout(timer);
-  }
+  return cdpDmpPost<T>(base, path, body, extraParams);
 }
 
 // ─── 店铺 API ───
 
-export async function listShopCategories(): Promise<ShopCategory1[]> {
-  return apiGet<ShopCategory1[]>(DMP_GW_BASE, '/api/dmp/shop/std/cate', {
-    cateModel: 2,
-    filterModel: 0,
+function getReportLatestDate(base: string, path: string): Promise<[reported: unknown, iso: unknown]> {
+  return fetchDmpPage({ base, path, method: 'GET',
+    projectData(data) {
+      const reported = data && typeof data === 'object' && 'maxDate' in data ? data.maxDate : null;
+      const date = typeof reported === 'string' ? reported : Number.isSafeInteger(reported) ? String(reported) : null;
+      const iso = date?.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') ?? null;
+      return [date, iso];
+    },
   });
+}
+
+export function getShopOverviewLatestDate() {
+  return getReportLatestDate(DMP_GW_BASE, '/api/goods/shop/dateRange');
+}
+
+export function getShopLeafCategoryLatestDate() {
+  return getReportLatestDate(DMP_API_BASE, '/api_2/goods/line/dateRange');
+}
+
+const shopOverviewFields = [
+  'itemCount', 'gmv', 'ipv', 'paidCvr', 'itemCountGrowthRate', 'gmvGrowthRate', 'ipvGrowthRate', 'paidCvrGrowthRate',
+  'newCount', 'newGmvContriRate', 'potentialCount', 'potentialGmvContriRate',
+  'hotCount', 'hotGmvContriRate', 'tailCount', 'tailGmvContriRate',
+] as const;
+
+type ShopOverviewData = [empty: boolean, metrics: Record<string, unknown>] | null;
+
+function assertShopReportScope(report: Record<string, unknown>, endDate: string, period: number, storeId?: string) {
+  if (storeId !== undefined) {
+    const expectedStoreId = readSpuReportId(storeId) ?? storeId;
+    assertDmpReportScopeId(report.shopId, expectedStoreId);
+    assertDmpReportScopeId(report.storeId, expectedStoreId);
+  }
+  if ((report.endDate != null && String(report.endDate).replaceAll('-', '') !== endDate.replaceAll('-', '')) ||
+      (report.period != null && String(report.period) !== String(period))) throw new CdpPageError('REPORT_FILTER_INVALID');
+}
+
+export function getShopOverview(endDate: string, period: number, storeId: string, peer = false): Promise<ShopOverviewData> {
+  return fetchDmpPage({ base: DMP_GW_BASE, path: '/api/goods/shop/v3/overview', method: 'GET',
+    params: { endDate, period, benchmark: peer ? 1 : 0 },
+    projectData(data): ShopOverviewData {
+      if (data === null) return null;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new CdpPageError('PAGE_READ_FAILED');
+      const report = data as Record<string, unknown>;
+      assertShopReportScope(report, endDate, period, peer ? undefined : storeId);
+      // Select the displayed peer value before filtering credentials, so a redaction cannot trigger a fallback to the exact value.
+      const metrics = peer ? { itemCount: report.itemCount, ipv: report.generalizedIpv ?? report.ipv,
+        paidCvr: report.generalizedPaidCvr ?? report.paidCvr }
+        : Object.fromEntries(shopOverviewFields.map(key => [key, report[key]]));
+      return [Object.keys(report).length === 0, metrics];
+    },
+  });
+}
+
+export function getShopLeafCategoryPage(params: {
+  endDate: string;
+  period: number;
+  page: number;
+  pageSize: number;
+  orderIndicator?: string;
+  orderType?: 'asc' | 'desc';
+}, storeId: string): Promise<[list: unknown[] | null, total: number | null]> {
+  return fetchDmpPage({ base: DMP_GW_BASE, path: '/api/goods/cate/list', method: 'GET', params,
+    projectData(data) {
+      if (data === null) return [null, null];
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new CdpPageError('PAGE_READ_FAILED');
+      const report = data as Record<string, unknown>;
+      const { list = null, pager = null } = report;
+      if (list !== null && !Array.isArray(list)) throw new CdpPageError('PAGE_READ_FAILED');
+      if (pager !== null && (typeof pager !== 'object' || Array.isArray(pager))) throw new CdpPageError('PAGE_READ_FAILED');
+      const pageEchoes = pager ? [report, pager as Record<string, unknown>] : [report];
+      const expected = { page: params.page, currentPage: params.page, pageSize: params.pageSize,
+        orderIndicator: params.orderIndicator, orderType: params.orderType };
+      for (const echo of pageEchoes) {
+        assertShopReportScope(echo, params.endDate, params.period, storeId);
+        for (const [key, value] of Object.entries(expected)) {
+          if (value !== undefined && echo[key] != null && String(echo[key]) !== String(value)) {
+            throw new CdpPageError('REPORT_FILTER_INVALID');
+          }
+        }
+      }
+      const total = pager && 'total' in pager ? pager.total : null;
+      if (total !== null && (typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0)) {
+        throw new CdpPageError('PAGE_READ_FAILED');
+      }
+      return [list, total];
+    },
+  });
+}
+
+type LeafCategoryScope = { cateId: string; endDate: string; period: number };
+
+function assertLeafCategoryScope(report: Record<string, unknown>, scope: LeafCategoryScope, storeId: string) {
+  const expectedCategory = readSpuReportId(scope.cateId) ?? scope.cateId;
+  for (const value of [report.cateId, report.leafCateId, report.categoryId]) assertDmpReportScopeId(value, expectedCategory);
+  assertShopReportScope(report, scope.endDate, scope.period, storeId);
+}
+
+export function getLeafCategoryOverview(scope: LeafCategoryScope, storeId: string): Promise<ShopOverviewData> {
+  return fetchDmpPage({ base: DMP_API_BASE, path: '/api_2/goods/cate/overview', method: 'GET', params: scope,
+    projectData(data): ShopOverviewData {
+      if (data === null) return null;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new CdpPageError('PAGE_READ_FAILED');
+      const report = data as Record<string, unknown>;
+      assertLeafCategoryScope(report, scope, storeId);
+      return [Object.keys(report).length === 0, report];
+    },
+  });
+}
+
+export function getLeafCategoryPriceBands(categoryId: string): Promise<unknown> {
+  return apiGet(DMP_API_BASE, '/api_2/goods/shop/cate/priceLevel', { leafCateId: categoryId });
+}
+
+export function getLeafCategoryGrowthStages(scope: LeafCategoryScope, priceLevels: string[], storeId: string): Promise<unknown> {
+  return fetchDmpPage({ base: DMP_API_BASE, path: '/api_2/goods/cate/growStage/list', method: 'GET',
+    params: { ...scope, priceLevels: priceLevels.join(',') }, includeEmptyParams: true,
+    projectData(data) {
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        assertLeafCategoryScope(data as Record<string, unknown>, scope, storeId);
+      }
+      return data;
+    },
+  });
+}
+
+export function getLeafCategoryPriceTrend(scope: LeafCategoryScope, indicatorType: 1 | 2, storeId: string): Promise<unknown> {
+  return fetchDmpPage({ base: DMP_API_BASE, path: '/api_2/goods/cate/priceLevel/trend', method: 'GET',
+    params: { leafCateId: scope.cateId, endDate: scope.endDate, period: scope.period, indicatorType },
+    projectData(data) {
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        const report = data as Record<string, unknown>;
+        assertLeafCategoryScope(report, scope, storeId);
+        if (report.indicatorType != null && String(report.indicatorType) !== String(indicatorType)) {
+          throw new CdpPageError('REPORT_FILTER_INVALID');
+        }
+      }
+      return data;
+    },
+  });
+}
+
+export function getLeafCategoryChannelAnalysis(scope: {
+  categoryId: string;
+  startDate: string;
+  endDate: string;
+  attributionModel: 1 | 2;
+  attributionDays: 1 | 3 | 7 | 15 | 30;
+}): Promise<Array<Record<string, unknown> | null> | null> {
+  const fields = ['product', 'cost', 'impression', 'click', 'cart_rate', 'dl_rate', 'roi', 'cart_cost', 'click_cost'];
+  return fetchDmpPage({ base: DMP_API_BASE, path: '/api_2/shop/mta/member/value/diff', method: 'GET',
+    params: { sceneLevel: 1, diffType: 2, diffValue: scope.categoryId, startDate: scope.startDate, endDate: scope.endDate,
+      attrModel: scope.attributionModel, effDays: scope.attributionDays },
+    projectData(data) {
+      if (data === null) return null;
+      if (!Array.isArray(data)) throw new CdpPageError('PAGE_READ_FAILED');
+      return data.map(row => {
+        if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+        return Object.fromEntries(fields.map(field => [field, row[field]]));
+      });
+    },
+  });
+}
+
+export function listShopCategories<T = ShopCategory1[]>(projectData?: (data: unknown) => T): Promise<T> {
+  return fetchDmpPage({ base: DMP_GW_BASE, path: '/api/dmp/shop/std/cate', method: 'GET',
+    params: { cateModel: 2, filterModel: 0 }, projectData });
 }
 
 export async function listShopItems(opts: {
@@ -214,8 +238,9 @@ export async function listShopItems(opts: {
 } = {}): Promise<ShopItemsPage> {
   const endDate = opts.endDate || await resolveEndDate();
   const beginDate = opts.beginDate || (() => {
-    const d = new Date(endDate);
-    d.setDate(d.getDate() - 180);
+    const d = new Date(readDmpReportDate(endDate)?.date ?? endDate);
+    if (!Number.isFinite(d.getTime())) throw new CdpPageError('REPORT_FILTER_INVALID');
+    d.setUTCDate(d.getUTCDate() - 180);
     return d.toISOString().split('T')[0];
   })();
 
@@ -238,10 +263,24 @@ export async function listShopItems(opts: {
 
 // ─── 商品 API ───
 
-export async function getItemInfo(itemId?: string): Promise<ItemInfo> {
+export function readDmpItemCard<T>(itemId?: string, expectedItemId?: string, projectData?: (data: unknown) => unknown): Promise<T> {
   const params: Record<string, string | number> = { scene: 1 };
   if (itemId) params.itemId = itemId;
-  return apiGet<ItemInfo>(DMP_GW_BASE, '/api/goods/item/info', params);
+  return fetchDmpPage<T>({ base: DMP_GW_BASE, path: '/api/goods/item/info', method: 'GET', params, expectedItemId,
+    projectData(data) {
+      const expected = itemId && readSpuReportId(itemId);
+      if (expected && data && typeof data === 'object' && !Array.isArray(data)) {
+        const row = data as Record<string, unknown>;
+        assertDmpReportScopeId(row.id, expected);
+        assertDmpReportScopeId(row.itemId, expected);
+      }
+      return projectData ? projectData(data) : data;
+    },
+  });
+}
+
+export function getItemInfo(itemId?: string): Promise<ItemInfo> {
+  return readDmpItemCard(itemId);
 }
 
 export async function getItemLabels(itemId: string): Promise<ItemLabelsData> {
@@ -258,28 +297,19 @@ export async function getLatestDate(sceneCode = 'goodsSpuCompete'): Promise<Late
   return apiGet<LatestDateData>(DMP_API_BASE, '/api_2/latestDay', { sceneCode });
 }
 
-/** 缓存最新可用日期（避免每次 API 调用都请求一次） */
-let cachedMaxDate: string | null = null;
-
-/**
- * 获取最新可用数据日期（有缓存）。
- * DMP 数据有 T+1 延迟，直接用今天会返回空数据。
- */
+/** 数据可用日期随店铺会话变化，避免进程级日期缓存跨账号复用。 */
 export async function resolveEndDate(endDate?: string): Promise<string> {
   if (endDate) return endDate;
-  if (cachedMaxDate) return cachedMaxDate;
   try {
-    const res = await getLatestDate();
-    cachedMaxDate = (res as any).maxDate || (res as any).latestDate || null;
-  } catch {
-    // fallback: 昨天
+    const result = await getLatestDate();
+    const latest = readDmpReportDate(result) ?? readDmpReportDate(result?.maxDate) ?? readDmpReportDate(result?.latestDate);
+    if (latest) return latest.reported;
+  } catch (error) {
+    if (error instanceof CdpPageError && error.code !== 'PAGE_READ_FAILED') throw error;
   }
-  if (!cachedMaxDate) {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    cachedMaxDate = d.toISOString().split('T')[0];
-  }
-  return cachedMaxDate;
+  const yesterday = new Date();
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  return yesterday.toISOString().split('T')[0];
 }
 
 export async function getDateRange(): Promise<DateRangeData> {

@@ -11,7 +11,6 @@ const runtimeEvaluate = vi.fn();
 const pageNavigate = vi.fn();
 const loadEventFired = vi.fn();
 const loadLatestTaobaoBuyerCookie = vi.fn();
-const checkAccess = vi.fn();
 
 vi.mock('../cookie/cdp.js', () => ({
   ensureCdpAvailable: vi.fn().mockResolvedValue(true),
@@ -30,12 +29,6 @@ vi.mock('../cookie/cdp.js', () => ({
 
 vi.mock('../cookie/manager.js', () => ({
   loadLatestTaobaoBuyerCookie,
-}));
-
-vi.mock('../cookie/platform-registry.js', () => ({
-  getPlatform: vi.fn(() => ({
-    checkAccess,
-  })),
 }));
 
 vi.mock('chrome-remote-interface', () => {
@@ -70,10 +63,11 @@ vi.mock('chrome-remote-interface', () => {
       close: rootClose,
     };
   });
-  CDP.Version = vi.fn().mockResolvedValue({
-    webSocketDebuggerUrl: 'ws://browser',
-  });
-  return { default: CDP };
+  return {
+    default: Object.assign(CDP, {
+      Version: vi.fn().mockResolvedValue({ webSocketDebuggerUrl: 'ws://browser' }),
+    }),
+  };
 });
 
 const { ensureWorkerTab, disposeWorkerTab } = await import('./session.js');
@@ -88,14 +82,12 @@ beforeEach(async () => {
   disposeBrowserContext.mockReset().mockResolvedValue({});
   createTarget.mockReset().mockResolvedValue({ targetId: 'target-1' });
   setCookies.mockReset().mockResolvedValue({});
-  runtimeEvaluate
-    .mockReset()
-    .mockResolvedValue({ result: { value: true } })
-    .mockResolvedValueOnce({ result: { value: false } })
-    .mockResolvedValueOnce({ result: { value: true } });
+  runtimeEvaluate.mockReset().mockImplementation(async ({ expression }: { expression: string }) => ({
+    result: { value: expression.includes('mtop.user.getUserSimple') ?
+      { state: 'verified', accountId: 'buyer' } : true },
+  }));
   pageNavigate.mockReset().mockResolvedValue({});
   loadEventFired.mockReset().mockResolvedValue({});
-  checkAccess.mockReset().mockResolvedValue({ valid: true, accountId: 'buyer' });
   loadLatestTaobaoBuyerCookie.mockReset().mockResolvedValue({
     platformId: 'taobao',
     accountId: 'buyer',
@@ -133,7 +125,9 @@ describe('ensureWorkerTab', () => {
       browserContextId: 'ctx-1',
     });
     expect(loadLatestTaobaoBuyerCookie).toHaveBeenCalledOnce();
-    expect(checkAccess).toHaveBeenCalledWith('unb=buyer; _m_h5_tk=tk_1', '', { _m_h5_tk: 'tk_1' });
+    expect(runtimeEvaluate).toHaveBeenCalledWith(expect.objectContaining({
+      expression: expect.stringContaining('mtop.user.getUserSimple'), awaitPromise: true,
+    }));
     expect(setCookies).toHaveBeenCalledWith({
       cookies: [
         {
@@ -156,6 +150,15 @@ describe('ensureWorkerTab', () => {
     expect(session.browserContextId).toBe('ctx-1');
   });
 
+  it.each(['location','identity'] as const)('已有工作页的 %s 要求人工验证时保留当前页', async source => {
+    await ensureWorkerTab();
+    runtimeEvaluate.mockResolvedValueOnce({result:{value:source === 'location' ? 'verification' : true}});
+    if (source === 'identity') runtimeEvaluate.mockResolvedValueOnce({result:{value:{state:'verification'}}});
+    await expect(ensureWorkerTab()).rejects.toMatchObject({code:'PLATFORM_VERIFICATION'});
+    expect(createTarget).toHaveBeenCalledOnce();
+    expect(disposeBrowserContext).not.toHaveBeenCalled();
+  });
+
   it('淘宝买家 cookie 不可用时快速抛 AUTH_EXPIRED，而不是打开商家账号页面挂起', async () => {
     loadLatestTaobaoBuyerCookie.mockResolvedValue(null);
 
@@ -164,6 +167,71 @@ describe('ensureWorkerTab', () => {
     } satisfies Partial<TaobaoError>);
     expect(createTarget).not.toHaveBeenCalled();
     expect(pageNavigate).not.toHaveBeenCalled();
+    expect(createBrowserContext).not.toHaveBeenCalled();
+  });
+
+  it('买家切换后关闭旧工作页，并用最新 tb_login 快照建立隔离会话', async () => {
+    const original = await ensureWorkerTab();
+    expect(await ensureWorkerTab()).toBe(original);
+
+    const secondBuyer = {
+      accountId: 'other-buyer',
+      updatedAt: '2026-11-28T12:00:00.000Z',
+      cookieString: 'unb=200; _m_h5_tk=tk_2',
+      tokens: { _m_h5_tk: 'tk_2' },
+      cookies: [{ name: 'unb', value: '200', domain: '.taobao.com', path: '/', expires: 0 }],
+    };
+    loadLatestTaobaoBuyerCookie.mockResolvedValue(secondBuyer);
+    runtimeEvaluate.mockImplementation(async ({ expression }: { expression: string }) => ({
+      result: { value: expression.includes('mtop.user.getUserSimple') ?
+        { state: 'verified', accountId: 'other-buyer' } : true },
+    }));
+    createBrowserContext.mockResolvedValue({ browserContextId: 'ctx-2' });
+    const [firstCall, secondCall] = await Promise.all([ensureWorkerTab(), ensureWorkerTab()]);
+
+    expect(firstCall).toBe(secondCall);
+    expect(firstCall.browserContextId).toBe('ctx-2');
+    expect(createBrowserContext).toHaveBeenCalledTimes(2);
+    expect(disposeBrowserContext).toHaveBeenCalledWith({ browserContextId: 'ctx-1' });
+    expect(setCookies).toHaveBeenLastCalledWith({
+      browserContextId: 'ctx-2',
+      cookies: [{ name: 'unb', value: '200', domain: '.taobao.com', path: '/' }],
+    });
+  });
+
+  it('无法创建隔离上下文时不会将买家凭据注入默认 Chrome 会话', async () => {
+    createBrowserContext.mockResolvedValue({});
+
+    await expect(ensureWorkerTab()).rejects.toMatchObject({ code: 'NETWORK' });
+    expect(setCookies).not.toHaveBeenCalled();
+    expect(createTarget).not.toHaveBeenCalled();
+  });
+
+  it('迟到的旧快照不会替换更新请求已选定的买家', async () => {
+    const older = await loadLatestTaobaoBuyerCookie();
+    const newer = { ...older, accountId: 'new-buyer', updatedAt: '2026-11-28T14:00:00.000Z' };
+    runtimeEvaluate.mockImplementation(async ({ expression }: { expression: string }) => ({
+      result: { value: expression.includes('mtop.user.getUserSimple') ?
+        { state: 'verified', accountId: 'new-buyer' } : true },
+    }));
+    let release!: (snapshot: typeof older) => void;
+    const readOld = new Promise(resolve => { release = resolve; });
+    loadLatestTaobaoBuyerCookie.mockResolvedValue(newer).mockReturnValueOnce(readOld);
+
+    const pending = ensureWorkerTab();
+    const current = await ensureWorkerTab();
+    release(older);
+    expect(await pending).toBe(current);
+    expect(createBrowserContext).toHaveBeenCalledOnce();
+    expect(disposeBrowserContext).not.toHaveBeenCalled();
+  });
+
+  it('隔离工作页识别到另一个买家时拒绝取数并清理上下文', async () => {
+    runtimeEvaluate.mockImplementation(async ({ expression }: { expression: string }) => ({
+      result: { value: expression.includes('mtop.user.getUserSimple') ?
+        { state: 'verified', accountId: 'switched-buyer' } : true },
+    }));
+    await expect(ensureWorkerTab()).rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' });
     expect(disposeBrowserContext).toHaveBeenCalledWith({ browserContextId: 'ctx-1' });
   });
 });

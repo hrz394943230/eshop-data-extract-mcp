@@ -4,17 +4,14 @@
  * 基于 dmp-product-scout-mcp-requirements.md 5.1-5.6 要求，
  * 验证每个工具返回的字段满足 skill 层选品分析链。
  *
- * 门控：需要有效的 DMP cookie。
- * 如果 cookie 无效或不存在，整组测试自动跳过。
+ * 门控：设置 ESHOP_MCP_RUN_DMP_E2E=true 并准备有效的 DMP 登录会话。
  *
- * 运行: npx vitest run src/dmp/dmp.integration.test.ts
+ * 运行: ESHOP_MCP_RUN_DMP_E2E=true npx vitest run src/dmp/dmp.integration.test.ts
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
-import { getValidCookie } from '../cookie/manager.js';
+import { beforeAll, describe, it, expect } from 'vitest';
+import { withDmpReportPage } from './api/cdp-session.js';
 import {
-  getDmpAuth,
-  resetCsrfCache,
   listShopCategories,
   listShopItems,
   getItemInfo,
@@ -40,18 +37,7 @@ const TIMEOUT = 30_000;
 
 // ─── 门控 ───
 
-let hasCookie = false;
-
-const runDmpE2e = process.env.ESHOP_MCP_RUN_DMP_E2E !== 'false';
-
-try {
-  const cookie = await getValidCookie('dmp');
-  hasCookie = !!cookie?.cookieString;
-} catch {
-  hasCookie = false;
-}
-
-const describeIf = (runDmpE2e && hasCookie) ? describe : describe.skip;
+const runDmpE2e = process.env.ESHOP_MCP_RUN_DMP_E2E === 'true';
 
 // ─── 测试上下文 ───
 
@@ -61,19 +47,15 @@ let benchmarkId: number;
 let latestDate: string;
 let leafCateId: number;
 
-describeIf('DMP 需求覆盖集成测试', () => {
-  beforeAll(() => {
-    resetCsrfCache();
-  });
-
+describe.runIf(runDmpE2e)('DMP 需求覆盖集成测试', () => {
+  beforeAll(async () => {
+    await withDmpReportPage(async () => {});
+  }, TIMEOUT);
   // ═══════════════════════════════════════════════════════════
   // 基础设施：认证 + 日期
   // ═══════════════════════════════════════════════════════════
 
   it('认证 + 获取最新数据日期', async () => {
-    const auth = await getDmpAuth();
-    expect(auth.csrfId).toBeTruthy();
-
     const res = await getLatestDate();
     latestDate = (res as any).maxDate || (res as any).latestDate || new Date().toISOString().split('T')[0];
     console.log(`  latestDate: ${latestDate}`);

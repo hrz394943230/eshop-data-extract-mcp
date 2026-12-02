@@ -6,8 +6,8 @@ import {
   PLAN_COLUMNS,
   type SceneKey,
 } from './config.js';
-import { getValidCookie } from '../cookie/manager.js';
 import { fetchPlans } from './api/client.js';
+import { assertReportOutcome, reportSceneError, withWxtReportSession } from './api/cdp-session.js';
 import { campaignToPlanRow } from './normalize/plan-row.js';
 import { formatTimestamp, todayLocal } from './utils/time.js';
 import type {
@@ -23,6 +23,7 @@ export interface GetPlansParams {
   endDate?: string;
   statusList?: string[];
   itemIds?: string[];
+  tabId?: string;
 }
 
 export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult> {
@@ -39,70 +40,53 @@ export async function getPlans(params: GetPlansParams = {}): Promise<PlansResult
     );
   }
 
-  const cookie = await getValidCookie('wxt');
-  const storeName = cookie.accountId.split(':')[0] || cookie.accountId;
+  return withWxtReportSession(params.tabId, async ({ accountId, post }) => {
+    const storeName = accountId.split(':')[0] || accountId;
 
-  const allRows: PlanRow[] = [];
-  const byScene: Record<string, ScenePlansMeta> = {};
-  const errors: SceneError[] = [];
+    const allRows: PlanRow[] = [];
+    const byScene: Record<string, ScenePlansMeta> = {};
+    const errors: SceneError[] = [];
 
-  await Promise.all(
-    scenes.map(async (sceneKey) => {
+    for (const sceneKey of new Set(scenes)) {
       const key = sceneKey as SceneKey;
-      if (!(key in SCENE_CONFIG)) {
+      if (!Object.hasOwn(SCENE_CONFIG, key)) {
         errors.push({ scene: sceneKey, error: `未知场景: ${sceneKey}` });
-        return;
+        continue;
       }
       try {
-        const { items, totalCount } = await fetchPlans(
-          key,
-          cookie.cookieString,
-          cookie.csrfId,
-          startDate,
-          endDate,
-          statusList,
-        );
+        const { items, totalCount } = await fetchPlans(key, post, startDate, endDate, statusList);
         const rows = items
           .map((c) => campaignToPlanRow(c, key))
           .filter((row) => !itemIdSet || itemIdSet.has(row.item_id));
         allRows.push(...rows);
         byScene[key] = { totalCount, fetchedCount: rows.length };
       } catch (err) {
-        errors.push({
-          scene: sceneKey,
-          error: err instanceof Error ? err.message : String(err),
-        });
+        errors.push(reportSceneError(sceneKey, err));
       }
-    }),
-  );
+    }
 
-  if (Object.keys(byScene).length === 0 && errors.length > 0) {
-    throw new Error(
-      `NO_DATA: 所有场景数据获取失败 - ${errors
-        .map((e) => `${e.scene}: ${e.error}`)
-        .join('; ')}`,
-    );
-  }
+    assertReportOutcome(Object.keys(byScene).length, errors);
 
-  return {
-    meta: {
-      source: SOURCE,
-      storeName,
-      accountId: cookie.accountId,
-      filters: {
-        scenes,
-        startDate,
-        endDate,
-        statusList,
-        ...(itemIds?.length ? { itemIds } : {}),
+    return {
+      meta: {
+        source: SOURCE,
+        storeName,
+        accountId,
+        filters: {
+          scenes,
+          startDate,
+          endDate,
+          statusList,
+          ...(itemIds?.length ? { itemIds } : {}),
+        },
+        byScene,
+        columns: PLAN_COLUMNS,
+        loadSnippet: "df = pd.DataFrame(json.load(open('保存路径见 [TRUNCATED] 提示'))['rows'])",
+        fetchedAt: formatTimestamp(),
+        toolVersion: TOOL_VERSION,
+        errors,
       },
-      byScene,
-      columns: PLAN_COLUMNS,
-      loadSnippet: "df = pd.DataFrame(json.load(open('保存路径见 [TRUNCATED] 提示'))['rows'])",
-      fetchedAt: formatTimestamp(),
-      toolVersion: TOOL_VERSION,
-      errors,
-    },
-    rows: allRows,
-  };
+      rows: allRows,
+    };
+  });
 }
