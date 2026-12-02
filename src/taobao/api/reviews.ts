@@ -2,12 +2,11 @@
  * 淘宝商品评价 API
  *
  * 淘宝 PC 商品页当前通过 mtop.taobao.rate.detaillist.get v6 获取评价。
- * 本文件集中维护请求参数、响应解析和分页；Node/CDP backend 只负责各自的传输。
+ * 本文件集中维护请求参数、响应解析和分页。
  */
 
-import { verifyItemId } from './detail.js';
 import { TaobaoError } from './errors.js';
-import { openMtopBuyerSession } from './mtop.js';
+import { isPlatformVerification } from '../../cdp/page-errors.js';
 
 export const PC_REVIEW_API = 'mtop.taobao.rate.detaillist.get';
 export const PC_REVIEW_VERSION = '6.0';
@@ -186,7 +185,7 @@ export async function collectItemReviews(
   params: ReviewsParams,
   fetchPage: ReviewPageFetcher,
   delay: () => Promise<void> = randomDelay,
-  verifyItem: (itemId: string) => Promise<void> = verifyItemId,
+  verifyItem?: (itemId: string) => Promise<void>,
 ): Promise<ReviewsResult> {
   const {
     item_id,
@@ -200,6 +199,7 @@ export async function collectItemReviews(
   const pageBound = metadataPage.maxPageKnown === false ? undefined : metadataPage.maxPage;
   if (metadataPage.total === 0 && metadataPage.reviews.length === 0) {
     // 评价接口对无效商品也可能返回空成功响应，需要详情接口消除歧义。
+    if (!verifyItem) throw new TaobaoError('API_ERROR', '空评价需要核验商品身份');
     await verifyItem(item_id);
   }
 
@@ -239,7 +239,8 @@ export async function collectItemReviews(
     let next: ReviewPage;
     try {
       next = await fetchPage(item_id, nextPage, filter);
-    } catch {
+    } catch (error) {
+      if (isPlatformVerification(error)) throw error;
       // 与既有行为一致：第一页失败冒泡；后续页失败时返回已经获得的数据。
       stopReason = 'page_error';
       break;
@@ -269,20 +270,6 @@ export async function collectItemReviews(
     fetched_count: reviews.length,
     stop_reason: stopReason,
   };
-}
-
-/** Node backend：用本地 cookie 对 MTop 请求签名。 */
-export async function getItemReviews(params: ReviewsParams): Promise<ReviewsResult> {
-  const { request } = await openMtopBuyerSession();
-  return collectItemReviews(params, async (itemId, page, filter) => {
-    const response = await request(
-      PC_REVIEW_API,
-      PC_REVIEW_VERSION,
-      buildPcReviewRequestData(itemId, page, filter),
-      { extraParams: { ecode: '1' } },
-    );
-    return parsePcReviewPage(response.data);
-  }, undefined, id => verifyItemId(id, request));
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

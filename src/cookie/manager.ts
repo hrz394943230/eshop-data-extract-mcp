@@ -1,14 +1,15 @@
-import { readAuthorizedPage, resolvePlatformTab, type PageIdentity, type PageProbe } from '../cdp/page-session.js';
-import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
-import { createReportSanitizer } from '../cdp/report-sanitizer.js';
-import { isSycmReportCredential, readMerchantCookieScope, requireMerchantCookieScope } from './platforms/merchant-report.js';
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import lockfile from 'proper-lockfile';
 import { REQUEST_TIMEOUT } from '../config.js';
 import { cookieDir, cookiePath, ensureDir } from '../storage/paths.js';
+import { readAuthorizedPage, resolvePlatformTab, type PageIdentity, type PageProbe } from '../cdp/page-session.js';
+import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
+import { createReportSanitizer } from '../cdp/report-sanitizer.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
+import { isSycmReportCredential, readMerchantCookieScope, requireMerchantCookieScope } from './platforms/merchant-report.js';
 import {
+  cookieStringsMatch,
   isCdpAvailable,
   ensureCdpAvailable,
   extractCookies,
@@ -82,7 +83,7 @@ export async function loadCookieSnapshots(platformId: string): Promise<CookieReg
   }
   const jsonFiles = files.filter(file => file.endsWith('.json'));
   const snapshots: Array<{ data: StoredCookie; time: number }> = [];
-  const requiresAccountFilename = platformId === 'wxt';
+  const requiresAccountFilename = platformId === 'wxt' || platformId === 'dmp';
   for (const file of jsonFiles) {
     const fileAccount = file.slice(0, -'.json'.length);
     try {
@@ -147,13 +148,19 @@ export class AlimamaReportSnapshotError extends CdpPageError {
 
 /** Match the account verified in the selected Alimama report tab against local registration. */
 export async function resolveAlimamaReportSnapshot(
-  platformId: 'wxt', tabId: string, identity: PageIdentity, registrations?: CookieRegistrations,
+  platformId: 'wxt' | 'dmp', tabId: string, identity: PageIdentity, registrations?: CookieRegistrations,
 ): Promise<StoredCookie | null> {
   const { snapshots, unreadableAccounts } = registrations ?? await loadCookieSnapshots(platformId);
   if (!snapshots.length) return null;
   if (unreadableAccounts.has(identity.accountId)) throw new CdpPageError('AUTH_UNVERIFIED');
-  const snapshot = snapshots.find(snapshot => snapshot.accountId === identity.accountId);
+  const fallback = platformId === 'dmp' && !unreadableAccounts.has('default')
+    ? snapshots.find(snapshot => snapshot.accountId === 'default') : undefined;
+  const snapshot = snapshots.find(snapshot => snapshot.accountId === identity.accountId) ?? fallback;
   if (!snapshot) throw new CdpPageError('IDENTITY_MISMATCH');
+  if (platformId === 'dmp' && snapshot.accountId === 'default') {
+    const current = await extractCookiesForPlatform(getPlatform(platformId), tabId);
+    if (!cookieStringsMatch(current.cookieString, snapshot.cookieString)) throw new CdpPageError('IDENTITY_MISMATCH');
+  }
   if (snapshot.storeId && snapshot.storeId !== identity.storeId) {
     throw new AlimamaReportSnapshotError('IDENTITY_MISMATCH', snapshot);
   }
@@ -209,7 +216,7 @@ export async function getValidCookie(
   if (platform.merchantPage) {
     return withRegisteredMerchantPage(platformId, undefined, async (_page, _tabId, _identity, stored) => stored);
   }
-  if (refreshMode === 'none' && platform.getReportPage && platformId === 'wxt') {
+  if (refreshMode === 'none' && platform.getReportPage && (platformId === 'wxt' || platformId === 'dmp')) {
     const registrations = options.reportRegistrations ?? await loadCookieSnapshots(platformId);
     if (!registrations.snapshots.length) throw new Error(`COOKIE_EXPIRED: 请使用 alimama_login 登录（平台: ${platformId}）`);
     const definition = await platform.getReportPage();

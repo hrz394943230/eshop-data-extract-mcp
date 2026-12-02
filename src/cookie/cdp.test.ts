@@ -33,6 +33,12 @@ function createMockPageClient() {
     close: vi.fn().mockResolvedValue(undefined),
     Page: {
       bringToFront: mockPageBringToFront,
+      navigate: vi.fn().mockResolvedValue({}),
+    },
+    Runtime: {
+      evaluate: vi.fn().mockImplementation(async ({ expression }: { expression: string }) => ({
+        result: { value: expression.includes('mtop.user.getUserSimple') ? { state: 'verified', accountId: 'buyer-001' } : true },
+      })),
     },
   };
 }
@@ -335,3 +341,5 @@ describe('waitForLogin', () => {
     expect(result).toBe('recovered');
   });
 });
+
+// ────────────────────────────────────────

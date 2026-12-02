@@ -36,6 +36,17 @@ export const browserHasVerificationNotice = String.raw`[...document.querySelecto
     [node.innerText,node.getAttribute('aria-label')].some(value => ${verificationNoticePattern}.test((value ?? '').trim()));
 })`;
 
+export const browserHasVerificationPayload = `payload => [payload, payload?.data].some(packet =>
+  packet?.verify_center_decision_conf || packet?.verify_center_secondary_decision_conf || String(packet?.error_code) === '2046')`;
+
+export function isBrowserVerificationResult(value: unknown) {
+  return value !== null && typeof value === 'object' && 'verification' in value && value.verification === true;
+}
+
+export function isBrowserOpaqueRedirect(value: unknown) {
+  return value !== null && typeof value === 'object' && 'opaqueRedirect' in value && value.opaqueRedirect === true;
+}
+
 export class CdpPageError extends Error {
   constructor(readonly code: keyof typeof messages) {
     super(messages[code]);

@@ -1,8 +1,8 @@
 /**
  * 商品评价（CDP backend）
  *
- * 请求参数、响应解析与分页复用 Node backend 的实现；这里只负责通过页面内
- * lib.mtop 发起淘宝 PC 评价面板当前使用的 MTop v6 请求。
+ * 复用评价请求参数、响应解析与分页逻辑。通过页面内 lib.mtop
+ * 发起淘宝 PC 评价面板当前使用的 MTop v6 请求。
  */
 
 import {

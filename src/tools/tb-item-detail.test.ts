@@ -9,8 +9,7 @@ const { legacyDetail, readAuthorizedPage } = vi.hoisted(() => ({
   ) => Promise<unknown>>(),
 }));
 
-vi.mock('../taobao/backend.js', () => ({ TAOBAO_BACKEND: 'cdp' }));
-vi.mock('../taobao-cdp/index.js', () => ({ getItemDetail: legacyDetail }));
+vi.mock('../taobao-cdp/api/detail.js', () => ({ getItemDetail: legacyDetail }));
 vi.mock('../cookie/manager.js', () => ({
   loadLatestTaobaoBuyerCookie: async () => ({ accountId: 'buyer' }),
 }));
@@ -25,14 +24,17 @@ beforeEach(() => {
 });
 
 describe('淘宝商品 ID 读取', () => {
-  it.each(['AUTH_EXPIRED', 'PLATFORM_VERIFICATION'] as const)(
-    '候选标签预检返回 %s 时沿用已有买家会话',
-    async code => {
-      readAuthorizedPage.mockRejectedValue(new CdpPageError(code));
-      await expect(tbItemDetailTool({ item_id: '123' })).resolves.toEqual({ item_id: '123' });
-      expect(legacyDetail).toHaveBeenCalledOnce();
-    },
-  );
+  it('候选标签登录过期时沿用已有买家会话', async () => {
+    readAuthorizedPage.mockRejectedValue(new CdpPageError('AUTH_EXPIRED'));
+    await expect(tbItemDetailTool({ item_id:'123' })).resolves.toEqual({ item_id:'123' });
+    expect(legacyDetail).toHaveBeenCalledOnce();
+  });
+
+  it('候选标签预检要求验证时停止访问', async () => {
+    readAuthorizedPage.mockRejectedValue(new CdpPageError('PLATFORM_VERIFICATION'));
+    await expect(tbItemDetailTool({ item_id:'123' })).rejects.toMatchObject({code:'PLATFORM_VERIFICATION'});
+    expect(legacyDetail).not.toHaveBeenCalled();
+  });
 
   it('已确认来源账号后保留工作页的平台验证状态', async () => {
     readAuthorizedPage.mockImplementation(async (_definition, selection) => {

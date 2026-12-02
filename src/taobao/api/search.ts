@@ -5,7 +5,6 @@
  * 参数格式: { appId: "34385", params: JSON.stringify({...}) }
  */
 
-import { mtopRequest } from './mtop.js';
 import type { SearchResult, SearchItem } from './types.js';
 
 /** PC 搜索应用 ID */
@@ -30,22 +29,7 @@ export interface SearchParams {
   page?: number;
 }
 
-export async function searchItems(params: SearchParams): Promise<SearchResult> {
-  const { page = 1 } = params;
-  const data = buildSearchRequestData(params);
-
-  const response = await mtopRequest<Record<string, unknown>>(
-    'mtop.relationrecommend.WirelessRecommend.recommend',
-    '2.0',
-    data,
-  );
-
-  return parseSearchResponse(response?.data ?? {}, page);
-}
-
-/**
- * 构建搜索 mtop 请求的 data 字段。供 Node 直连 / CDP backend 共用。
- */
+/** 构建浏览器 MTop 搜索请求参数。 */
 export function buildSearchRequestData(params: SearchParams): { appId: string; params: string } {
   const { keyword, sort = 'default', price_min, price_max, page = 1 } = params;
   const sortValue = SORT_MAP[sort] ?? '';

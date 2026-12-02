@@ -3,7 +3,7 @@
  *
  * callMtop(api, v, data)
  *    页面内 `window.lib.mtop.request(...)` 负责签名 / token / 反爬，
- *    返回结构与 Node mtop 直连完全一致（ret[]/data/traceId/...）。
+ *    浏览器回包由统一的 MTop 分类和业务解析处理。
  *    失败路径：页面 Promise reject 时同样带 ret，统一走 classifyMtopResult。
  */
 
@@ -14,12 +14,15 @@ import { MTOP_BASE } from '../taobao/config.js';
 import type { MtopResponse } from '../taobao/api/types.js';
 import type { PageProbe } from '../cdp/page-session.js';
 import { CdpPageError } from '../cdp/page-errors.js';
-import { taobaoPageAuthFailure } from '../cdp/taobao-page.js';
+import { createReportSanitizer } from '../cdp/report-sanitizer.js';
+import { taobaoPageAuthFailure, taobaoVerificationLocation } from '../cdp/taobao-page.js';
 import { projectItemMtopResult } from './api/detail-page.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DETAIL_RESPONSE_LIMIT = 2_000_000;
+const ERROR_MESSAGE_LIMIT = 320;
 const ITEM_API = /^mtop\.taobao\.(?:detail\.(?:getdetail|getdesc)|pcdetail\.data\.get)$/;
+const mtopCookieUrl = (api: string, version: string) => `${MTOP_BASE}/${encodeURIComponent(api)}/${encodeURIComponent(version)}/`;
 
 /**
  * 通过页面内 window.lib.mtop 发 mtop 请求。
@@ -42,6 +45,7 @@ export async function openWorkerMtopSession() {
   const request: typeof callMtop = <T>(api: string, version: string, data: Record<string, unknown>, timeoutMs = DEFAULT_TIMEOUT_MS) => {
     const isItem = ITEM_API.test(api);
     return requestMtop<T>(api, version, data, timeoutMs, expression => evaluate(expression, timeoutMs, isItem),
+      async () => (await client.Network.getCookies({ urls: ['https://www.taobao.com/', mtopCookieUrl(api, version)] })).cookies,
       isItem ? projectItemMtopResult : undefined);
   };
 
@@ -68,7 +72,7 @@ export async function openWorkerMtopSession() {
       const desc = evalResult.exceptionDetails.exception?.description
         ?? evalResult.exceptionDetails.text
         ?? 'unknown page exception';
-      throw new TaobaoError('API_ERROR', `页面异常: ${desc.slice(0, 300)}`);
+      throw new TaobaoError('API_ERROR', `页面异常: ${desc}`);
     }
     return evalResult.result?.value;
   }
@@ -76,7 +80,7 @@ export async function openWorkerMtopSession() {
   return {
     request,
     async getUserId() {
-      const urls = [`${MTOP_BASE}/mtop.taobao.social.ugc.post.detail/2.0/`];
+      const urls = [mtopCookieUrl('mtop.taobao.social.ugc.post.detail', '2.0')];
       const { cookies } = await client.Network.getCookies({ urls });
       const buyerIds = new Set(cookies.filter(cookie => cookie.name === 'unb').map(cookie => cookie.value));
       const [buyerId] = buyerIds;
@@ -90,6 +94,7 @@ export function pageMtopCaller(page: PageProbe): typeof callMtop {
     try {
       return await requestMtop<T>(
         api, version, data, timeoutMs, expression => page.evaluate(expression, 'main', DETAIL_RESPONSE_LIMIT),
+        () => page.readCookies([mtopCookieUrl(api, version)]),
         projectItemMtopResult,
       );
     } catch (error) {
@@ -109,20 +114,34 @@ async function requestMtop<T>(
   data: Record<string, unknown>,
   timeoutMs: number,
   evaluate: (expression: string) => Promise<unknown>,
+  readCookies: () => Promise<Array<{ name: string; value: string }>>,
   projectResponse = '(raw => raw)',
 ): Promise<MtopResponse<T>> {
   // 把 data 原封注入页面；lib.mtop 内部会 JSON.stringify。
   // 注意：不要传 type: 'json'——type 是 HTTP 方法字段，默认 'get' 正确
   const expression = `
     (function() {
+      var verification = { ok: false, raw: { ret: ['USER_VALIDATE'] } };
+      if (${taobaoVerificationLocation}) return Promise.resolve(verification);
       var timeoutId;
       var project = ${projectResponse};
       var api = ${JSON.stringify(api)};
       var timeout = new Promise(function(resolve) {
         timeoutId = setTimeout(function() {
-          resolve({ ok: false, timeout: true });
+          resolve(${taobaoVerificationLocation} ? verification : { ok: false, timeout: true });
         }, ${timeoutMs});
       });
+      var observer;
+      var notice = new Promise(function(resolve) {
+        observer = new MutationObserver(function() {
+          if (${taobaoVerificationLocation}) resolve(verification);
+        });
+        observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      });
+      function stopWatching() {
+        clearTimeout(timeoutId);
+        observer?.disconnect();
+      }
       try {
         var request = window.lib.mtop.request({
           api: api,
@@ -130,23 +149,32 @@ async function requestMtop<T>(
           data: ${JSON.stringify(data)},
           timeout: ${timeoutMs}
         }).then(
-          function(raw) { return { ok: true, raw: project(raw, api) }; },
-          function(err) { return { ok: false, raw: project(err, api) }; }
+          function(raw) { return ${taobaoVerificationLocation} ? verification : { ok: true, raw: project(raw, api) }; },
+          function(err) { return ${taobaoVerificationLocation} ? verification : { ok: false, raw: project(err, api) }; }
         );
-        return Promise.race([request, timeout]).then(function(result) {
-          clearTimeout(timeoutId);
-          return result;
-        });
+        return Promise.race([request, timeout, notice]).finally(stopWatching);
       } catch (e) {
-        clearTimeout(timeoutId);
-        return Promise.resolve({ ok: false, raw: project({ ret: ['API_ERROR::' + (e && e.message || String(e))] }, api) });
+        stopWatching();
+        return Promise.resolve(${taobaoVerificationLocation} ? verification :
+          { ok: false, raw: project({ ret: ['API_ERROR::' + (e && e.message || String(e))] }, api) });
       }
     })()
   `;
 
-  const payload = await evaluate(expression) as
+  type EvaluatedMtop =
     | { ok: boolean; raw?: MtopResponse<T>; timeout?: boolean; tooLarge?: boolean }
     | undefined;
+  const before = await readCookies();
+  let payload: EvaluatedMtop;
+  try {
+    payload = await evaluate(expression) as EvaluatedMtop;
+  } catch (error) {
+    if (!(error instanceof TaobaoError)) throw error;
+    const current = await readCookies().catch(() => undefined);
+    if (!current) throw new TaobaoError(error.code, '浏览器页面读取失败');
+    const clean = createReportSanitizer([...before, ...current]).textWithJson;
+    throw new TaobaoError(error.code, clean(error.message).slice(0, ERROR_MESSAGE_LIMIT), error.retCode && clean(error.retCode));
+  }
   if (!payload) {
     throw new TaobaoError('API_ERROR', 'lib.mtop 返回为空');
   }
@@ -158,7 +186,7 @@ async function requestMtop<T>(
     throw new TaobaoError('API_ERROR', 'lib.mtop 返回为空');
   }
 
-  const response = payload.raw;
-  classifyMtopResult(response, api);
-  return response;
+  const sanitizer = createReportSanitizer([...before, ...await readCookies()]);
+  classifyMtopResult(payload.raw, api, sanitizer.textWithJson);
+  return sanitizer.json(payload.raw) as MtopResponse<T>;
 }

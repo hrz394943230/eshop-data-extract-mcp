@@ -1,5 +1,6 @@
 import { CdpPageError, verificationNoticePattern, verificationNoticeSelector, verificationSurfaceSelector } from './page-errors.js';
 import type { PageDefinition, PageIdentity, PageProbe } from './page-session.js';
+import type { ClippedReportText } from './report-sanitizer.js';
 import { visibleTextFunctions } from './visible-text.js';
 
 export const visibleFunctions = String.raw`
@@ -7,18 +8,9 @@ export const visibleFunctions = String.raw`
   function hasVisibleStyle(node) {
     if (styleFor(node).visibility !== 'visible') return false;
     for (let current = node; current; current = current.parentElement) {
-      const style = styleFor(current);
-      if (hidesContents(current) || /opacity\(0(?:%|\.0+)?\)/.test(style.filter) ||
-          current.getAttribute('aria-hidden') === 'true') return false;
+      if (hidesContents(current) || current.getAttribute('aria-hidden') === 'true') return false;
     }
     return true;
-  }
-  function hasUnmodelledClip(node) {
-    for (let current = node; current; current = current.parentElement) {
-      const style = styleFor(current);
-      if (style.clipPath !== 'none' || style.clip !== 'auto') return true;
-    }
-    return false;
   }
   function visible(node) {
     return hasVisibleStyle(node) && [...node.getClientRects()].some(rect => hasVisibleArea(rect, node));
@@ -34,10 +26,9 @@ export const visibleFunctions = String.raw`
       if (ignoreElement?.(part.parentElement)) continue;
       if (!hasVisibleStyle(part.parentElement)) continue;
       if (part.parentElement.closest(auxiliarySelector) !== rootAuxiliary) continue;
-      if (hasUnmodelledClip(part.parentElement)) return '';
+      if (hasUnmodelledClip(part.parentElement) || hasUnmodelledTextOverflow(part.parentElement)) return '';
       const style = styleFor(part.parentElement);
-      if (/^(?:transparent|rgba\(.*[, ]0\))$/.test(style.color) ||
-          /^(?:transparent|rgba\(.*[, ]0\))$/.test(style.webkitTextFillColor)) continue;
+      if (hidesText(style)) continue;
       range.selectNodeContents(part);
       const rects = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
       if (!rects.length) continue;
@@ -61,6 +52,11 @@ export const visibleFunctions = String.raw`
   }
   const auxiliarySelector = 'aside,[role="complementary"]';
   const reportOverlaySelector = auxiliarySelector + ',nav,dialog,[role="navigation"],[role="dialog"],[role="alertdialog"],[role="tooltip"],[aria-modal="true"]';
+  const paginationLabel = /^(?:分页|分页导航|pagination)$/i;
+  function isReportPager(node) {
+    const navigation = node.closest('nav[aria-controls],[role="navigation"][aria-controls]');
+    return !!navigation && paginationLabel.test(clean(navigation.getAttribute('aria-label')));
+  }
   const reportSectionSelector = 'section,[role="region"]';
   const reportTableSelector = 'table,[role="table"],[role="grid"]';
   const reportHeadingSelector = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
@@ -225,7 +221,8 @@ function identifyMerchant(requireCurrentStore = false, includeMallId = false, ig
       const candidates = [...root.querySelectorAll(selector)];
       if (root.matches(selector)) candidates.push(root);
       for (const node of candidates) {
-        if (!visible(node) || (ignoreReportPanels && node.closest('[role="tabpanel"]')) || (shellOnly && node.closest(reportPanels))) continue;
+        if (!visible(node) || isReportPager(node) || (ignoreReportPanels && node.closest('[role="tabpanel"]')) ||
+            (shellOnly && node.closest(reportPanels))) continue;
         if (accountId && (node.getAttribute('data-account-id') ?? node.getAttribute('data-merchant-id'))?.trim() !== accountId) continue;
         if (requireCurrent && (node.closest(auxiliarySelector) || hasUnmodelledClip(node) ||
             ![...node.getClientRects()].some(rect => hasVisibleArea(rect, node, true)))) continue;
@@ -339,6 +336,7 @@ export interface MerchantReportSnapshot {
   truncated: boolean;
   pagination: { page: number | null; has_next: boolean | null } | null;
   context?: Record<string, string>;
+  clippedText?: ClippedReportText[];
 }
 
 const supportedColumns = [
@@ -347,26 +345,28 @@ const supportedColumns = [
   '加购人数', '退款金额', '库存', '可售库存', 'SKU', 'SKU ID', '花费', '消耗', '推广计划', '计划名称',
   '素材名称', '展现量', '笔记标题', '点赞数', '收藏数', '评论数', '关键词', '搜索热度', '消费者人数',
 ];
-const reportStoreAttributes = ['data-shop-id', 'data-store-id', 'data-mall-id'];
-const explicitReportStoreAttributes = ['data-report-shop-id', 'data-owner-shop-id'];
+export const reportStoreAttributes = ['data-shop-id', 'data-store-id', 'data-mall-id'];
+export const explicitReportStoreAttributes = ['data-report-shop-id', 'data-owner-shop-id'];
 const reportStoreLabels = ['店铺ID', '店铺 ID', '店铺编号'];
 
 async function evaluateMerchantContent<T extends object>(
   page: PageProbe, identity: PageIdentity, requireCurrentStore: boolean, read: string, maxResultChars?: number,
   platformVerifiedStore = false, ignoreReportPanels = false, accountHeaderOnly = false, shellOnly = accountHeaderOnly,
+  platformVerifiedAccount = false,
 ): Promise<T> {
   const expression = String.raw`(() => {
     ${visibleFunctions}
     ${identityFunction}
     const identity = ${JSON.stringify(identity)};
     const verifiedStore = ${JSON.stringify(platformVerifiedStore)} && !!identity.storeId;
-    const actual = identifyMerchant(${JSON.stringify(requireCurrentStore)}, verifiedStore || ${JSON.stringify(accountHeaderOnly)},
+    const verifiedIdentity = verifiedStore || (${JSON.stringify(platformVerifiedAccount)} && !!identity.accountId);
+    const actual = identifyMerchant(${JSON.stringify(requireCurrentStore)}, verifiedIdentity || ${JSON.stringify(accountHeaderOnly)},
       ${JSON.stringify(ignoreReportPanels)},${JSON.stringify(accountHeaderOnly)},${JSON.stringify(shellOnly)});
     if (actual.state === 'ok') {
       if (actual.accountId !== identity.accountId || ((actual.storeId !== undefined || !verifiedStore) && actual.storeId !== identity.storeId)) {
         return { changed: true };
       }
-    } else if (actual.state === 'missing' && verifiedStore) {
+    } else if (actual.state === 'missing' && verifiedIdentity) {
       if (actual.storeId !== undefined && actual.storeId !== identity.storeId) return { changed: true };
     } else if (!(actual.state === 'missing' && identity.brandId && !identity.storeId)) {
       return { authState: actual.state };
@@ -415,8 +415,14 @@ export async function readMerchantReport(
     strictContext?: boolean;
     platformVerifiedStore?: boolean;
     platformVerifiedBusiness?: boolean;
+    platformVerifiedIdentity?: boolean;
     shellOnly?: boolean;
     checkDeclaredStore?: boolean;
+    checkDeclaredBusiness?: boolean;
+    checkReportBrand?: boolean;
+    auditClippedText?: boolean;
+    declaredReportAccountAttributes?: readonly string[];
+    reportAccountAttribute?: string;
     entityStoreReports?: readonly string[];
     columnsByReport?: Readonly<Record<string, readonly string[]>>;
   } = { columns: [], contextLabels: [] },
@@ -434,28 +440,44 @@ export async function readMerchantReport(
     const strictContext = strictOwnership || ${JSON.stringify(details.strictContext ?? details.contextLabels.length > 0)};
     const strictReport = strictOwnership || ${JSON.stringify(details.strictContext === true)};
     const verifiedBusiness = ${JSON.stringify(details.platformVerifiedBusiness ?? false)} && !!identity.businessId;
-    const requireReportScope = verifiedStore || verifiedBusiness;
-    const checkDeclaredStore = ${JSON.stringify(details.checkDeclaredStore ?? false)} && !!identity.storeId;
-    const checkReportScope = requireReportScope || checkDeclaredStore;
+    const declaredBusiness = ${JSON.stringify(details.checkDeclaredBusiness ?? false)};
+    const declaredAccountAttributes = ${JSON.stringify(details.declaredReportAccountAttributes ?? [])};
+    const accountAttribute = ${JSON.stringify(details.reportAccountAttribute ?? null)};
+    const requireStoreScope = (${JSON.stringify(details.platformVerifiedStore ?? false)} && !!identity.storeId) || verifiedBusiness;
+    const checkBrand = ${JSON.stringify(details.checkReportBrand ?? false)};
+    const auditClippedText = ${JSON.stringify(details.auditClippedText ?? details.checkReportBrand ?? false)};
+    const requireBrandScope = checkBrand && !!identity.brandId;
+    const requireReportScope = requireStoreScope || requireBrandScope || accountAttribute !== null;
+    const checkDeclaredStore = ${JSON.stringify(details.checkDeclaredStore ?? false)} || accountAttribute !== null;
+    const checkDeclaredScope = checkDeclaredStore || checkBrand || declaredBusiness || declaredAccountAttributes.length > 0;
+    const checkReportScope = requireReportScope || checkDeclaredScope;
     const entityStoreReports = new Set(${JSON.stringify(details.entityStoreReports ?? [])});
-    const reportExcluded = checkDeclaredStore ? reportOverlaySelector : auxiliarySelector;
-    const ignoreOverlayText = checkDeclaredStore ? element => Boolean(element.closest(reportExcluded)) : null;
+    const reportExcluded = checkDeclaredScope ? reportOverlaySelector : auxiliarySelector;
+    const ignoreOverlayText = checkDeclaredScope ? element => Boolean(element.closest(reportExcluded)) : null;
     const attributes = new Map();
     const scopeLabels = new Map();
-    if (checkReportScope) {
+    if (requireStoreScope || checkDeclaredStore) {
       for (const name of ${JSON.stringify(reportStoreAttributes)}) attributes.set(name,identity.storeId);
       for (const name of ${JSON.stringify(reportStoreLabels)}) scopeLabels.set(name,identity.storeId);
     }
+    const brandAttributes = ['data-brand-id','data-report-brand-id','data-owner-brand-id'];
+    const brandLabels = ['品牌ID','品牌 ID','品牌编号'];
+    if (checkBrand) {
+      for (const name of brandAttributes) attributes.set(name,identity.brandId);
+      for (const name of brandLabels) scopeLabels.set(name,identity.brandId);
+    }
     const explicitStoreAttributes = ${JSON.stringify(explicitReportStoreAttributes)};
     if (checkDeclaredStore) for (const name of explicitStoreAttributes) attributes.set(name,identity.storeId);
-    if (verifiedBusiness) {
+    if (accountAttribute) attributes.set(accountAttribute,identity.accountId);
+    for (const name of declaredAccountAttributes) attributes.set(name,identity.accountId);
+    if (verifiedBusiness || declaredBusiness) {
       for (const name of ['data-belong-biz-id','data-vender-id','data-business-id']) attributes.set(name,identity.businessId);
       scopeLabels.set('业务主体编号',identity.businessId);
     }
     const scopeLabelNames = new Map([...scopeLabels.keys()].map(name => [normalizeReportLabel(name), name]));
     const scopeSelector = [...attributes.keys()].map(attribute => '[' + attribute + ']').join(',');
     const claimsOf = (node, names = [...attributes.keys()]) => names.filter(name => node.hasAttribute(name))
-      .map(name => [node.getAttribute(name).trim(),attributes.get(name)]);
+      .map(name => [node.getAttribute(name).trim(),attributes.get(name),name]);
     const conflictsWithScope = ([value,expected]) => value && expected && value !== expected;
     const missingScope = ([value,expected]) => !value || !expected;
     function reportStore(table, region, ownsRegion = true) {
@@ -469,11 +491,11 @@ export async function readMerchantReport(
           for (const [label,expected] of scopeLabels) {
             const allowed = new Set([label]);
             const { duplicates } = readPairedValues(node, allowed, { table, excluded: reportExcluded,
-              observeValue: value => claims.push([value, expected]) });
+              observeValue: value => claims.push([value, expected, label]) });
             if (duplicates.size) ambiguous = true;
           }
         }
-        if (checkDeclaredStore && !node.matches(tableSelector)) {
+        if (checkDeclaredScope && !node.matches(tableSelector)) {
           const belongs = reportOwnership(node, table);
           const scopeRegions = sectionSelector + ',[role="tabpanel"]';
           const owns = field => field.closest(scopeRegions) === node.closest(scopeRegions) &&
@@ -482,7 +504,7 @@ export async function readMerchantReport(
             !field.closest(tableSelector) && belongs(field);
           const declared = readVisibleReportLabels(node, visibleReportLabels, scopeLabelNames, { excluded: reportExcluded,
             owns, scope: true });
-          for (const [name,values] of declared) for (const value of values) claims.push([value,scopeLabels.get(name)]);
+          for (const [name,values] of declared) for (const value of values) claims.push([value,scopeLabels.get(name),name]);
           for (const marker of node.querySelectorAll(scopeSelector)) {
             if (!marker.closest(reportExcluded) && visible(marker) && owns(marker)) claims.push(...claimsOf(marker));
           }
@@ -498,7 +520,7 @@ export async function readMerchantReport(
         else if (verifiedBusiness) scopes.push({claims:claimsOf(node),ambiguous:false});
         else break;
       }
-      if (checkDeclaredStore) {
+      if (checkDeclaredScope) {
         for (const { tab } of activeReportPanels(table ?? region, tabs) ?? []) {
           if (tab) scopes.push({ claims: claimsOf(tab), ambiguous: false });
         }
@@ -507,7 +529,10 @@ export async function readMerchantReport(
       if (declared.some(conflictsWithScope)) return 'mismatch';
       if (scopes.some(scope => scope.ambiguous) || declared.some(missingScope)) return 'unknown';
       // Ancestors and shared regions can expose conflicts. Positive evidence belongs to the selected report.
-      return !requireReportScope || tableClaims.claims.length || (ownsRegion && regionClaims.claims.length) ? 'matched' : 'unknown';
+      const ownedClaims = [...tableClaims.claims, ...(ownsRegion ? regionClaims.claims : [])];
+      if (accountAttribute && !ownedClaims.some(([, , name]) => name === accountAttribute)) return 'unknown';
+      if (requireBrandScope && !ownedClaims.some(([, , name]) => brandAttributes.includes(name) || brandLabels.includes(name))) return 'unknown';
+      return !requireStoreScope || ownedClaims.some(([, , name]) => !accountAttribute || name !== accountAttribute) ? 'matched' : 'unknown';
     }
     function scopeContext(region, table = null) {
       if (!contextLabels.size) return {};
@@ -541,7 +566,7 @@ export async function readMerchantReport(
         if ((strictOwnership || requireReportScope) && (!root.contains(label) || (label.closest(reportTableSelector) && label !== node.caption) ||
             reportSection(label) !== reportSection(node))) return null;
       }
-      if (checkDeclaredStore && label?.closest(reportExcluded)) return null;
+      if (checkDeclaredScope && label?.closest(reportExcluded)) return null;
       const labelText = label?.closest(reportExcluded) ? '' : visibleText(label, 240, false, false, ignoreOverlayText);
       const titles = [caption, ariaLabel, labelText].filter(Boolean);
       if (strictReport && ((labelId !== null && !labelText) || new Set(titles).size > 1)) return null;
@@ -565,8 +590,8 @@ export async function readMerchantReport(
     const matchesTitle = value => reportTitles.has(value) && (!expected || value === expected);
     const tableSelector = reportTableSelector;
     const sectionSelector = reportSectionSelector;
-    const tabs = checkDeclaredStore ? [...document.querySelectorAll('[role="tab"]')] : [];
-    const inOpenReport = node => !checkDeclaredStore || (!node.closest('[aria-expanded="false"],details:not([open])') &&
+    const tabs = checkDeclaredScope ? [...document.querySelectorAll('[role="tab"]')] : [];
+    const inOpenReport = node => !checkDeclaredScope || (!node.closest('[aria-expanded="false"],details:not([open])') &&
       activeReportPanels(node, tabs) !== null);
     const tableHeadingSelector = 'h1,h2,h3,[role="heading"]';
     function sectionHeading(section) {
@@ -595,8 +620,7 @@ export async function readMerchantReport(
         if (node.id) ids.push(node.id);
       }
       const belongs = reportOwnership(root, table, ids);
-      const search = checkDeclaredStore ? document : root;
-      return [...search.querySelectorAll('[role="status"][aria-controls],[aria-busy="true"][aria-controls]')].some(status => {
+      return [...document.querySelectorAll('[role="status"][aria-controls],[aria-busy="true"][aria-controls]')].some(status => {
         const ownerTable = status.closest(tableSelector);
         return (!ownerTable || ownerTable === table) && !status.closest(reportExcluded) && inOpenReport(status) &&
           visibleReportNode(status) && belongs(status) && showsReportLoading(status);
@@ -614,8 +638,8 @@ export async function readMerchantReport(
         !selected.some(entry => entry.title === regionTitle && entry.table.closest(sectionSelector) === section) &&
         hasReportEmptyState(section, { excluded: reportExcluded });
     }) : [];
-    const emptySections = strictReport || checkDeclaredStore ? emptyCandidates.filter(section => !reportIsLoading(section) &&
-      !(checkReportScope && linkedReportIsLoading(null, section))) : emptyCandidates;
+    const emptySections = strictReport || checkDeclaredScope ? emptyCandidates.filter(section => !reportIsLoading(section) &&
+      !linkedReportIsLoading(null, section)) : emptyCandidates;
     if (selected.length + emptySections.length > 1) return { status: 'ambiguous' };
     if (!selected.length) {
       const section = emptySections[0];
@@ -654,16 +678,30 @@ export async function readMerchantReport(
       const controls = [...section.querySelectorAll(navigationSelector)].filter(control =>
         control.closest(sectionSelector) === section && !control.parentElement.closest(reportExcluded) &&
         !control.closest(tableSelector) && canReadControl(control) && targetsReport(control) && confirmsOwner(control) &&
-        (!strictOwnership || belongsToReport(control)) &&
-        /^(?:分页|分页导航|pagination)$/i.test(clean(control.getAttribute('aria-label'))));
+        (!strictOwnership || belongsToReport(control)) && isReportPager(control));
       const pages = new Set();
       const nextValues = new Set();
       let nextConflict = false;
+      let unknownScope = false;
       for (const control of controls) {
         const belongsToControl = node => node.closest(navigationSelector) === control &&
           node.closest(sectionSelector) === section && !node.parentElement.closest(auxiliarySelector) &&
-          (!checkDeclaredStore || node.closest(reportExcluded) === control) &&
+          (!checkDeclaredScope || node.closest(reportExcluded) === control) &&
           !node.closest(tableSelector) && canReadControl(node) && confirmsOwner(node);
+        if (checkReportScope) {
+          const claims = [];
+          for (let node = control; node !== section; node = node.parentElement) claims.push(...claimsOf(node));
+          for (const node of control.querySelectorAll(scopeSelector)) {
+            if (belongsToControl(node)) claims.push(...claimsOf(node));
+          }
+          const excluded = auxiliarySelector + ',dialog,[role="dialog"],[role="alertdialog"],[role="tooltip"],[aria-modal="true"]';
+          const labels = readVisibleReportLabels(control,visibleReportLabels,scopeLabelNames,{
+            excluded, owns:belongsToControl, scope:true,
+          });
+          for (const [name,values] of labels) for (const value of values) claims.push([value,scopeLabels.get(name)]);
+          if (claims.some(conflictsWithScope)) return {changed:true};
+          if (claims.some(missingScope)) unknownScope = true;
+        }
         for (const current of control.querySelectorAll('[aria-current="page"]')) {
           if (!belongsToControl(current)) continue;
           for (const label of [clean(current.getAttribute('aria-label'), 30), visibleText(current, 20)]) {
@@ -679,12 +717,17 @@ export async function readMerchantReport(
             nextConflict = true;
             continue;
           }
-          nextValues.add(!(next.matches(':disabled') || next.closest('[aria-disabled="true"]')));
+          let disabledClass = false;
+          for (let node = next; node !== control.parentElement; node = node.parentElement) {
+            if (/(?:^|[-\s])disabled(?:[-\s]|$)/i.test(node.getAttribute('class') ?? '')) disabledClass = true;
+          }
+          nextValues.add(!disabledClass && !next.matches(':disabled') &&
+            !next.closest('[aria-disabled="true"],[data-disabled="true"],[disabled],[inert]'));
         }
       }
       const page = pages.size === 1 ? [...pages][0] : null;
       const has_next = !nextConflict && nextValues.size === 1 ? [...nextValues][0] : null;
-      return page === null && has_next === null ? null : { page, has_next };
+      return unknownScope || (page === null && has_next === null) ? null : { page, has_next };
     }
     const { table, title } = selected[0];
     const section = reportSection(table);
@@ -695,15 +738,15 @@ export async function readMerchantReport(
     const store = reportStore(table, section, Boolean(matchedSection));
     if (store === 'mismatch') return { changed:true };
     if (store !== 'matched') return empty('unrecognized', title);
-    if ((strictReport || checkDeclaredStore) && (reportIsLoading(matchedSection ?? table, table) ||
+    if ((strictReport || checkDeclaredScope) && (reportIsLoading(matchedSection ?? table, table) ||
         (strictOwnership && section && !matchedSection && reportIsLoading(section, table, true)) ||
-        (checkReportScope && linkedReportIsLoading(table, section)))) {
+        linkedReportIsLoading(table, section))) {
       return empty('unrecognized', title);
     }
     const rowSelector = 'tr,[role="row"]';
     const headers = 'th:not([scope="row"]),[role="columnheader"]';
     const allRows = [...table.querySelectorAll(rowSelector)].filter(row => visible(row) && row.closest(tableSelector) === table &&
-      (!checkDeclaredStore || !row.closest(reportExcluded)));
+      (!checkDeclaredScope || !row.closest(reportExcluded)));
     const cells = row => [...row.querySelectorAll('th,td,[role="columnheader"],[role="cell"],[role="gridcell"],[role="rowheader"]')]
       .filter(node => node.closest(rowSelector) === row && node.closest(tableSelector) === table);
     const inspectedRows = allRows.map(row => ({ row, cells: cells(row) }));
@@ -727,7 +770,7 @@ export async function readMerchantReport(
       const rowClaims = [...table.querySelectorAll(scopeSelector)]
         .filter(node => node.closest(tableSelector) === table && !node.closest(reportExcluded) && visibleReportNode(node))
         .flatMap(node => claimsOf(node, rowHasPeerStore && node.closest(rowSelector) ? explicitStoreAttributes : undefined));
-      if (verifiedBusiness || checkDeclaredStore) {
+      if (verifiedBusiness || checkDeclaredScope) {
         const belongs = reportOwnership(matchedSection ?? table,table);
         const declared = readVisibleReportLabels(table,visibleReportLabels,scopeLabelNames,{
           excluded:reportOverlaySelector,
@@ -751,6 +794,7 @@ export async function readMerchantReport(
     const columns = displayed.map(cell => cell.value);
     if (!columns.length || new Set(columns).size !== columns.length) return empty('unrecognized', title);
     const rows = [];
+    const clippedText = [];
     const ownsEmptyStatus = strictReport ? reportOwnership(matchedSection ?? table, table) : null;
     let truncated = displayed.length < header.length;
     let mismatched = strictReport && inspectedRows.some(line => !line.cells.length && visibleText(line.row));
@@ -770,7 +814,15 @@ export async function readMerchantReport(
         if (data.some(cell => visibleText(cell))) mismatched = true;
         continue;
       }
-      const texts = displayed.map(({ index }) => cellText(data[index]));
+      const texts = displayed.map(({ index }) => {
+        const cell = data[index];
+        const visible = cellText(cell);
+        if (auditClippedText && visible) {
+          const full = cell.textContent.trim();
+          if (full && full !== visible) clippedText.push({ visible, full });
+        }
+        return visible;
+      });
       if (!texts.some(Boolean)) {
         if (strictReport && data.some(cell => visibleText(cell))) mismatched = true;
         continue;
@@ -782,10 +834,14 @@ export async function readMerchantReport(
         return '';
       }));
     }
+    const pagination = readPagination(table);
+    if (pagination?.changed) return {changed:true};
     return { status: rows.length ? 'results' : mismatched ? 'unrecognized' : 'empty', report_title: title,
-      columns, rows, truncated: truncated || mismatched, pagination: readPagination(table), ...scopeContext(matchedSection, table) };
-  `, 2_000_000, details.platformVerifiedStore, false, details.platformVerifiedBusiness,
-    details.shellOnly ?? details.platformVerifiedBusiness);
+      columns, rows, truncated: truncated || mismatched, pagination, ...scopeContext(matchedSection, table),
+      ...(clippedText.length ? { clippedText } : {}) };
+  `, 2_000_000, details.platformVerifiedStore || details.platformVerifiedIdentity, false, details.platformVerifiedBusiness,
+    details.shellOnly ?? (details.platformVerifiedBusiness || details.platformVerifiedIdentity),
+    Boolean(details.reportAccountAttribute) || details.platformVerifiedIdentity);
 }
 
 interface MerchantMetricCards {

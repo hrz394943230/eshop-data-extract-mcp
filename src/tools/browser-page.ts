@@ -1,15 +1,22 @@
-import { wxtPageDefinition } from '../wxt/api/cdp-session.js';
-import { sycmPageDefinition, sycmSpec } from '../cdp/merchant-platforms.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CdpPageError } from '../cdp/page-errors.js';
-import { listSupportedPages, readAuthorizedPage, readTabTitle } from '../cdp/page-session.js';
+import { listSupportedPages, readAuthorizedPage, readTabTitle, readWithPageCookieSanitizer, type PageClassifier, type PageDefinition } from '../cdp/page-session.js';
+import { visibleTextFunctions } from '../cdp/visible-text.js';
 import { taobaoPageDefinition } from '../cdp/taobao-page.js';
+import { wxtPageDefinition } from '../wxt/api/cdp-session.js';
+import { API_BASE as WXT_ORIGIN } from '../wxt/config.js';
+import { dmpPageDefinition } from '../dmp/api/cdp-session.js';
+import { DMP_API_BASE } from '../dmp/config.js';
+import { merchantDefinitionForOrigin, merchantPlatformForOrigin, merchantPlatforms } from '../cdp/merchant-platforms.js';
+import { xhsNotePage, xhsNoteUrl } from '../cdp/xhs-note-page.js';
 
 const MAX_TABS = 50;
 const MAX_TITLE_CHARS = 512;
 const MAX_URL_CHARS = 512;
 const MAX_TEXT_CHARS = 12_000;
+// Include the end of a Cookie value even when it straddles the public output limit.
+const MAX_SOURCE_TEXT_CHARS = MAX_TEXT_CHARS + 36_000;
 const tabId = z.string().min(1).max(128).describe('从 browser_list_tabs 获得的页面标识');
 const resource = z.enum(['metadata', 'body', 'selection']);
 const tab = z.strictObject({
@@ -25,6 +32,7 @@ const text = z.strictObject({
   text: z.string().max(MAX_TEXT_CHARS),
   truncated: z.boolean(),
 });
+const sourceText = text.extend({ text: z.string().max(MAX_SOURCE_TEXT_CHARS) });
 const pageResource = z.strictObject({
   result: z.discriminatedUnion('resource', [
     tab.extend({ resource: z.literal('metadata') }),
@@ -35,44 +43,20 @@ const pageResource = z.strictObject({
 
 function safeUrl(value: string): string {
   const url = new URL(value);
-  return url.origin + url.pathname;
+  if (merchantDefinitionForOrigin(url.origin)) return url.origin;
+  return xhsNoteUrl(url) ?? url.origin + url.pathname;
 }
 
-function boundedTitle(title: string): string {
-  const boundary = title.charCodeAt(MAX_TITLE_CHARS - 1);
-  return title.slice(0, boundary >= 0xd800 && boundary <= 0xdbff ? MAX_TITLE_CHARS - 1 : MAX_TITLE_CHARS);
+function boundedText(value: string, limit: number): string {
+  const boundary = value.charCodeAt(limit - 1);
+  return value.slice(0, boundary >= 0xd800 && boundary <= 0xdbff ? limit - 1 : limit);
 }
 
 const bodyText = `(() => {
   const body = document.body;
   if (!body) return '';
-  const max = ${MAX_TEXT_CHARS};
-  const styles = new WeakMap();
-  function styleFor(element) {
-    if (!styles.has(element)) styles.set(element, getComputedStyle(element));
-    return styles.get(element);
-  }
-  function hasEmptyClip(element, style) {
-    const clip = /^rect\\(([^)]+)\\)$/.exec(style.clip);
-    if (clip && (style.position === 'absolute' || style.position === 'fixed')) {
-      const [top, right, bottom, left] = clip[1].split(',').map(value => Number.parseFloat(value));
-      if (right <= left || bottom <= top) return true;
-    }
-    const inset = /^inset\\(([^()]+)\\)$/.exec(style.clipPath);
-    if (!inset) return false;
-    const [top, right = top, bottom = top, left = right] = inset[1].split(' round ')[0].split(/\\s+/);
-    const { width, height } = element.getBoundingClientRect();
-    function pixels(value, size) {
-      return value.endsWith('%') ? Number.parseFloat(value) * size / 100 : Number.parseFloat(value);
-    }
-    return pixels(left, width) + pixels(right, width) >= width ||
-      pixels(top, height) + pixels(bottom, height) >= height;
-  }
-  function hidesContents(element) {
-    const style = styleFor(element);
-    return style.display === 'none' || Number(style.opacity) === 0 ||
-      style.contentVisibility === 'hidden' || hasEmptyClip(element, style);
-  }
+  const max = ${MAX_SOURCE_TEXT_CHARS};
+  ${visibleTextFunctions}
   if (hidesContents(body) || hidesContents(document.documentElement)) return '';
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
@@ -88,35 +72,6 @@ const bodyText = `(() => {
       element = element.parentElement;
     }
     return element;
-  }
-  function hasVisibleArea(rect, element) {
-    let { left, top, right, bottom } = rect;
-    let positionedWithin;
-    for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
-      const style = styleFor(ancestor);
-      if (ancestor === positionedWithin) positionedWithin = undefined;
-      if (!positionedWithin) {
-        const clipsX = style.overflowX === 'hidden' || style.overflowX === 'clip';
-        const clipsY = style.overflowY === 'hidden' || style.overflowY === 'clip';
-        if (clipsX || clipsY) {
-          const bounds = ancestor.getBoundingClientRect();
-          if (clipsX) {
-            const edge = bounds.left + ancestor.clientLeft;
-            left = Math.max(left, edge);
-            right = Math.min(right, edge + ancestor.clientWidth);
-          }
-          if (clipsY) {
-            const edge = bounds.top + ancestor.clientTop;
-            top = Math.max(top, edge);
-            bottom = Math.min(bottom, edge + ancestor.clientHeight);
-          }
-        }
-      }
-      if (!positionedWithin && (style.position === 'absolute' || style.position === 'fixed')) {
-        positionedWithin = ancestor.offsetParent ?? document.documentElement;
-      }
-    }
-    return right > left && bottom > top;
   }
   const range = document.createRange();
   let previousBlock;
@@ -155,15 +110,29 @@ function textExpression(resource: 'body' | 'selection'): string {
   })()`;
   return `(() => {
     const text = ${source} ?? '';
-    const max = ${MAX_TEXT_CHARS};
+    const max = ${MAX_SOURCE_TEXT_CHARS};
     if (text.length <= max) return { text, truncated: false };
     const boundary = text.charCodeAt(max - 1);
     return { text: text.slice(0, boundary >= 0xd800 && boundary <= 0xdbff ? max - 1 : max), truncated: true };
   })()`;
 }
 
-const metadataExpression = `({ title: document.title.slice(0, ${MAX_TITLE_CHARS + 1}), url: location.origin + location.pathname })`;
+const metadataExpression = `({ title: document.title.slice(0, ${MAX_SOURCE_TEXT_CHARS}), url: location.origin + location.pathname })`;
 const metadataValue = z.object({ title: z.string(), url: z.string() });
+
+function definitionForOrigin(origin: unknown): PageDefinition {
+  if (origin === WXT_ORIGIN) return wxtPageDefinition;
+  if (origin === DMP_API_BASE) return dmpPageDefinition;
+  return merchantDefinitionForOrigin(origin) ?? taobaoPageDefinition;
+}
+
+const listablePageDefinition: PageDefinition = {
+  classify: url => definitionForOrigin(url.origin).classify(url),
+  async identify(page) {
+    return definitionForOrigin(await page.evaluate('location.origin')).identify(page);
+  },
+};
+const discoverablePage: PageClassifier = { classify: url => xhsNotePage.classify(url) ?? listablePageDefinition.classify(url) };
 
 export async function pageToolResponse<T extends Record<string, unknown>>(run: () => Promise<T>) {
   try {
@@ -180,20 +149,21 @@ export async function pageToolResponse<T extends Record<string, unknown>>(run: (
 
 export function registerBrowserPageTools(server: McpServer): void {
   server.registerTool('browser_list_tabs', {
-    description: '列出本机 Chrome 中支持读取的淘宝／天猫、生意参谋和万相台页面，用于选择标签。标题仅在登录核验通过后返回。',
+    description: '列出本机 Chrome 中支持取数的消费者和商家页面。淘宝、天猫、生意参谋和万相台显示核验后的标题，其余商家后台和小红书笔记显示固定名称。',
     inputSchema: z.strictObject({}).default({}),
     outputSchema: tabList,
     annotations: { readOnlyHint: true },
   }, () => pageToolResponse(async () => {
-    const definitions = [taobaoPageDefinition, sycmPageDefinition, wxtPageDefinition];
-    const candidates = await Promise.all(definitions.map(async definition =>
-      (await listSupportedPages(definition)).map(page => ({ definition, page }))));
-    const pages = candidates.flat();
-    const tabs = await Promise.all(pages.slice(0, MAX_TABS).map(async ({ definition, page }) => ({
-      tab_id: page.targetId,
-      title: boundedTitle(await readTabTitle(definition, page, MAX_TITLE_CHARS + 1)),
-      url: definition === sycmPageDefinition ? sycmSpec.origins[0] : safeUrl(page.url),
-    })));
+    const pages = await listSupportedPages(discoverablePage);
+    const tabs = await Promise.all(pages.slice(0, MAX_TABS).map(async page => {
+      const merchant = merchantPlatformForOrigin(new URL(page.url).origin);
+      return {
+        tab_id: page.targetId,
+        title: merchant && merchant !== 'sycm' ? merchantPlatforms[merchant].name : xhsNotePage.classify(new URL(page.url)) === 'supported' ? '小红书笔记'
+          : boundedText(await readTabTitle(listablePageDefinition, page, MAX_SOURCE_TEXT_CHARS), MAX_TITLE_CHARS),
+        url: safeUrl(page.url),
+      };
+    }));
     return tabList.parse({
       tabs,
       truncated: pages.length > MAX_TABS,
@@ -207,12 +177,18 @@ export function registerBrowserPageTools(server: McpServer): void {
     annotations: { readOnlyHint: true },
   }, args => pageToolResponse(async () => {
     const result = await readAuthorizedPage(taobaoPageDefinition, { tabId: args.tab_id }, async (page, id) => {
-      if (args.resource === 'metadata') {
-        const { title, url } = metadataValue.parse(await page.evaluate(metadataExpression));
-        return { resource: args.resource, tab_id: id, title: boundedTitle(title), url };
+      const resource = args.resource;
+      const { value: snapshot, sanitizer } = await readWithPageCookieSanitizer(page, () => resource === 'metadata'
+        ? page.evaluate(metadataExpression)
+        : page.evaluate(textExpression(resource), 'isolated', MAX_SOURCE_TEXT_CHARS * 6 + 100));
+      if (resource === 'metadata') {
+        const { title, url } = metadataValue.parse(snapshot);
+        return { resource, tab_id: id, title: boundedText(sanitizer.textWithJson(title), MAX_TITLE_CHARS), url };
       }
-      const value = text.parse(await page.evaluate(textExpression(args.resource)));
-      return { resource: args.resource, tab_id: id, ...value };
+      const value = sourceText.parse(snapshot);
+      const cleaned = sanitizer.textWithJson(value.text);
+      return { resource, tab_id: id, text: boundedText(cleaned, MAX_TEXT_CHARS),
+        truncated: value.truncated || value.text.length > MAX_TEXT_CHARS || cleaned.length > MAX_TEXT_CHARS };
     });
     return pageResource.parse({ result });
   }));

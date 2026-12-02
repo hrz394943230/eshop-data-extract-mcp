@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
 let mockAccessValid = false;
+let mockAccessRequiresVerification = false;
 let mockAccountId = 'test-user';
 
 // 在 import 被测模块前，先 mock 依赖
@@ -36,12 +37,16 @@ vi.mock('./platform-registry.js', async () => {
           silentRefreshAllowed: true,
           extractCsrf: () => '',
           extractTokens: () => ({}),
-          checkAccess: vi.fn().mockImplementation(() =>
-            Promise.resolve({
+          checkAccess: vi.fn().mockImplementation(async () => {
+            if (mockAccessRequiresVerification) {
+              const { CdpPageError } = await import('../cdp/page-errors.js');
+              throw new CdpPageError('PLATFORM_VERIFICATION');
+            }
+            return {
               valid: mockAccessValid,
               accountId: mockAccessValid ? mockAccountId : undefined,
-            }),
-          ),
+            };
+          }),
         };
       }
       if (id === 'dmp') {
@@ -100,6 +105,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  mockAccessRequiresVerification = false;
   vi.restoreAllMocks();
   vi.resetModules();
   await fs.rm(tmpDir, { recursive: true, force: true });
@@ -188,6 +194,16 @@ describe('cookie 过期场景', () => {
     expect(isCdpAvailable).not.toHaveBeenCalled();
   });
 
+  it('会话需要人工验证时，即使允许交互式刷新也不重开页面', async () => {
+    await writeExpiredCookie();
+    mockAccessRequiresVerification = true;
+    const { isCdpAvailable, openPage } = await import('./cdp.js');
+    vi.mocked(isCdpAvailable).mockResolvedValue(true);
+    const { getValidCookie } = await import('./manager.js');
+    await expect(getValidCookie('wxt',{refresh:'interactive'})).rejects.toMatchObject({code:'PLATFORM_VERIFICATION'});
+    expect(openPage).not.toHaveBeenCalled();
+  });
+
   it('silent 刷新只提取 cookie，不打开页面', async () => {
     await writeExpiredCookie();
     mockAccessValid = true;
@@ -252,6 +268,18 @@ describe('cookie 过期场景', () => {
 });
 
 describe('saveCookie', () => {
+  it('拒绝跨目录的账号或平台名称并保留合法的历史昵称', async () => {
+    const { saveCookie, loadLatestCookie } = await import('./manager.js');
+    const snapshot = { platformId: 'dmp', accountId: '示例 店铺', cookieString: 'fixture=yes', csrfId: '', tokens: {}, cookies: [],
+      updatedAt: '2026-11-28T12:00:00.000Z' };
+    for (const fields of [{ accountId: '店铺/分组' }, { accountId: '店铺\\分组' }, { platformId: 'dmp/other' }]) {
+      await expect(saveCookie({ ...snapshot, ...fields })).rejects.toMatchObject({ code: 'AUTH_UNVERIFIED' });
+    }
+    await expect(fs.access(path.join(tmpDir, 'cookies'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await saveCookie(snapshot);
+    expect(await loadLatestCookie('dmp')).toMatchObject({ accountId: snapshot.accountId });
+  });
+
   it('跨 MCP 进程的同账号登录保留完整快照，并拒绝旧续签', async () => {
     const { saveCookie, saveCookieIfUnchanged, loadLatestTaobaoBuyerCookie } = await import('./manager.js');
     const original = {

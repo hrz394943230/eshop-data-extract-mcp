@@ -18,6 +18,8 @@ export interface PlatformDef {
   merchantPersistAuthorizationScope?: boolean;
   /** Platform cookies with public account identifiers, used only when checking identity output. */
   merchantIdentityCookieNames?: readonly string[];
+  /** Platform-specific credential names excluded from verified identity output. */
+  merchantCredentialFields?: readonly string[];
   /** Additional Cookie paths for report URLs whose concrete paths depend on a selected row. */
   merchantScopedCookiePaths?: readonly { origin: string; path: RegExp }[];
 

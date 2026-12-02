@@ -5,9 +5,7 @@
  * 返回问题列表 + 每个问题的置顶回答（最热门的 1 条）。
  * answer_count 字段表示该问题的总回答数。
  */
-
-import { openMtopBuyerSession } from './mtop.js';
-import { verifyItemId } from './detail.js';
+import { isPlatformVerification } from '../../cdp/page-errors.js';
 
 export interface QaParams {
   item_id: string;
@@ -73,7 +71,7 @@ const QA_TIME_BUDGET_MS = 38_000;
 const REQUEST_DELAY_MIN = 1000;
 const REQUEST_DELAY_MAX = 2000;
 
-/** 构造 QA mtop 请求的 data（供 Node 直连 / CDP backend 共用） */
+/** 构造 QA mtop 请求的 data */
 export function buildQaRequestData(itemId: string, page: number): Record<string, unknown> {
   return {
     itemId,
@@ -201,7 +199,7 @@ export async function collectItemQa(params: QaParams, source: QaSource): Promise
       );
       pageData = parseQaPageData(response.data ?? {}, currentPage);
     } catch (e) {
-      if (allQuestions.length === 0) throw e;
+      if (allQuestions.length === 0 || isPlatformVerification(e)) throw e;
       stopReason = 'page_error';
       break;
     }
@@ -251,17 +249,6 @@ export async function collectItemQa(params: QaParams, source: QaSource): Promise
   };
 }
 
-export async function getItemQa(params: QaParams): Promise<QaResult> {
-  const startTime = Date.now();
-  const { request, userId } = await openMtopBuyerSession();
-  return collectItemQa(params, {
-    startTime,
-    request: request<Record<string, unknown>>,
-    verifyItem: id => verifyItemId(id, request),
-    getUserId: async () => userId,
-  });
-}
-
 async function expandAnswers(
   question: ParsedQaItem,
   userId: string,
@@ -290,7 +277,8 @@ async function expandAnswers(
         buildQaAnswersRequestData(question.question_id, firstAnswerId, userId, page, ANSWER_PAGE_SIZE),
       );
       list = response.data?.list as Record<string, unknown> | undefined;
-    } catch {
+    } catch (error) {
+      if (isPlatformVerification(error)) throw error;
       break;
     }
     if (!Array.isArray(list?.list)) break;

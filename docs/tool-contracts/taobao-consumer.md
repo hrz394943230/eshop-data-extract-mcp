@@ -4,7 +4,7 @@
 
 ## tb_item_detail
 
-按商品 ID 的最小请求为 `{"item_id":"123"}`。CDP 模式优先使用与本地买家快照对应的浏览器账号。已有同一商品页时读取该页，也可以在当前同账号页面的会话中创建临时商品页。无法选择同账号页面时，仍使用原有的 ID 取数路径。读取已打开的商品页时传 `{}`，使用处于焦点的唯一受支持标签。也可传 `{"tab_id":"ABC123"}` 指定淘宝或天猫商品页。`item_id` 为可选字符串，`tab_id` 为可选的 1–128 字符标识。选择 ID 时只需提供 ID。标签标识由 `browser_list_tabs` 返回。页面方式在已登录标签中读取，并从该页地址推导唯一数字 ID。
+按商品 ID 的最小请求为 `{"item_id":"123"}`。工具优先使用与本地买家快照对应的浏览器账号。已有同一商品页时读取该页，也可以在当前同账号页面的会话中创建临时商品页。无法选择同账号页面时，通过隔离买家工作页使用最新快照读取。读取已打开的商品页时传 `{}`，使用处于焦点的唯一受支持标签。也可传 `{"tab_id":"ABC123"}` 指定淘宝或天猫商品页。`item_id` 为可选字符串，`tab_id` 为可选的 1–128 字符标识。选择 ID 时只需提供 ID。标签标识由 `browser_list_tabs` 返回。页面方式在已登录标签中读取，并从该页地址推导唯一数字 ID。
 
 | 新增字段 | 类型与来源 |
 | --- | --- |
@@ -15,9 +15,21 @@
 | `skus[].options` | 规格明细数组，每项含规格名 `name`、规格值 `value` 和可空图片地址 `image`。配合既有逐 SKU 价格文本 `price` 和库存件数 `quantity` 构成价格矩阵。已有页面值优先，同商品的 PC 接口可以补齐规格和价格。 |
 | `source_status` | `images`、`description`、`sku`、`videos` 记录来源状态。`available` 表示平台提供相应字段，明确给出的空正文或空数组也属此状态。`unavailable` 表示缺失。`partial` 表示平台已给出数据，但有不可使用的媒体地址或缺价规格。CDP 补充接口限流时，相应缺失字段标为 `rate_limited`。页面已加载规格时优先使用页面状态。 |
 
-页面模式使用被选页面的商品域与 ID，省略其他 URL 参数。每个详情来源都核对已提供的商品 ID，发现不同商品时返回 `IDENTITY_MISMATCH`。下架返回 `ITEM_NOT_FOUND`。主体接口限流返回 `RATE_LIMITED`，补充接口限流时保留已取得的商品数据。遇到需要处理的登录失效或平台人工验证会返回相应 CDP 状态。详情接口先在页面里选出所需字段，每份结果最多传回本机 200 万个 UTF-16 代码单元，超限返回 `PAGE_RESULT_TOO_LARGE`。媒体地址保留支持的淘宝媒体域和路径，省略查询参数和片段。
+页面模式使用被选页面的商品域与 ID，省略其他 URL 参数。每个详情来源都核对已提供的商品 ID，发现不同商品时返回 `IDENTITY_MISMATCH`。下架返回 `ITEM_NOT_FOUND`。主体接口限流返回 `RATE_LIMITED`，补充接口限流时保留已取得的商品数据。淘宝工具遇到平台人工验证时结束本次调用并返回 `PLATFORM_VERIFICATION`。请在 Chrome 中手动完成验证后重新调用。详情接口先在页面里选出所需字段，每份结果最多传回本机 200 万个 UTF-16 代码单元，超限返回 `PAGE_RESULT_TOO_LARGE`。媒体地址保留支持的淘宝媒体域和路径，省略查询参数和片段。
 
 商品成功结果的新字段示例为 `{"category_name":"帆布包","shop":{"id":"77","name":"示例店"},"sales_text":"已售 100+","videos":[{"url":"https://cloud.video.taobao.com/demo.mp4","cover_url":null}],"source_status":{"images":"available","description":"available","sku":"available","videos":"available"}}`。部分结果例如 `videos: []` 搭配 `source_status.videos: "unavailable"`，用于区分平台未给数据与返回空的视频数组。
+
+带工具名的示例中，MCP 文本返回内层结果。
+
+```json
+{"tb_item_detail":{"item_id":"123","title":"示例帆布包","subtitle":"","price":"19.90","favcount":0,"comment_count":2,
+ "category_id":"888","sku_text":"选择颜色","images":["https://img.alicdn.com/main.jpg"],"seller_id":"7",
+ "properties":[{"name":"材质","value":"帆布"}],"desc_images":["https://img.alicdn.com/detail.jpg"],
+ "detail_url":"https://item.taobao.com/item.htm?id=123","skus":[{"sku_id":"101","name":"蓝色","price":"19.90","quantity":0,
+ "image":"https://img.alicdn.com/blue.jpg","options":[{"name":"颜色","value":"蓝色","image":null}]}],
+ "category_name":"箱包","shop":{"id":"77","name":"示例店"},"sales_text":"已售 100+","videos":[],
+ "source_status":{"images":"available","description":"available","sku":"available","videos":"unavailable"}}}
+```
 
 ## tb_search_current_page
 
@@ -52,6 +64,12 @@
 
 `max_page_known` 为 `false` 时，平台未给出可用的精确页数，`max_page` 只表示已经确认有评价的最远页码，起码为 1。当前页返回满页时会继续尝试下一页。部分结果例如 `fetched_count: 20` 搭配 `stop_reason: "page_error"`。空结果用空数组和相应终止原因。
 
+```json
+{"tb_item_reviews":{"reviews":[{"rate_id":"r1","content":"好评","date":"2026-10-02","user_nick":"示例买家","photos":[],"sku":"蓝色",
+ "append_content":"使用方便","append_photos":[],"days_after_confirm":3}],"total":1,"total_fuzzy":"1","current_page":1,
+ "max_page":1,"max_page_known":true,"fetched_count":1,"stop_reason":"end"}}
+```
+
 ## tb_item_qa
 
 最小请求仍为 `{"item_id":"123"}`。设置 `include_all_answers: true` 才展开完整回答。`page` 和 `max_count` 按问题分批，`answer_page` 是可选的回答起始页，默认为 1。`total` 来自起始页，`has_next` 保留最后一次成功分页的提示。平台缺少该提示时，根据总数或满页情况尝试下一页。`stop_reason` 记录问题列表停止原因，取 `limit`、`end`、`empty_page`、`page_error`、`repeated_page` 或 `time_limit`。有问题 ID 的条目按 ID 去重。
@@ -61,6 +79,12 @@
 按 ID 读取详情、评价和问答沿用项目的淘宝买家快照。一次问答的身份来自实际取数会话。切换买家账号后，新调用按最新的 `tb_login` 快照选择会话。
 
 空结果 `{"questions":[],"total":0,"fetched_count":0,"has_next":false,"stop_reason":"empty_page"}`。部分结果可见于 `questions[0].answer_count: 22`、实际 `answers` 有 20 条、`answer_coverage: "partial"`。已完成全部两条回答时 `answers` 有两条，`answer_coverage` 为 `complete`。
+
+```json
+{"tb_item_qa":{"questions":[{"question_id":"q1","question":"尺码标准吗？","question_date":"2026-10-02",
+ "answers":[{"answer_id":"a1","content":"标准","user_nick":"示例买家","user_logo":"","sku":"蓝色","publish_time":""}],
+ "answer_count":1,"answer_coverage":"preview","answer_next_page":null}],"total":1,"fetched_count":1,"has_next":false,"stop_reason":"end"}}
+```
 
 ## 验收状态
 

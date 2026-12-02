@@ -1,10 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { readAuthorizedPage } from '../cdp/page-session.js';
+import { readAuthorizedPage, readWithPageCookieSanitizer } from '../cdp/page-session.js';
 import { taobaoSearchPageDefinition } from '../cdp/taobao-page.js';
 import { pageToolResponse } from './browser-page.js';
 
 const MAX_ROWS = 50;
+const MAX_CLIPPED_SOURCE_CHARS = 200_000;
 const product = z.strictObject({
   item_id: z.string().regex(/^\d{1,32}$/).nullable(),
   item_url: z.string().max(128).nullable(),
@@ -27,6 +28,7 @@ const resultSchema = z.strictObject({
   items: z.array(product).max(MAX_ROWS),
   truncated: z.boolean(),
 });
+const searchSnapshot = resultSchema.extend({ clippedText: z.array(z.strictObject({ visible: z.string(), full: z.string() })) });
 
 const readSearchPage = String.raw`(() => {
   const url = new URL(location.href);
@@ -35,18 +37,31 @@ const readSearchPage = String.raw`(() => {
   const firms = new Set(['item.taobao.com', 'detail.tmall.com']);
   const seen = new Set();
   const items = [];
+  const clippedText = [];
+  let clippedChars = 0;
   let truncated = false;
   function clean(value, limit) {
-    return typeof value === 'string' ? (value.trim().replace(/\s+/g, ' ').slice(0, limit) || null) : null;
+    if (typeof value !== 'string') return null;
+    const full = value.trim().replace(/\s+/g, ' ');
+    const visible = full.slice(0, limit);
+    if (full.length > limit) {
+      if (clippedChars + full.length > ${MAX_CLIPPED_SOURCE_CHARS}) return null;
+      clippedChars += full.length;
+      clippedText.push({ visible, full });
+    }
+    return visible || null;
   }
   function shown(element) {
     return element && (element.checkVisibility
       ? element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
       : element.getClientRects().length > 0);
   }
-  function text(root, selector, limit) {
+  function renderedText(root, selector) {
     const element = root.querySelector(selector);
-    return shown(element) ? clean(element.innerText, limit) : null;
+    return shown(element) ? element.innerText : null;
+  }
+  function text(root, selector, limit) {
+    return clean(renderedText(root, selector), limit);
   }
   function productLink(anchor) {
     try {
@@ -92,10 +107,10 @@ const readSearchPage = String.raw`(() => {
     return card.getAttribute('data-placement') === 'organic' ? 'organic' : 'unknown';
   }
   function price(card) {
-    const whole = text(card, '[class*="priceInt--"]', 28);
-    const decimal = text(card, '[class*="priceFloat--"]', 8);
+    const whole = renderedText(card, '[class*="priceInt--"]')?.trim();
+    const decimal = renderedText(card, '[class*="priceFloat--"]')?.trim();
     return text(card, '[itemprop="price"],[data-price]', 40) ??
-      (whole ? whole + (decimal ? (decimal.startsWith('.') ? decimal : '.' + decimal) : '') : null);
+      (whole ? clean(whole + (decimal ? (decimal.startsWith('.') ? decimal : '.' + decimal) : ''), 40) : null);
   }
   const results = document.getElementById('content_items_wrapper');
   for (const anchor of results?.querySelectorAll('a[href]') ?? []) {
@@ -157,6 +172,7 @@ const readSearchPage = String.raw`(() => {
     status: items.length ? 'results' : empty ? 'empty' : 'unrecognized',
     items,
     truncated,
+    clippedText,
   };
 })()`;
 
@@ -171,6 +187,24 @@ export function registerTaobaoSearchPageTool(server: McpServer): void {
   }, ({ tab_id }) => pageToolResponse(() => readAuthorizedPage(
     taobaoSearchPageDefinition,
     { tabId: tab_id },
-    async page => resultSchema.parse(await page.evaluate(readSearchPage, 'main')),
+    async page => {
+      const { value, sanitizer } = await readWithPageCookieSanitizer(page, () => page.evaluate(readSearchPage, 'main', 1_500_000));
+      const { clippedText, ...report } = searchSnapshot.parse(value);
+      const safeText = sanitizer.forClippedText(clippedText);
+      const clean = (value: string | null, limit: number) => {
+        const safe = value === null ? null : safeText(value);
+        return safe !== null && safe.length <= limit ? safe : null;
+      };
+      const unchanged = (value: string | null) => value === null || safeText(value) === value ? value : null;
+      return resultSchema.parse({
+        ...report, query: clean(report.query, 200),
+        filters: { price_min: unchanged(report.filters.price_min), price_max: unchanged(report.filters.price_max) },
+        items: report.items.map(card => ({
+          ...card, item_id: unchanged(card.item_id), item_url: unchanged(card.item_url), title: clean(card.title, 200),
+          price: clean(card.price, 40), sales_text: clean(card.sales_text, 80), shop_name: clean(card.shop_name, 120),
+          image_url: unchanged(card.image_url), ad_creative_url: unchanged(card.ad_creative_url),
+        })),
+      });
+    },
   )));
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readAuthorizedPage, type PageDefinition } from './page-session.js';
+import { readAuthorizedPage, readWithPageCookieSanitizer, type PageDefinition } from './page-session.js';
 
 const { getFrameTree, createIsolatedWorld, onPageEvent } = vi.hoisted(() => ({
   getFrameTree: vi.fn(),
@@ -66,4 +66,18 @@ describe('CDP initial page binding', () => {
     await expect(readAuthorizedPage(definition, { tabId: 'test-tab' }, read))
       .rejects.toMatchObject({ code: 'PAGE_READ_FAILED' });
   });
+});
+
+it('filters both Cookie values when the browser rotates a credential during a read', async () => {
+  const before = 'original-page-cookie';
+  const after = 'rotated-page-cookie';
+  let value = before;
+  const page = { evaluate: vi.fn(), readCookies: vi.fn(async () => [{ name: 'session', value }]) };
+  const result = await readWithPageCookieSanitizer(page, async () => {
+    value = after;
+    return `页面文本 ${before} ${after}`;
+  });
+
+  expect(result.sanitizer.textWithJson(result.value)).toBe('页面文本 [redacted] [redacted]');
+  expect(page.readCookies.mock.calls).toEqual([[[]], [[]]]);
 });

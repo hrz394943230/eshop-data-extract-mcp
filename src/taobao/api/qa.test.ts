@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { collectItemQa } from './qa.js';
+import { CdpPageError } from '../../cdp/page-errors.js';
 
 const question = {
   questionId: 'q1',
@@ -18,6 +19,17 @@ function source() {
 }
 
 describe('collectItemQa', () => {
+  it.each(['questions','answers'] as const)('在 %s 后续请求发现验证时终止整次读取', async stage => {
+    const api = source();
+    api.request
+      .mockResolvedValueOnce({data:{questionList:[question,{...question,questionId:'q2'}],total:3,hasNext:stage === 'questions'}})
+      .mockRejectedValueOnce(new CdpPageError('PLATFORM_VERIFICATION'));
+    await expect(collectItemQa({item_id:'123',include_all_answers:true},api))
+      .rejects.toMatchObject({code:'PLATFORM_VERIFICATION'});
+    expect(api.request).toHaveBeenCalledTimes(2);
+    expect(api.getUserId).toHaveBeenCalledTimes(stage === 'questions' ? 0 : 1);
+  });
+
   it('保留置顶回答与已完成的回答页，区分后续页失败', async () => {
     const api = source();
     api.request

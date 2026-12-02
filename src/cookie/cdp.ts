@@ -112,7 +112,8 @@ export async function verifyAlimamaPageCookie(
   platform: PlatformDef, definition: PageDefinition, cookieString: string, context?: PlatformAccessContext,
 ) {
   return readAuthorizedPage(definition, { tabId: await resolvePlatformTab(definition, context?.tabId) }, async (_, tabId, identity) => {
-    if (context?.stored) return { valid: true, ...identity };
+    const legacyDmp = platform.id === 'dmp' && context?.stored?.accountId === 'default';
+    if (context?.stored && !legacyDmp) return { valid: true, ...identity };
     if (platform.id === 'wxt' && context?.candidate) {
       const checkedSnapshot = await extractCookiesForWxt(platform, tabId);
       const valid = Boolean(checkedSnapshot.csrfId) && matchesWxtRegistration(checkedSnapshot.cookies, context.candidate.cookies);
@@ -120,6 +121,7 @@ export async function verifyAlimamaPageCookie(
     }
     const current = await extractCookiesForPlatform(platform, tabId);
     const valid = cookieStringsMatch(current.cookieString, cookieString);
+    if (legacyDmp && !valid) throw new CdpPageError('IDENTITY_MISMATCH');
     return {
       valid,
       ...identity,

@@ -1,11 +1,13 @@
 import type { PageIdentity } from './page-session.js';
 
-export const reportCredentialFieldPattern = /^(?:_tb_token_|tbToken|_m_h5_tk(?:_enc)?|sgcookie|cookie2|__tk|__udToken|__dtk|_csrf|csrfid|csrftoken|x-csrf-token|xsrf-?token|x-xsrf-token|cookies?|cookiestring|set-cookie|authorization|auth_?token|access_?token|refresh_?token|pass[_-]?id)$/i;
+export const reportCredentialFieldPattern = /^(?:_tb_token_|tbToken|_m_h5_tk(?:_enc)?|sgcookie|cookie2|__tk|__udToken|__dtk|_csrf|csrfid|csrftoken|x-csrf-token|xsrf-?token|x-xsrf-token|cookies?|cookiestring|set-cookie|authorization|auth_?token|access_?token|refresh_?token|verify_?auth_?token|pass[_-]?id)$/i;
 const credentialCookieName = /auth|token|csrf|session|credential/i;
 const numericValue = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 const numericPrefix = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i;
 const plainInteger = /^-?(?:0|[1-9]\d*)$/;
 const redacted = '[redacted]';
+
+export type ClippedReportText = { visible: string; full: string };
 
 export function decodeReportValue(value: string): string {
   try { return decodeURIComponent(value); } catch {
@@ -13,6 +15,16 @@ export function decodeReportValue(value: string): string {
     return value.replace(/(?:%[0-9a-f]{2})+/gi, segment => decoder.decode(
       Uint8Array.from(segment.match(/%[0-9a-f]{2}/gi) ?? [], part => Number.parseInt(part.slice(1), 16))));
   }
+}
+
+export function decodeReportTextEscapes(value: string): string {
+  return decodeReportValue(value).replace(/(\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt]))|&#(x[0-9a-fA-F]+|[0-9]+);|&(quot|apos|amp);/g,
+    (escape, json, html, entity) => {
+      if (json) return JSON.parse('"' + json + '"') as string;
+      if (entity) return {quot:'"',apos:"'",amp:'&'}[entity as 'quot' | 'apos' | 'amp'];
+      const code = html[0] === 'x' ? parseInt(html.slice(1),16) : Number(html);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : escape;
+    });
 }
 
 function encode(value: string): string {
@@ -62,7 +74,8 @@ export function createReportSanitizer(
   // Short preferences and numeric cookies can equal legitimate report cells or row indexes.
   const cookieSecrets = cookies.filter(({ name, value }) => {
     const decoded = decodeReportValue(value);
-    return isReportCredentialField(name) || credentialCookieName.test(name) || (decoded.length >= 6 && !numericValue.test(decoded));
+    return isReportCredentialField(name) || extraFields.has(name.toLowerCase()) || credentialCookieName.test(name) ||
+      (decoded.length >= 6 && !numericValue.test(decoded));
   }).map(({ value }) => value);
   const values = new Set([...extraSecrets, ...cookieSecrets]
     .filter(Boolean).flatMap(value => [value, decodeReportValue(value), encode(value), encode(decodeReportValue(value))]));
@@ -98,6 +111,36 @@ export function createReportSanitizer(
     return values.has(clean) || hasEncodedSecret(clean) ? redacted : clean;
   }
 
+  function scrubJsonText(value: string): string | undefined {
+    if (/^\s*[{[]/.test(value)) {
+      try {
+        const parsed: unknown = JSON.parse(value);
+        const nested = JSON.stringify(parsed, strip);
+        if (typeof nested === 'string' && nested !== JSON.stringify(parsed)) return nested;
+      } catch { /* A report string can start with punctuation without containing JSON. */ }
+    }
+    const labels = /("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:^|[^\w-])([\w-]+)|'([\w-]+)')\s*[:：]/g;
+    for (const [, quoted, plain, singleQuoted] of value.matchAll(labels)) {
+      const key = plain ?? singleQuoted ?? JSON.parse(quoted) as string;
+      if (isCredential(key)) return redacted;
+    }
+    return undefined;
+  }
+
+  function textWithJson(value: string): string {
+    const scrubbed = scrubJsonText(value);
+    if (scrubbed !== undefined) return scrubbed;
+    const safe = text(value);
+    let encoded = safe;
+    while (true) {
+      const decoded = decodeReportTextEscapes(encoded);
+      if (decoded === encoded) break;
+      if (scrubJsonText(decoded) !== undefined || text(decoded) !== decoded) return redacted;
+      encoded = decoded;
+    }
+    return safe;
+  }
+
   function strip(this: unknown, key: string, value: unknown): unknown {
     if (!Array.isArray(this)) {
       const name = key.toLowerCase();
@@ -109,19 +152,16 @@ export function createReportSanitizer(
           hasEncodedSecret(key)) return undefined;
     }
     if (typeof value === 'number' && values.has(String(value))) return null;
-    if (typeof value !== 'string') return value;
-    if (/^\s*[{[]/.test(value)) {
-      try {
-        const parsed: unknown = JSON.parse(value);
-        const nested = JSON.stringify(parsed, strip);
-        if (nested !== JSON.stringify(parsed)) return nested;
-      } catch { /* A report string can start with punctuation without containing JSON. */ }
-    }
-    return text(value);
+    return typeof value === 'string' ? textWithJson(value) : value;
   }
 
   return {
     text,
+    textWithJson,
+    forClippedText(parts?: readonly ClippedReportText[]) {
+      const unsafe = new Set(parts?.filter(({ full }) => textWithJson(full) !== full).map(({ visible }) => visible));
+      return (value: string) => unsafe.has(value) ? redacted : textWithJson(value);
+    },
     acceptsIdentity({ accountId, masterAccountId, businessId, storeId, brandId }: PageIdentity): boolean {
       return [accountId, masterAccountId, businessId, storeId, brandId].every(value => value === undefined || text(value) === value);
     },

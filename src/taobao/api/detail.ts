@@ -6,7 +6,6 @@
  * - mtop.taobao.detail.getdesc v6.0 — 详情描述、商品属性、卖家 ID
  */
 
-import { mtopRequest, openMtopBuyerSession } from './mtop.js';
 import { TaobaoError } from './errors.js';
 
 export type DetailSourceStatus = 'available' | 'unavailable' | 'partial' | 'rate_limited';
@@ -67,60 +66,8 @@ export interface SkuItem {
 }
 
 /**
- * 轻量校验 item_id 是否合法。
- *
- * 用于 qa / reviews 等接口遇到"空结果"时做兜底判别：这些接口对无效 ID
- * 往往返回合法的空响应（`total: 0`），无法从响应特征区分"ID 非法"还是
- * "真实无内容"。本函数走 mtop.taobao.detail.getdetail，无效 ID 会被
- * mtop.ts 的 classifyMtopResult 抛为 TaobaoError('ITEM_NOT_FOUND')。
- *
- * - 商品存在 → 正常返回（调用方继续返回空数组）
- * - 商品不存在 → 抛 TaobaoError('ITEM_NOT_FOUND') 给 LLM
- * - cookie 失效 → 抛 TaobaoError('AUTH_EXPIRED')
- *
- * 注意：此函数要求已登录（走 mtop 需要 _m_h5_tk）。无登录态场景不要调用。
- */
-export async function verifyItemId(itemId: string, request = mtopRequest): Promise<void> {
-  await request<Record<string, unknown>>(
-    'mtop.taobao.detail.getdetail',
-    '6.0',
-    { itemNumId: itemId, exParams: JSON.stringify({ id: itemId }) },
-  );
-}
-
-export async function getItemDetail(itemId: string): Promise<ItemDetail> {
-  const { request } = await openMtopBuyerSession();
-  // 三端并发：
-  //   getdetail → 老字段（subtitle/favcount/commentCount/categoryId/skuText 占位），失败冒泡（ITEM_NOT_FOUND）
-  //   getdesc   → 属性 + 详情描述图，失败降级为空
-  //   pcdetail  → SKU（颜色/规格/各 SKU 价格），失败降级为空 SKU
-  const [detailRes, descSettled, pcDetailSettled] = await Promise.all([
-    request<Record<string, unknown>>(
-      'mtop.taobao.detail.getdetail',
-      '6.0',
-      { itemNumId: itemId, exParams: JSON.stringify({ id: itemId }) },
-    ),
-    request<Record<string, unknown>>(
-      'mtop.taobao.detail.getdesc',
-      '6.0',
-      { id: itemId, type: '1' },
-    ).catch(() => null),
-    request<Record<string, unknown>>(
-      'mtop.taobao.pcdetail.data.get',
-      '1.0',
-      { id: itemId },
-    ).catch(() => null),
-  ]);
-
-  const detail = parseItemDetail(detailRes, descSettled, pcDetailSettled, itemId);
-  assertUsableItemDetail(detail);
-  return detail;
-}
-
-/**
  * 从 getdetail + getdesc + pcdetail 的原始响应解析出 ItemDetail。
  * detailRes 已是 SUCCESS；descRes / pcDetailRes 可能为 null（降级）。
- * 供 Node 直连 / CDP backend 共用。
  */
 export function parseItemDetail(
   detailRes: { data?: Record<string, unknown> } | null | undefined,

@@ -23,21 +23,25 @@
     "docs/tool-contracts/cdp-first-batch.md",
     "docs/tool-contracts/taobao-consumer.md",
     "docs/tool-contracts/sycm.md",
+    "docs/tool-contracts/wxt.md",
+    "docs/tool-contracts/dmp-cdp.md",
+    "docs/tool-contracts/merchant-current-report.md",
+    "docs/tool-contracts/platform-validation.md",
     "README.md",
-    "LICENSE",
-    "docs/tool-contracts/wxt.md"
+    "LICENSE"
   ],
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
     "lint": "tsc --noEmit",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "prepack": "npm run build",
     "build:e2b-template": "tsx scripts/build-e2b-template.ts",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
+    "check:contracts": "npm run --silent build && node scripts/check-tool-contracts.mjs",
     "test:integration": "vitest run src/**/*.integration.test.ts",
     "test:all": "vitest run",
     "test:watch": "vitest --exclude '**/*.integration.test.ts'"

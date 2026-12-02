@@ -1,4 +1,5 @@
-import type { PageProbe } from '../../cdp/page-session.js';
+import { readWithPageCookieSanitizer, type PageProbe } from '../../cdp/page-session.js';
+import { taobaoVerificationRet } from '../../cdp/taobao-page.js';
 import { taobaoDescriptionImages, taobaoDetailMediaUrl } from '../../taobao/api/detail.js';
 
 export interface DesktopItemSnapshot extends Record<string, unknown> {
@@ -10,8 +11,8 @@ export interface DesktopItemSnapshot extends Record<string, unknown> {
 // Keep desktop loader and MTop projections at the browser boundary.
 const productFields = String.raw`
   const taobaoDetailMediaUrl = (${taobaoDetailMediaUrl.toString()});
-  function value(v, limit = 512) {
-    return typeof v === 'string' ? v.slice(0, limit) : typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+  function value(v) {
+    return (typeof v === 'string' && v.length <= 512) || (typeof v === 'number' && Number.isFinite(v)) ? v : undefined;
   }
   function images(v) {
     return Array.isArray(v) ? v.map(taobaoDetailMediaUrl) : undefined;
@@ -78,6 +79,8 @@ const readDesktopSnapshot = String.raw`(() => {
 export const projectItemMtopResult = String.raw`(raw, api) => {
   ${productFields}
   const taobaoDescriptionImages = (${taobaoDescriptionImages.toString()});
+  if (Array.isArray(raw?.ret) && raw.ret.some(value =>
+    typeof value === 'string' && ${taobaoVerificationRet}.test(value.split('::',1)[0]))) return { ret:['USER_VALIDATE'] };
   const code = typeof raw?.ret?.[0] === 'string' ? raw.ret[0].split('::', 1)[0] : '';
   const ret = [/^[A-Z][A-Z0-9_]{0,79}$/.test(code) ? code : 'API_ERROR'];
   if (code !== 'SUCCESS' || typeof raw.data !== 'object' || !raw.data) return { ret };
@@ -117,5 +120,6 @@ export const projectItemMtopResult = String.raw`(raw, api) => {
 }`;
 
 export async function readDesktopItemSnapshot(page: PageProbe): Promise<DesktopItemSnapshot | null> {
-  return await page.evaluate(readDesktopSnapshot, 'main', 2_000_000) as DesktopItemSnapshot | null;
+  const { value, sanitizer } = await readWithPageCookieSanitizer(page, () => page.evaluate(readDesktopSnapshot, 'main', 2_000_000));
+  return value ? sanitizer.json(value) as DesktopItemSnapshot : null;
 }

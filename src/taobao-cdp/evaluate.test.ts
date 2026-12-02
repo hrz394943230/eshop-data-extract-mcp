@@ -31,7 +31,7 @@ function mockMtopEvalResult(raw: { ret?: string[]; data?: unknown }) {
 
 beforeEach(() => {
   runtimeEvaluate.mockReset();
-  getCookies.mockReset();
+  getCookies.mockReset().mockResolvedValue({ cookies: [] });
 });
 
 it('问答使用当前工作会话且只在回答接口范围有唯一买家时提供身份', async () => {
@@ -100,6 +100,26 @@ describe('callMtop', () => {
     }
   });
 
+  it('凭据轮换时剔除回包及错误文案中的实际 Cookie', async () => {
+    const initial = 'taobao-original-session';
+    const rotated = 'taobao-rotated-session';
+    const existing = { cookies: [{ name: '_m_h5_tk', value: initial }] };
+    const current = { cookies: [{ name: '_m_h5_tk', value: rotated }] };
+    getCookies.mockResolvedValueOnce(existing).mockResolvedValueOnce(current);
+    mockMtopEvalResult({ ret: ['SUCCESS'], data: { title: `样本 ${initial} ${rotated}`, _m_h5_tk: rotated } });
+    await expect(callMtop('mtop.any', '1.0', {})).resolves.toMatchObject({ data: { title: '样本 [redacted] [redacted]' } });
+    getCookies.mockResolvedValueOnce(existing).mockResolvedValueOnce(current);
+    mockMtopEvalResult({ ret: [`FAIL_SYS_SESSION_EXPIRED::标记 ${rotated}`] });
+    await expect(callMtop('mtop.any', '1.0', {})).rejects.toMatchObject({
+      code: 'AUTH_EXPIRED', retCode: 'FAIL_SYS_SESSION_EXPIRED::标记 [redacted]',
+    });
+    getCookies.mockResolvedValueOnce(existing).mockResolvedValueOnce(current);
+    runtimeEvaluate.mockRejectedValueOnce(new Error(`CDP failed ${rotated}`));
+    await expect(callMtop('mtop.any', '1.0', {})).rejects.toMatchObject({
+      code: 'API_ERROR', message: 'Runtime.evaluate 调用失败: CDP failed [redacted]',
+    });
+  });
+
   it('ret 为 FAIL_SYS_TRAFFIC → 抛 RATE_LIMITED', async () => {
     mockMtopEvalResult({ ret: ['FAIL_SYS_TRAFFIC::限流'] });
 
@@ -123,6 +143,20 @@ describe('callMtop', () => {
       expect((e as TaobaoError).code).toBe('API_ERROR');
       expect((e as TaobaoError).message).toContain('lib is not defined');
     }
+  });
+
+  it('截取页面异常前清除跨过长度上限的续发 Cookie', async () => {
+    const rotated = 'taobao-rotated-session-'.repeat(8);
+    const prefix = 'x'.repeat(290);
+    getCookies.mockResolvedValueOnce({ cookies: [] })
+      .mockResolvedValueOnce({ cookies: [{ name: '_m_h5_tk', value: rotated }] });
+    runtimeEvaluate.mockResolvedValue({
+      exceptionDetails: { exception: { description: `${prefix}${rotated} ${'x'.repeat(80)}` } },
+    });
+
+    await expect(callMtop('mtop.any', '1.0', {})).rejects.toMatchObject({
+      code: 'API_ERROR', message: `页面异常: ${prefix}[redacted] ${'x'.repeat(80)}`.slice(0, 320),
+    });
   });
 
   it('Runtime.evaluate 本身 reject → 抛 API_ERROR', async () => {

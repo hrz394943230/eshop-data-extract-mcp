@@ -1,5 +1,7 @@
 # 万相台取数工具契约
 
+带工具名的响应示例中，MCP 文本返回内层 JSON。
+
 `get_wxt_overview` 和 `get_wxt_plans` 使用同一个万相台 Chrome 标签的登录会话读取一轮报表。使用项目已有的 `alimama_login` 和 `wxt` 平台登记。若本地已有登录快照，工具按所选标签核验的账号查找对应快照，并核对快照中登记的会员 ID。开始和结束读取时均核对页面账号及可获取的会员 ID。CSRF 从该标签的 URL 或同源资源请求提取，并在当前文档的隔离执行环境中监听后续同源请求；清空资源计时记录不会丢失凭据。文档导航后状态失效，账号变化或认证失效时清除旧凭据。每次请求仍核验当前账号，凭据仅用于当前标签的万相台请求。
 
 传 `{}` 可读当前唯一的万相台报表标签。存在多个候选时默认选择可唯一确定的同源焦点标签，也可用 `browser_list_tabs` 获取 `tab_id` 后显式指定。前台的同源登录页或验证页返回自身状态。已选标签跳转到共享登录页时返回 `AUTH_EXPIRED`。其余原参数保持兼容。
@@ -25,12 +27,14 @@
 
 ```json
 {
-  "meta":{"source":"wxt","storeName":"merchant-1","accountId":"merchant-1",
-    "filters":{"scenes":["onesite"],"startDate":"2026-10-01","endDate":"2026-10-01"},
-    "byScene":{"onesite":{"fetchedAt":"2026-10-02 08:00:00"}},"fetchedAt":"2026-10-02 08:00:00",
-    "toolVersion":"0.2.0","errors":[]},
-  "scenes":{"onesite":{"scene_name":"货品全站推广","spend":12.5,"roi":3.2,"gmv":40,"clicks":10,
-    "impressions":250,"ctr":0.04,"cvr":0.2,"cpc":1.25,"cart_count":2,"order_count":2}}
+  "get_wxt_overview":{
+    "meta":{"source":"wxt","storeName":"merchant-1","accountId":"merchant-1",
+      "filters":{"scenes":["onesite"],"startDate":"2026-10-01","endDate":"2026-10-01"},
+      "byScene":{"onesite":{"fetchedAt":"2026-10-02 08:00:00"}},"fetchedAt":"2026-10-02 08:00:00",
+      "toolVersion":"0.2.0","errors":[]},
+    "scenes":{"onesite":{"scene_name":"货品全站推广","spend":12.5,"roi":3.2,"gmv":40,"clicks":10,
+      "impressions":250,"ctr":0.04,"cvr":0.2,"cpc":1.25,"cart_count":2,"order_count":2}}
+  }
 }
 ```
 
@@ -46,15 +50,17 @@
 
 ```json
 {
-  "meta":{"source":"wxt","storeName":"merchant-1","accountId":"merchant-1",
-    "filters":{"scenes":["onesite"],"startDate":"2026-10-01","endDate":"2026-10-01","statusList":["start"],"itemIds":["140"]},
-    "byScene":{"onesite":{"totalCount":41,"fetchedCount":1}},
-    "columns":[{"name":"scene","type":"string","desc":"场景标识: onesite/search/display"}],
-    "loadSnippet":"df = pd.DataFrame(json.load(open('保存路径见 [TRUNCATED] 提示'))['rows'])",
-    "fetchedAt":"2026-10-02 08:00:00","toolVersion":"0.2.0","errors":[]},
-  "rows":[{"scene":"onesite","campaign_id":"41","campaign_name":"计划：雨伞 计划组：春季组","item_id":"140",
-    "product":"雨伞","plan":"雨伞_春季组","group":"春季组","spend":8.25,"roi":0,"gmv":0,"clicks":0,
-    "impressions":0,"ctr":0,"cvr":0,"cpc":0,"cart_count":0,"order_count":0}]
+  "get_wxt_plans":{
+    "meta":{"source":"wxt","storeName":"merchant-1","accountId":"merchant-1",
+      "filters":{"scenes":["onesite"],"startDate":"2026-10-01","endDate":"2026-10-01","statusList":["start"],"itemIds":["140"]},
+      "byScene":{"onesite":{"totalCount":41,"fetchedCount":1}},
+      "columns":[{"name":"scene","type":"string","desc":"场景标识: onesite/search/display"}],
+      "loadSnippet":"df = pd.DataFrame(json.load(open('保存路径见 [TRUNCATED] 提示'))['rows'])",
+      "fetchedAt":"2026-10-02 08:00:00","toolVersion":"0.2.0","errors":[]},
+    "rows":[{"scene":"onesite","campaign_id":"41","campaign_name":"计划：雨伞 计划组：春季组","item_id":"140",
+      "product":"雨伞","plan":"雨伞_春季组","group":"春季组","spend":8.25,"roi":0,"gmv":0,"clicks":0,
+      "impressions":0,"ctr":0,"cvr":0,"cpc":0,"cart_count":0,"order_count":0}]
+  }
 }
 ```
 
@@ -63,7 +69,7 @@
 最小输入为 `{}`，也支持 `tab_id`。用于在读取报表前确认将使用哪个账号，返回 `account_id` 和 `account_name` 字符串，以及字符串或 `null` 的 `member_id`。后者来自页面校验响应的会员标识。账号信息不可验证时返回认证错误。
 
 ```json
-{"account_id":"示例店:投放账户","account_name":"示例店","member_id":"18"}
+{"wxt_get_account":{"account_id":"示例店:投放账户","account_name":"示例店","member_id":"18"}}
 ```
 
 ## wxt_list_marketing_scenes
@@ -127,16 +133,18 @@
 
 ```json
 {
-  "tab_id":"tab-wxt","account_id":"merchant-1","member_id":"18","scene":"onesite",
-  "start_date":"2026-10-01","end_date":"2026-10-01","mode":"settled","attribution_window_days":15,
-  "attribution_model":"last_click_by_effect_time",
-  "statuses":["start"],"offset":40,"total_count":41,"next_offset":null,
-  "rows":[{"scene":"onesite","campaign_id":"41","campaign_name":"计划：雨伞 计划组：春季组","item_id":"140",
-    "product":"雨伞","plan":"雨伞_春季组","group":"春季组","spend":8.25,"roi":0,"gmv":0,"clicks":0,
-    "impressions":0,"ctr":0,"cvr":0,"cpc":0,"cart_count":0,"order_count":0,"online_status":1,
-    "metrics":{"spend":8.25,"roi":null,"gmv":null,"clicks":null,"impressions":null,"ctr":null,"cvr":null,
-      "cpc":null,"cart_count":null,"order_count":null},
-    "adgroups":[{"id":"901","name":"推广单元甲","material_id":"140","material_name":null}]}]
+  "wxt_list_campaign_page":{
+    "tab_id":"tab-wxt","account_id":"merchant-1","member_id":"18","scene":"onesite",
+    "start_date":"2026-10-01","end_date":"2026-10-01","mode":"settled","attribution_window_days":15,
+    "attribution_model":"last_click_by_effect_time",
+    "statuses":["start"],"offset":40,"total_count":41,"next_offset":null,
+    "rows":[{"scene":"onesite","campaign_id":"41","campaign_name":"计划：雨伞 计划组：春季组","item_id":"140",
+      "product":"雨伞","plan":"雨伞_春季组","group":"春季组","spend":8.25,"roi":0,"gmv":0,"clicks":0,
+      "impressions":0,"ctr":0,"cvr":0,"cpc":0,"cart_count":0,"order_count":0,"online_status":1,
+      "metrics":{"spend":8.25,"roi":null,"gmv":null,"clicks":null,"impressions":null,"ctr":null,"cvr":null,
+        "cpc":null,"cart_count":null,"order_count":null},
+      "adgroups":[{"id":"901","name":"推广单元甲","material_id":"140","material_name":null}]}]
+  }
 }
 ```
 

@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import type { QaParams, QaResult } from '../taobao/api/qa.js';
-import { TAOBAO_BACKEND } from '../taobao/backend.js';
+import { getItemQa } from '../taobao-cdp/api/qa.js';
 import { trimString } from './params.js';
 
 export const tbItemQaSchema = {
@@ -14,11 +13,6 @@ export const tbItemQaSchema = {
     .describe('只展开指定 question_id 的回答，用于续读单个问题'),
 };
 
-const getItemQaPromise: Promise<(p: QaParams) => Promise<QaResult>> =
-  TAOBAO_BACKEND === 'cdp'
-    ? import('../taobao-cdp/index.js').then((m) => m.getItemQa)
-    : import('../taobao/api/qa.js').then((m) => m.getItemQa);
-
 export async function tbItemQaTool(params: {
   item_id: string;
   max_count?: number;
@@ -27,7 +21,6 @@ export async function tbItemQaTool(params: {
   answer_page?: number;
   answer_question_id?: string;
 }) {
-  const getItemQa = await getItemQaPromise;
   return await getItemQa({
     item_id: trimString(params.item_id),
     max_count: params.max_count,

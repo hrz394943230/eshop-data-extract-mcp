@@ -8,8 +8,18 @@ import {
   PC_REVIEW_VERSION,
 } from './reviews.js';
 import { TaobaoError } from './errors.js';
+import { CdpPageError } from '../../cdp/page-errors.js';
 
 describe('淘宝 PC 评价 MTop v6', () => {
+  it('后续评价页要求验证时返回人工处理状态', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce({total:2,maxPage:2,reviews:[parsePcReviewItem({ id:'r1',feedback:'已读第一页' })]})
+      .mockRejectedValueOnce(new CdpPageError('PLATFORM_VERIFICATION'));
+    await expect(collectItemReviews({item_id:'123'},fetchPage,async () => {}))
+      .rejects.toMatchObject({code:'PLATFORM_VERIFICATION'});
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['all', ''],
     ['good', '1'],
