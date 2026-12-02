@@ -1,3 +1,4 @@
+import { wxtPageDefinition } from '../wxt/api/cdp-session.js';
 import { sycmPageDefinition, sycmSpec } from '../cdp/merchant-platforms.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -179,12 +180,12 @@ export async function pageToolResponse<T extends Record<string, unknown>>(run: (
 
 export function registerBrowserPageTools(server: McpServer): void {
   server.registerTool('browser_list_tabs', {
-    description: '列出本机 Chrome 中支持读取的淘宝／天猫和生意参谋页面，用于选择标签。标题仅在登录核验通过后返回。',
+    description: '列出本机 Chrome 中支持读取的淘宝／天猫、生意参谋和万相台页面，用于选择标签。标题仅在登录核验通过后返回。',
     inputSchema: z.strictObject({}).default({}),
     outputSchema: tabList,
     annotations: { readOnlyHint: true },
   }, () => pageToolResponse(async () => {
-    const definitions = [taobaoPageDefinition, sycmPageDefinition];
+    const definitions = [taobaoPageDefinition, sycmPageDefinition, wxtPageDefinition];
     const candidates = await Promise.all(definitions.map(async definition =>
       (await listSupportedPages(definition)).map(page => ({ definition, page }))));
     const pages = candidates.flat();

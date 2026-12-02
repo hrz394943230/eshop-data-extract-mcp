@@ -30,6 +30,18 @@ function numericTextKey(value: string): string | null {
   return `${match[1] === '-' ? '-' : ''}${significant}e${exponent}`;
 }
 
+/** Ignore exact, already-verified identity aliases for identity checks only. */
+export function reportIdentityCookies<T extends { name: string; value: string }>(
+  cookies: readonly T[], identity: PageIdentity, aliasNames: readonly string[] = [],
+): T[] {
+  const identities = [identity.accountId, identity.masterAccountId, identity.storeId];
+  return cookies.filter(({ name, value }) => {
+    if (!aliasNames.includes(name)) return true;
+    try { return !identities.includes(decodeURIComponent(value)); }
+    catch { return true; }
+  });
+}
+
 export function isReportCredentialField(key: string): boolean {
   return reportCredentialFieldPattern.test(key);
 }

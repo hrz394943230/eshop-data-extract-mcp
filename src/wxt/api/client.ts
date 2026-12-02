@@ -1,152 +1,132 @@
-import { REQUEST_TIMEOUT, MAX_CONCURRENCY } from '../../config.js';
 import {
-  API_BASE,
-  HEADERS_BASE,
   PAGE_SIZE,
   SCENE_CONFIG,
   type SceneKey,
 } from '../config.js';
-import { RateLimiter } from './rate-limiter.js';
+import { CdpPageError } from '../../cdp/page-errors.js';
 import type {
-  CheckAccessResponse,
+  AdgroupDetail,
+  CampaignDetail,
   FindPageResponse,
   CampaignItem,
   ReportQueryResponse,
   ReportSummaryItem,
 } from './types.js';
 
-const limiter = new RateLimiter(MAX_CONCURRENCY);
+export type WxtEntityPageOperation = 'creativePage' | 'keywordPage' | 'crowdPage' | 'adgroupPage';
+export type WxtPagedReportOperation = WxtEntityPageOperation | 'campaignGroupPage';
+export type WxtReportOperation = 'overview' | 'summary' | 'summaryComparison' | 'plans' | 'campaignPage' | 'campaignDetail' |
+  'adgroupDetail' | 'operationLogs' | 'crowdBindings' | 'marketingScenes' | 'negativeKeywords' | 'keywordMembership' |
+  'keywordHourly' | 'trendTopics' | 'trendKeywords' | 'potentialKeywords' | 'creativeInsightEligibility' |
+  'creativeMaterials' | 'aigcCreativeTotal' | 'creativeMaterialContent' | 'creativeMaterialInterest' |
+  WxtPagedReportOperation;
+export type WxtReportPost = <T>(operation: WxtReportOperation, bizCode: string, body: Record<string, unknown>,
+  scope?: { itemId: string }) => Promise<T>;
+export const MARKETING_SCENE_COMPONENT = 'b_onebp_main_step_one_scene';
+export const SUMMARY_ATTRIBUTION = { windowDays: 15, model: 'last_click_by_effect_time' } as const;
+export const OPERATION_LOG_PAGE_SIZE = 40;
+export const SUMMARY_METRIC_FIELDS = [
+  'roi', 'charge', 'click', 'adPv', 'ctr', 'cvr', 'ecpc', 'cartInshopNum', 'alipayInshopAmt', 'alipayInshopNum',
+] as const;
+export const POTENTIAL_KEYWORD_METRICS = [
+  'adPv', 'click', 'ctr', 'ecpc', 'charge', 'itemColInshopNum', 'cartInshopNum', 'shopColDirNum', 'colCartNum', 'cvr', 'roi',
+] as const;
+
+export async function readWxtReportOwner(post: WxtReportPost, bizCode: string, campaignId: string, adgroupId?: string) {
+  const { data: owner } = await post<{ data: CampaignDetail | AdgroupDetail | null }>(
+    adgroupId ? 'adgroupDetail' : 'campaignDetail', bizCode, { campaignId, ...(adgroupId && { adgroupId }) });
+  if (owner === null) return null;
+  if (owner.campaignId !== campaignId || (adgroupId && (!('adgroupId' in owner) || owner.adgroupId !== adgroupId))) {
+    throw new CdpPageError('PAGE_READ_FAILED');
+  }
+  return owner;
+}
 
 function randomDelay(): Promise<void> {
   const ms = 300 + Math.random() * 200;
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function apiPost<T>(
-  endpoint: string,
-  csrfId: string,
-  bizCode: string,
-  body: Record<string, unknown>,
-  cookieString: string,
-): Promise<T> {
-  const url = `${API_BASE}${endpoint}?csrfId=${csrfId}&bizCode=${bizCode}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-
-  try {
-    const res = await limiter.run(() =>
-      fetch(url, {
-        method: 'POST',
-        headers: { ...HEADERS_BASE, Cookie: cookieString },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      }),
-    );
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText}`);
-    }
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function apiPostWithRetry<T>(
-  endpoint: string,
-  csrfId: string,
-  bizCode: string,
-  body: Record<string, unknown>,
-  cookieString: string,
-): Promise<T> {
-  try {
-    return await apiPost<T>(endpoint, csrfId, bizCode, body, cookieString);
-  } catch {
-    await new Promise((r) => setTimeout(r, 1000));
-    return await apiPost<T>(endpoint, csrfId, bizCode, body, cookieString);
-  }
-}
-
-export async function checkAccess(
-  cookieString: string,
-  csrfId: string,
-): Promise<CheckAccessResponse> {
-  return apiPostWithRetry<CheckAccessResponse>(
-    '/member/checkAccess.json',
-    csrfId,
-    'universalBP',
-    { bizCode: 'universalBP', csrfId },
-    cookieString,
-  );
-}
-
 export async function fetchPlans(
   scene: SceneKey,
-  cookieString: string,
-  csrfId: string,
+  post: WxtReportPost,
   startDate: string,
   endDate: string,
   statusList: string[],
 ): Promise<{ items: CampaignItem[]; totalCount: number }> {
-  const { bizCode } = SCENE_CONFIG[scene];
   const allItems: CampaignItem[] = [];
   let totalCount = 0;
   let offset = 0;
+  const seenPages = new Set<string>();
 
   while (true) {
     if (offset > 0) await randomDelay();
 
-    const body = {
-      bizCode,
-      offset,
-      pageSize: PAGE_SIZE,
-      statusList,
-      adgroupRequired: true,
-      csrfId,
-      rptQuery: {
-        fields:
-          'roi,charge,click,alipayInshopAmt,alipayInshopNum,adPv,ctr,cvr,ecpc,cartInshopNum',
-        conditionList: [
-          {
-            sourceList: ['scene', 'campaign_list'],
-            effectEqual: '15',
-            unifyType: 'last_click_by_effect_time',
-            startTime: startDate,
-            endTime: endDate,
-            isRt: true,
-          },
-        ],
-      },
-    };
-
-    const res = await apiPostWithRetry<FindPageResponse>(
-      '/campaign/horizontal/findPage.json',
-      csrfId,
-      bizCode,
-      body,
-      cookieString,
+    const { items: list, totalCount: reportedTotal, nextOffset } = await fetchPlanPage(
+      post, { scene, startDate, endDate, statusList, offset },
     );
-
-    // API 返回 data.list + data.count（非 data.result + data.totalCount）
-    const list = res.data?.list ?? res.data?.result ?? [];
     if (list.length === 0) break;
+    totalCount = reportedTotal ?? 0;
 
-    totalCount = res.data?.count ?? res.data?.totalCount ?? 0;
+    const pageKey = JSON.stringify(list.map(row => row.campaignId));
+    if (seenPages.has(pageKey)) throw new Error('WXT_REPEATED_PAGE: 万相台返回了重复的计划分页');
+    seenPages.add(pageKey);
+
     allItems.push(...list);
 
-    if (list.length < PAGE_SIZE) break;
-    offset += PAGE_SIZE;
+    if (nextOffset === null) break;
+    offset = nextOffset;
   }
 
   return { items: allItems, totalCount };
 }
 
+interface PlanPageQuery {
+  scene: SceneKey;
+  startDate: string;
+  endDate: string;
+  statusList: string[];
+  offset: number;
+}
+
+export async function fetchPlanPage(
+  post: WxtReportPost,
+  { scene, startDate, endDate, statusList, offset }: PlanPageQuery,
+  reportMode?: 'realtime' | 'settled',
+): Promise<{ items: CampaignItem[]; totalCount: number | null; nextOffset: number | null }> {
+  const { bizCode } = SCENE_CONFIG[scene];
+  const includeAdgroups = reportMode !== undefined;
+  const res = await post<FindPageResponse>(includeAdgroups ? 'campaignPage' : 'plans', bizCode, {
+    bizCode, offset, pageSize: PAGE_SIZE, statusList, adgroupRequired: true,
+    rptQuery: {
+      fields: 'roi,charge,click,alipayInshopAmt,alipayInshopNum,adPv,ctr,cvr,ecpc,cartInshopNum',
+      conditionList: [{
+        sourceList: ['scene', 'campaign_list'], effectEqual: '15', unifyType: 'last_click_by_effect_time',
+        startTime: startDate, endTime: endDate, isRt: reportMode !== 'settled',
+      }],
+    },
+  });
+  // data.result and data.totalCount are legacy aliases.
+  const items = res.data?.list ?? res.data?.result ?? [];
+  const count = res.data?.count ?? res.data?.totalCount;
+  const totalCount = typeof count === 'number' && count >= 0 ? count : null;
+  if (includeAdgroups && (res.data?.count === null || items.length > PAGE_SIZE ||
+    (totalCount !== null && items.length !== Math.min(PAGE_SIZE, Math.max(0, totalCount - offset))))) {
+    throw new CdpPageError('PAGE_READ_FAILED');
+  }
+  const reachedTotal = includeAdgroups && totalCount !== null && offset + items.length >= totalCount;
+  const isLast = items.length < PAGE_SIZE || reachedTotal;
+  return { items, totalCount, nextOffset: isLast ? null : offset + PAGE_SIZE };
+}
+
 export async function fetchSummary(
   scene: SceneKey,
-  cookieString: string,
-  csrfId: string,
+  post: WxtReportPost,
   startDate: string,
   endDate: string,
-): Promise<ReportSummaryItem> {
+  fromRealTime = true,
+  operation: 'overview' | 'summary' | 'summaryComparison' = 'summary',
+): Promise<ReportSummaryItem | undefined> {
   const { bizCode } = SCENE_CONFIG[scene];
 
   // /report/query.json 的 body 是完全扁平结构（不像 /campaign/horizontal/findPage.json
@@ -154,46 +134,26 @@ export async function fetchSummary(
   //   - startTime/endTime 顶层
   //   - sourceList/effectEqual/unifyType 顶层（不是 conditionList）
   //   - queryFieldIn 是数组（不是逗号字符串）
-  //   - fromRealTime: true 才能拿到今天的实时数据；false 仅返回已结算的历史数据
-  //     经验证 true 对历史日期也有效，只比 false 多 ~0.16% 的未结算增量，
-  //     对分析场景更有意义，故一律 true。
+  //   - fromRealTime: true 使用包含实时数据的口径，false 请求结算口径。
   const body = {
     bizCode,
     itemSelectedMode: 'all',
     mx_bizCode: bizCode,
     startTime: startDate,
     endTime: endDate,
-    effectEqual: '15',
-    unifyType: 'last_click_by_effect_time',
+    effectEqual: String(SUMMARY_ATTRIBUTION.windowDays),
+    unifyType: SUMMARY_ATTRIBUTION.model,
     sourceList: ['scene'],
-    queryFieldIn: [
-      'roi',
-      'charge',
-      'click',
-      'adPv',
-      'ctr',
-      'cvr',
-      'ecpc',
-      'cartInshopNum',
-      'alipayInshopAmt',
-      'alipayInshopNum',
-    ],
-    fromRealTime: true,
+    queryFieldIn: SUMMARY_METRIC_FIELDS,
+    fromRealTime,
     allDay: false,
     fromHourTable: true,
     splitType: 'sum',
     queryDomains: [],
     needEffHour: false,
-    csrfId,
   };
 
-  const res = await apiPostWithRetry<ReportQueryResponse>(
-    '/report/query.json',
-    csrfId,
-    bizCode,
-    body,
-    cookieString,
-  );
+  const res = await post<ReportQueryResponse>(operation, bizCode, body);
 
-  return res.data?.list?.[0] ?? res.data?.result?.[0] ?? {};
+  return res.data?.list?.[0] ?? res.data?.result?.[0];
 }

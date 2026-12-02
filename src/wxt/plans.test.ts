@@ -6,17 +6,16 @@ vi.mock('./api/client.js', () => ({
   checkAccess: vi.fn(),
 }));
 
-vi.mock('../cookie/manager.js', () => ({
-  getValidCookie: vi.fn().mockResolvedValue({
-    platformId: 'wxt',
-    accountId: 'store-A:1',
-    cookieString: 'cookie=1',
-    csrfId: 'csrf',
-    tokens: {},
-    cookies: [],
-    updatedAt: new Date().toISOString(),
-  }),
-}));
+const reportPost = vi.hoisted(() => vi.fn());
+
+vi.mock('./api/cdp-session.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api/cdp-session.js')>();
+  return {
+    ...actual,
+    withWxtReportSession: (_tab: string | undefined, read: Parameters<typeof actual.withWxtReportSession>[1]) =>
+      read({ accountId: 'store-A:1', post: reportPost }),
+  };
+});
 
 import { fetchPlans } from './api/client.js';
 import { getPlans } from './plans.js';
@@ -189,8 +188,7 @@ describe('getPlans — 正常路径', () => {
     expect(res.meta.byScene.onesite).toEqual({ totalCount: 3, fetchedCount: 2 });
     expect(mockedFetchPlans).toHaveBeenCalledWith(
       'onesite',
-      'cookie=1',
-      'csrf',
+      reportPost,
       '2026-04-12',
       '2026-04-12',
       ['start'],
@@ -242,8 +240,7 @@ describe('getPlans — 日期处理', () => {
     await getPlans({ scenes: ['onesite'], startDate: '2026-04-12' });
     expect(mockedFetchPlans).toHaveBeenCalledWith(
       'onesite',
-      'cookie=1',
-      'csrf',
+      reportPost,
       '2026-04-12',
       '2026-04-12',
       ['start'],
@@ -257,8 +254,8 @@ describe('getPlans — 日期处理', () => {
     const today = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    expect(call[2]).toBe(todayStr);
     expect(call[3]).toBe(todayStr);
-    expect(call[4]).toBe(todayStr);
   });
 
   it('startDate != endDate 跨日查询正确透传', async () => {
@@ -270,8 +267,7 @@ describe('getPlans — 日期处理', () => {
     });
     expect(mockedFetchPlans).toHaveBeenCalledWith(
       'onesite',
-      'cookie=1',
-      'csrf',
+      reportPost,
       '2026-04-01',
       '2026-04-07',
       ['start'],

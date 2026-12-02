@@ -1,6 +1,11 @@
 import type { CampaignItem, PlanRow } from '../api/types.js';
 import { cleanPlanName, parsePlanName } from './plan-parser.js';
 
+export function readPlanNames(value: string) {
+  const campaign_name = cleanPlanName(value);
+  return { campaign_name, ...parsePlanName(campaign_name) };
+}
+
 function toNum(v: string | number | undefined): number {
   if (typeof v === 'number') return isNaN(v) ? 0 : v;
   const n = parseFloat(v || '0');
@@ -18,20 +23,18 @@ export function campaignToPlanRow(
   scene: string,
 ): PlanRow {
   const report = campaign.reportInfoList?.[0] ?? {};
-  const rawName = String(campaign.campaignName || '');
-  const campaignName = cleanPlanName(rawName);
-  const parsed = parsePlanName(campaignName);
+  const names = campaign.planNames ?? readPlanNames(String(campaign.campaignName || ''));
 
   const itemId = campaign.adgroupList?.[0]?.material?.materialId;
 
   return {
     scene,
     campaign_id: String(campaign.campaignId),
-    campaign_name: campaignName,
+    campaign_name: names.campaign_name,
     item_id: itemId ? String(itemId) : '',
-    product: parsed.product,
-    plan: parsed.plan,
-    group: parsed.group,
+    product: names.product,
+    plan: names.plan,
+    group: names.group,
     spend: toNum(report.charge),
     roi: toNum(report.roi),
     gmv: toNum(report.alipayInshopAmt),

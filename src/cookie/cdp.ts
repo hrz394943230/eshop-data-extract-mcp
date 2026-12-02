@@ -1,8 +1,12 @@
 import CDP from 'chrome-remote-interface';
 import { CDP_PORT } from '../config.js';
-import type { PlatformDef } from './platform.js';
-import type { CookieEntry } from './types.js';
-import { extractWxtCsrfFromPage } from './cdp-wxt-csrf.js';
+import type { PlatformAccessContext, PlatformDef } from './platform.js';
+import { cookieScopeSignature, type BrowserCookieSnapshot, type CookieEntry } from './types.js';
+import { taobaoPageDefinition } from '../cdp/taobao-page.js';
+import { CdpPageError, isPlatformVerification, browserHasVerificationNotice } from '../cdp/page-errors.js';
+import { readAuthorizedPage, resolvePlatformTab, type PageDefinition } from '../cdp/page-session.js';
+import { extractWxtCsrfFromPage, wxtCsrfExpression } from './cdp-wxt-csrf.js';
+import { API_BASE as WXT_ORIGIN } from '../wxt/config.js';
 import { launchChrome } from './chrome-launcher.js';
 import {
   connectBrowserTarget,
@@ -82,18 +86,54 @@ export async function extractCookiesForPlatform(platform: PlatformDef, targetId?
   }
 }
 
+export function cookieStringsMatch(actual: string, expected: string): boolean {
+  const ordered = (value: string) => value.split('; ').sort().join('; ');
+  return Boolean(actual) && ordered(actual) === ordered(expected);
+}
+
+/** Require the same Cookie scope and stable login credential during the WXT identity probe. */
+function matchesWxtRegistration(current: CookieEntry[], candidate: CookieEntry[]): boolean {
+  if (current.length === 0 || candidate.length === 0) return false;
+  if (cookieScopeSignature(current) === cookieScopeSignature(candidate)) return true;
+  if (!candidate.some(cookie => cookie.path === '/' && cookie.domain === '.alimama.com' &&
+      (cookie.name === 'cookie2' || cookie.name === 'sgcookie') && Boolean(cookie.value))) return false;
+  const stable = (cookies: CookieEntry[]) => cookieScopeSignature(cookies.map(cookie => {
+    const rotation = cookie.path === '/' && (
+      cookie.domain === '.alimama.com' && (cookie.name === '_tb_token_' || cookie.name === 'tfstk') ||
+      cookie.domain === 'one.alimama.com' && cookie.name === '_tb_token_'
+    );
+    return rotation && cookie.value ? { ...cookie, value: '' } : cookie;
+  }));
+  return stable(current) === stable(candidate);
+}
+
+/** Confirm the active account or bind a new snapshot to the page used for the access probe. */
+export async function verifyAlimamaPageCookie(
+  platform: PlatformDef, definition: PageDefinition, cookieString: string, context?: PlatformAccessContext,
+) {
+  return readAuthorizedPage(definition, { tabId: await resolvePlatformTab(definition, context?.tabId) }, async (_, tabId, identity) => {
+    if (context?.stored) return { valid: true, ...identity };
+    if (platform.id === 'wxt' && context?.candidate) {
+      const checkedSnapshot = await extractCookiesForWxt(platform, tabId);
+      const valid = Boolean(checkedSnapshot.csrfId) && matchesWxtRegistration(checkedSnapshot.cookies, context.candidate.cookies);
+      return { valid, ...identity, ...(valid && { checkedSnapshot }) };
+    }
+    const current = await extractCookiesForPlatform(platform, tabId);
+    const valid = cookieStringsMatch(current.cookieString, cookieString);
+    return {
+      valid,
+      ...identity,
+    };
+  });
+}
+
 /**
  * WXT 平台 cookie 提取的包装：在通用提取后，额外从页面提取 csrfId。
  */
-export async function extractCookiesForWxt(platform: PlatformDef): Promise<{
-  cookies: CookieEntry[];
-  cookieString: string;
-  csrfId: string;
-  tokens: Record<string, string>;
-}> {
-  const result = await extractCookiesForPlatform(platform);
+export async function extractCookiesForWxt(platform: PlatformDef, targetId?: string): Promise<BrowserCookieSnapshot> {
+  const result = await extractCookiesForPlatform(platform, targetId, WXT_ORIGIN);
   if (!result.csrfId) {
-    result.csrfId = await extractWxtCsrfFromPage();
+    result.csrfId = await extractWxtCsrfFromPage(targetId);
   }
   return result;
 }
@@ -101,16 +141,16 @@ export async function extractCookiesForWxt(platform: PlatformDef): Promise<{
 /**
  * 根据平台提取 cookie（自动判断是否需要 WXT 特殊处理）。
  */
-export async function extractCookies(platform: PlatformDef): Promise<{
+export async function extractCookies(platform: PlatformDef, targetId?: string): Promise<{
   cookies: CookieEntry[];
   cookieString: string;
   csrfId: string;
   tokens: Record<string, string>;
 }> {
   if (platform.id === 'wxt') {
-    return extractCookiesForWxt(platform);
+    return extractCookiesForWxt(platform, targetId);
   }
-  return extractCookiesForPlatform(platform);
+  return extractCookiesForPlatform(platform, targetId);
 }
 
 /**
@@ -127,12 +167,13 @@ export async function activateAndFocus(targetId: string): Promise<void> {
 }
 
 /** 打开指定 URL 的新标签页，并激活该 tab + Chrome 窗口前台 */
-export async function openPage(url: string): Promise<void> {
+export async function openPage(url: string): Promise<string> {
   const client = await connectBrowserTarget();
   try {
     const { Target } = client;
     const { targetId } = await Target.createTarget({ url });
     await activateAndFocus(targetId);
+    return targetId;
   } finally {
     await client.close();
   }
@@ -142,7 +183,7 @@ export async function openPage(url: string): Promise<void> {
  * 等待用户完成阿里妈妈 SSO 登录。
  * 检测 one.alimama.com 标签页是否已离开登录页。
  */
-export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
+export async function waitForLogin(timeoutMs = 300_000, targetId?: string, requireCsrf = targetId !== undefined): Promise<string> {
   const start = Date.now();
   let consecutiveErrors = 0;
 
@@ -156,10 +197,38 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
         consecutiveErrors = 0;
 
         for (const t of targets.targetInfos) {
-          if (!t.url || !t.url.includes('one.alimama.com')) continue;
-          if (t.url.includes('/login/') || t.url.includes('login.')) continue;
-
+          if (!t.url || t.type !== 'page' || (targetId && t.targetId !== targetId)) continue;
           const url = new URL(t.url);
+          const taobaoState = taobaoPageDefinition.classify(url);
+          if (targetId && (taobaoState === 'verification' ||
+              (url.origin === WXT_ORIGIN && url.pathname.startsWith('/_____tmd_____/') && !/\/_____tmd_____\/.*login/.test(url.pathname)))) {
+            throw new CdpPageError('PLATFORM_VERIFICATION');
+          }
+          const isWxtHome = url.origin === WXT_ORIGIN && ['/', '/index.html'].includes(url.pathname);
+          if (targetId) {
+            const isRecognizedLogin = taobaoState === 'login' || url.origin === 'https://login.alimama.com' ||
+              (url.origin === WXT_ORIGIN && /\/_____tmd_____\/.*login/.test(url.pathname));
+            if (!isWxtHome && !isRecognizedLogin) continue;
+            const page = await connectPageTarget(targetId);
+            try {
+              const { result, exceptionDetails } = await page.Runtime.evaluate({
+                expression: `(() => {
+                  if (location.href !== ${JSON.stringify(url.href)} || document.readyState === 'loading') return null;
+                  if (${browserHasVerificationNotice}) return { verification: true };
+                  return { csrf: ${isWxtHome ? wxtCsrfExpression : "''"} };
+                })()`, returnByValue: true,
+              });
+              if (exceptionDetails || !result.value) continue;
+              if (result.value.verification === true) throw new CdpPageError('PLATFORM_VERIFICATION');
+              if (!isWxtHome) continue;
+              if (typeof result.value.csrf === 'string' && result.value.csrf) return result.value.csrf;
+              if (!requireCsrf && url.pathname === '/index.html' && !t.url.includes('login')) return '';
+            } finally {
+              await page.close();
+            }
+            continue;
+          }
+          if (!isWxtHome) continue;
           const csrf = url.searchParams.get('csrfId');
           if (csrf) return csrf;
 
@@ -169,8 +238,7 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
           }
 
           if (
-            t.url.includes('one.alimama.com/index.html')
-            && !t.url.includes('login')
+            url.pathname === '/index.html' && !t.url.includes('login')
           ) {
             return '';
           }
@@ -178,7 +246,8 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
       } finally {
         await client.close();
       }
-    } catch {
+    } catch (error) {
+      if (isPlatformVerification(error)) throw error;
       consecutiveErrors++;
       // 连续 3 次 CDP 连接失败，浏览器可能已关闭
       if (consecutiveErrors >= 3) {
@@ -189,7 +258,7 @@ export async function waitForLogin(timeoutMs = 300_000): Promise<string> {
     await new Promise((r) => setTimeout(r, 2000));
   }
 
-  throw new Error('Login timeout: 5 minutes elapsed without detecting login');
+  throw new Error(`Login timeout after ${Math.ceil(timeoutMs / 1000)} seconds`);
 }
 
 function sleep(ms: number): Promise<void> {

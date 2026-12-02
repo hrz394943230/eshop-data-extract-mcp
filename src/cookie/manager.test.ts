@@ -191,7 +191,6 @@ describe('cookie 过期场景', () => {
   it('silent 刷新只提取 cookie，不打开页面', async () => {
     await writeExpiredCookie();
     mockAccessValid = true;
-    mockAccountId = 'refreshed-user';
 
     const { isCdpAvailable, extractCookies, openPage } = await import('./cdp.js');
     (isCdpAvailable as any).mockResolvedValue(true);
@@ -213,6 +212,19 @@ describe('cookie 过期场景', () => {
     expect(result!.cookieString).toBe('valid=yes');
     expect(extractCookies).toHaveBeenCalled();
     expect(openPage).not.toHaveBeenCalled();
+  });
+
+  it('既有账号刷新不会为另一个浏览器账号覆写快照', async () => {
+    await writeExpiredCookie();
+    mockAccessValid = true;
+    mockAccountId = 'refreshed-user';
+    const { isCdpAvailable, extractCookies } = await import('./cdp.js');
+    vi.mocked(isCdpAvailable).mockResolvedValue(true);
+    vi.mocked(extractCookies).mockResolvedValue({ cookies: [], cookieString: 'valid=yes', csrfId: 'csrf_valid', tokens: {} });
+    const { refreshCookieViaCdp, loadLatestCookie } = await import('./manager.js');
+    const before = await loadLatestCookie('wxt');
+    await expect(refreshCookieViaCdp('wxt', { mode: 'silent', existingAccountId: 'test-user' })).resolves.toBeNull();
+    await expect(loadLatestCookie('wxt')).resolves.toEqual(before);
   });
 
   it('interactive 刷新允许打开交互式刷新页面', async () => {
