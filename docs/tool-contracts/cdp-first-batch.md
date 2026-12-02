@@ -113,7 +113,7 @@
 | `tb_item_reviews`，读取评价和追评 | `{"item_id":"123"}`。ID 为必填字符串。`max_count` 为可选数值（默认 50，程序限在 0–100），`filter` 为可选枚举 `all`、`good`、`neutral`、`bad`、`with_pic`（默认 `all`），`page` 为可选起始页（默认 1）。 |
 | `tb_item_qa`，读取问大家 | `{"item_id":"123"}`。ID 为必填字符串。`max_count` 为可选数值（默认 20，硬上限 50），`page` 为可选起始页（默认 1），`include_all_answers` 为可选布尔值（默认 `false`，返回接口给出的置顶回答）。 |
 | `tb_login`，建立隔离的淘宝买家会话 | `{}`。默认重用独立买家 Chrome 配置。可传预期买家昵称 `expected_account_id`。首次从本机 Chrome 接入时传 `reuse_local_chrome: true` 和预期昵称。 |
-| `alimama_login`，建立万相台、达摩盘商家登录会话 | `{}`。默认重用独立买家 Chrome 配置。可传预期买家昵称 `expected_account_id`。首次从本机 Chrome 接入时传 `reuse_local_chrome: true` 和预期昵称。此次复用同一个指定标签连接方法。 |
+| `alimama_login`，建立万相台、达摩盘商家登录会话 | `{}`。使用商家 Chrome 会话完成官方 SSO 并分别登记万相台和达摩盘；不使用 `tb_login` 的独立买家配置，也不接受其买家参数。遵守[官方 SSO 与会话隔离规范](../authentication.md)。 |
 
 ### tb_search
 
