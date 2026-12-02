@@ -244,7 +244,7 @@ describe('waitForLogin', () => {
   it('没有默认页面 target 时通过 Browser WebSocket 查询全部 targets', async () => {
     mockBrowserClient.Target.getTargets.mockResolvedValue({
       targetInfos: [
-        { url: 'https://one.alimama.com/index.html?csrfId=browser-level' },
+        { type: 'page', url: 'https://one.alimama.com/index.html?csrfId=browser-level' },
       ],
     });
     cdpConnectFn = vi.fn().mockImplementation((opts: any) => {
@@ -273,7 +273,7 @@ describe('waitForLogin', () => {
   it('检测到已登录页面时返回 csrfId', async () => {
     mockBrowserClient.Target.getTargets.mockResolvedValue({
       targetInfos: [
-        { url: 'https://one.alimama.com/index.html?csrfId=abc123' },
+        { type: 'page', url: 'https://one.alimama.com/index.html?csrfId=abc123' },
       ],
     });
 
@@ -285,7 +285,7 @@ describe('waitForLogin', () => {
   it('已登录但无 csrfId 时返回空字符串', async () => {
     mockBrowserClient.Target.getTargets.mockResolvedValue({
       targetInfos: [
-        { url: 'https://one.alimama.com/index.html' },
+        { type: 'page', url: 'https://one.alimama.com/index.html' },
       ],
     });
 
@@ -318,7 +318,7 @@ describe('waitForLogin', () => {
       if (callCount <= 2) throw new Error('Temporary error');
       mockBrowserClient.Target.getTargets.mockResolvedValue({
         targetInfos: [
-          { url: 'https://one.alimama.com/index.html?csrfId=recovered' },
+          { type: 'page', url: 'https://one.alimama.com/index.html?csrfId=recovered' },
         ],
       });
       return Promise.resolve(mockBrowserClient);

@@ -5,12 +5,14 @@ import { isSycmReportCredential, readMerchantCookieScope, requireMerchantCookieS
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import lockfile from 'proper-lockfile';
+import { REQUEST_TIMEOUT } from '../config.js';
 import { cookieDir, cookiePath, ensureDir } from '../storage/paths.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
 import {
   isCdpAvailable,
   ensureCdpAvailable,
   extractCookies,
+  extractCookiesForPlatform,
   openPage,
   waitForLogin,
 } from './cdp.js';
@@ -30,6 +32,10 @@ export function saveCookieIfUnchanged(data: StoredCookie, expected: StoredCookie
 }
 
 async function writeCookie(data: StoredCookie, expected?: StoredCookie): Promise<boolean> {
+  if (!/^[a-z][a-z0-9_-]*$/.test(data.platformId) || !data.accountId.trim() ||
+      /[\\/\x00-\x1f]/.test(data.accountId) || (process.platform === 'win32' && data.accountId.includes(':'))) {
+    throw new CdpPageError('AUTH_UNVERIFIED');
+  }
   const file = cookiePath(data.platformId, data.accountId);
   await ensureDir(cookieDir(data.platformId));
   const release = await lockfile.lock(file, {
@@ -41,6 +47,9 @@ async function writeCookie(data: StoredCookie, expected?: StoredCookie): Promise
     if (expected) {
       const current = hydrateLegacyCookie(JSON.parse(await fs.readFile(file, 'utf-8')));
       if (current.platformId !== expected.platformId || current.accountId !== expected.accountId ||
+          current.masterAccountId !== expected.masterAccountId || current.businessId !== expected.businessId ||
+          current.storeId !== expected.storeId || current.brandId !== expected.brandId || current.pageOrigin !== expected.pageOrigin ||
+          current.authorizationScope !== expected.authorizationScope ||
           current.authSource !== expected.authSource || current.updatedAt !== expected.updatedAt ||
           current.cookieString !== expected.cookieString) return false;
     }
@@ -56,28 +65,57 @@ async function writeCookie(data: StoredCookie, expected?: StoredCookie): Promise
   }
 }
 
+interface CookieRegistrations {
+  snapshots: StoredCookie[];
+  unreadableAccounts: Set<string>;
+}
+
+export async function loadCookieSnapshots(platformId: string): Promise<CookieRegistrations> {
+  const dir = cookieDir(platformId);
+  const unreadableAccounts = new Set<string>();
+  let files: string[];
+  try {
+    files = await fs.readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { snapshots: [], unreadableAccounts };
+    throw new CdpPageError('AUTH_UNVERIFIED');
+  }
+  const jsonFiles = files.filter(file => file.endsWith('.json'));
+  const snapshots: Array<{ data: StoredCookie; time: number }> = [];
+  const requiresAccountFilename = platformId === 'wxt';
+  for (const file of jsonFiles) {
+    const fileAccount = file.slice(0, -'.json'.length);
+    try {
+      const content = await fs.readFile(`${dir}/${file}`, 'utf-8');
+      const raw: unknown = JSON.parse(content);
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        const record = raw as Record<string, unknown>;
+        const time = typeof record.updatedAt === 'string' ? Date.parse(record.updatedAt) : NaN;
+        if ((record.platformId === undefined || record.platformId === platformId) &&
+            typeof record.accountId === 'string' && record.accountId.trim() && typeof record.cookieString === 'string' &&
+            (!requiresAccountFilename || record.accountId === fileAccount) &&
+            Number.isFinite(time) && (record.storeId === undefined || (typeof record.storeId === 'string' && record.storeId.trim())) &&
+            (record.masterAccountId === undefined || (typeof record.masterAccountId === 'string' && record.masterAccountId.trim())) &&
+            (record.businessId === undefined || (typeof record.businessId === 'string' && record.businessId.trim()))) {
+          snapshots.push({ data: hydrateLegacyCookie({ ...record, platformId }), time });
+          continue;
+        }
+      }
+    } catch {
+      // A damaged file must not hide the platform's remaining registrations.
+    }
+    unreadableAccounts.add(fileAccount);
+  }
+  if (jsonFiles.length && !snapshots.length) throw new CdpPageError('AUTH_UNVERIFIED');
+  return {
+    snapshots: snapshots.sort((first, second) => second.time - first.time).map(({ data }) => data),
+    unreadableAccounts,
+  };
+}
+
 export async function loadLatestCookie(platformId: string): Promise<StoredCookie | null> {
   try {
-    const dir = cookieDir(platformId);
-    const files = await fs.readdir(dir);
-    const jsonFiles = files.filter((f) => f.endsWith('.json'));
-    if (jsonFiles.length === 0) return null;
-
-    let latest: StoredCookie | null = null;
-    let latestTime = 0;
-
-    for (const file of jsonFiles) {
-      const content = await fs.readFile(`${dir}/${file}`, 'utf-8');
-      const raw = JSON.parse(content) as Record<string, unknown>;
-      const data = hydrateLegacyCookie(raw);
-      const time = new Date(data.updatedAt).getTime();
-      if (time > latestTime) {
-        latestTime = time;
-        latest = data;
-      }
-    }
-
-    return latest;
+    return (await loadCookieSnapshots(platformId)).snapshots[0] ?? null;
   } catch {
     return null;
   }
@@ -96,6 +134,30 @@ export async function loadCookieSnapshot(platformId: string, accountId?: string)
   } catch {
     return null;
   }
+}
+
+export class AlimamaReportSnapshotError extends CdpPageError {
+  readonly snapshot: Pick<StoredCookie, 'accountId' | 'updatedAt'>;
+
+  constructor(code: CdpPageError['code'], { accountId, updatedAt }: Pick<StoredCookie, 'accountId' | 'updatedAt'>) {
+    super(code);
+    this.snapshot = { accountId, updatedAt };
+  }
+}
+
+/** Match the account verified in the selected Alimama report tab against local registration. */
+export async function resolveAlimamaReportSnapshot(
+  platformId: 'wxt', tabId: string, identity: PageIdentity, registrations?: CookieRegistrations,
+): Promise<StoredCookie | null> {
+  const { snapshots, unreadableAccounts } = registrations ?? await loadCookieSnapshots(platformId);
+  if (!snapshots.length) return null;
+  if (unreadableAccounts.has(identity.accountId)) throw new CdpPageError('AUTH_UNVERIFIED');
+  const snapshot = snapshots.find(snapshot => snapshot.accountId === identity.accountId);
+  if (!snapshot) throw new CdpPageError('IDENTITY_MISMATCH');
+  if (snapshot.storeId && snapshot.storeId !== identity.storeId) {
+    throw new AlimamaReportSnapshotError('IDENTITY_MISMATCH', snapshot);
+  }
+  return snapshot;
 }
 
 export async function loadLatestTaobaoBuyerCookie(): Promise<StoredCookie | null> {
@@ -130,6 +192,7 @@ export async function loadLatestTaobaoBuyerCookie(): Promise<StoredCookie | null
 
 export interface GetValidCookieOptions {
   refresh?: 'none' | 'silent' | 'interactive';
+  reportRegistrations?: CookieRegistrations;
 }
 
 export interface RefreshCookieViaCdpOptions {
@@ -143,15 +206,35 @@ export async function getValidCookie(
 ): Promise<StoredCookie> {
   const refreshMode = options.refresh ?? 'none';
   const platform = getPlatform(platformId);
-  if (platform.merchantPage) return withRegisteredMerchantPage(platformId, undefined, async (_page, _tab, _identity, stored) => stored);
-  const stored = await loadLatestCookie(platformId);
+  if (platform.merchantPage) {
+    return withRegisteredMerchantPage(platformId, undefined, async (_page, _tabId, _identity, stored) => stored);
+  }
+  if (refreshMode === 'none' && platform.getReportPage && platformId === 'wxt') {
+    const registrations = options.reportRegistrations ?? await loadCookieSnapshots(platformId);
+    if (!registrations.snapshots.length) throw new Error(`COOKIE_EXPIRED: 请使用 alimama_login 登录（平台: ${platformId}）`);
+    const definition = await platform.getReportPage();
+    const selection = { tabId: await resolvePlatformTab(definition) };
+    let checkedSnapshot: StoredCookie | null = null;
+    try {
+      return await readAuthorizedPage(definition, selection, async (_, tabId, identity) => {
+        checkedSnapshot = await resolveAlimamaReportSnapshot(platformId, tabId, identity, registrations);
+        if (!checkedSnapshot) throw new CdpPageError('AUTH_UNVERIFIED');
+        return checkedSnapshot;
+      });
+    } catch (error) {
+      if (checkedSnapshot && error instanceof CdpPageError) throw new AlimamaReportSnapshotError(error.code, checkedSnapshot);
+      throw error;
+    }
+  }
 
+  const stored = platformId === 'taobao' ? await loadLatestTaobaoBuyerCookie() : await loadLatestCookie(platformId);
   if (stored) {
     try {
-      const res = await platform.checkAccess(stored.cookieString, stored.csrfId, stored.tokens);
-      if (res.valid) return stored;
-    } catch {
-      // cookie invalid, try refresh
+      const res = await platform.checkAccess(stored.cookieString, stored.csrfId, stored.tokens, { stored });
+      if (res.valid && (res.accountId === undefined || (platformId === 'dmp' && stored.accountId === 'default') || res.accountId === stored.accountId) &&
+          (stored.storeId === undefined || res.storeId === stored.storeId)) return stored;
+    } catch (error) {
+      if (error instanceof CdpPageError && (refreshMode === 'none' || error.code === 'PLATFORM_VERIFICATION')) throw error;
     }
 
     if (refreshMode !== 'none' && await isCdpAvailable()) {
@@ -163,7 +246,7 @@ export async function getValidCookie(
     }
   }
 
-  const loginHint = platformId === 'taobao' ? 'tb_login' : 'alimama_login';
+  const loginHint = platform.merchantPage ? 'merchant_platform_login' : platformId === 'taobao' ? 'tb_login' : 'alimama_login';
   throw new Error(`COOKIE_EXPIRED: 请使用 ${loginHint} 登录（平台: ${platformId}）`);
 }
 
@@ -174,42 +257,56 @@ export async function refreshCookieViaCdp(
   if (!(await isCdpAvailable())) return null;
 
   const platform = getPlatform(platformId);
+  if (platformId === 'taobao') return null;
 
   try {
+    const previous = options.existingAccountId ? await loadLatestCookie(platformId) : null;
+    if (previous && previous.accountId !== options.existingAccountId) return null;
     if (options.mode === 'silent' && platform.silentRefreshAllowed === false) {
       return null;
     }
 
     // 只有显式交互式刷新允许打开页面；商品采集链路不得走到这里。
+    let tabId: string | undefined;
     if (options.mode === 'interactive') {
       const refreshUrl = platform.interactiveRefreshUrl ?? platform.seedUrl;
       if (refreshUrl) {
-        await openPage(refreshUrl);
+        tabId = await openPage(refreshUrl);
       }
       await new Promise((r) => setTimeout(r, 3000));
     }
 
-    const { cookies, cookieString, csrfId, tokens } = await extractCookies(platform);
-    if (!csrfId && platformId === 'wxt') return null;
+    if (!tabId && platform.getReportPage) {
+      const definition = await platform.getReportPage();
+      tabId = await readAuthorizedPage(definition, { tabId: await resolvePlatformTab(definition) }, async (_, id) => id);
+    }
+    const candidate = await extractCookies(platform, tabId);
+    if (!candidate.csrfId && platformId === 'wxt') return null;
 
-    const res = await platform.checkAccess(cookieString, csrfId, tokens);
+    const res = await platform.checkAccess(candidate.cookieString, candidate.csrfId, candidate.tokens, { tabId, candidate });
     if (!res.valid) return null;
+    if (options.existingAccountId && res.accountId !== options.existingAccountId) return null;
+    if (previous?.storeId !== undefined && res.storeId !== previous.storeId) return null;
 
     const accountId = options.existingAccountId || res.accountId || 'default';
 
     const stored: StoredCookie = {
       platformId,
       accountId,
-      cookieString,
-      csrfId,
-      tokens,
-      cookies,
+      ...(res.storeId !== undefined && { storeId: res.storeId }),
+      ...(previous?.authSource && { authSource: previous.authSource }),
+      ...(res.checkedSnapshot ?? candidate),
       updatedAt: new Date().toISOString(),
     };
 
-    await saveCookie(stored);
+    if (previous) {
+      if (!(await saveCookieIfUnchanged(stored, previous))) return null;
+    } else {
+      await saveCookie(stored);
+    }
     return stored;
-  } catch {
+  } catch (error) {
+    if (error instanceof CdpPageError && error.code === 'PLATFORM_VERIFICATION') throw error;
     return null;
   }
 }
@@ -221,12 +318,14 @@ export interface PlatformLoginStatus {
   success: boolean;
   accountId: string;
   message: string;
+  code?: CdpPageError['code'];
 }
 
 export interface LoginResult {
   success: boolean;
   accountId: string;
   message: string;
+  code?: CdpPageError['code'];
   platforms: PlatformLoginStatus[];
 }
 
@@ -251,11 +350,14 @@ export async function loginAndExtract(): Promise<LoginResult> {
     };
   }
 
-  await openPage('https://one.alimama.com');
+  const loginTabId = await openPage('https://one.alimama.com');
 
   try {
-    await waitForLogin();
+    await waitForLogin(undefined, loginTabId, false);
   } catch (err) {
+    if (err instanceof CdpPageError && err.code === 'PLATFORM_VERIFICATION') {
+      return { success: false, accountId: '', message: err.message, code: err.code, platforms: [] };
+    }
     return {
       success: false,
       accountId: '',
@@ -266,16 +368,16 @@ export async function loginAndExtract(): Promise<LoginResult> {
 
   // 阿里妈妈登录只负责商家侧平台。淘宝 C 端必须通过 tb_login
   // 单独保存买家 cookie，避免商家账号 cookie 覆盖淘宝买家态。
+  const platforms = PLATFORMS.filter(p => p.id !== 'taobao' && !p.merchantPage);
   const platformStatuses: PlatformLoginStatus[] = [];
-  let primaryAccountId = '';
-
-  for (const platform of PLATFORMS.filter(p => p.id !== 'taobao' && !p.merchantPage)) {
-    const status = await extractForPlatform(platform);
+  for (const platform of platforms) {
+    const status = await extractForPlatform(platform, loginTabId);
     platformStatuses.push(status);
-    if (status.success && !primaryAccountId) {
-      primaryAccountId = status.accountId;
+    if (status.code === 'PLATFORM_VERIFICATION') {
+      return { success: false, accountId: '', code: status.code, message: status.message, platforms: platformStatuses };
     }
   }
+  const primaryAccountId = platformStatuses.find(status => status.success)?.accountId ?? '';
 
   const anySuccess = platformStatuses.some((s) => s.success);
 
@@ -289,17 +391,19 @@ export async function loginAndExtract(): Promise<LoginResult> {
   };
 }
 
-async function extractForPlatform(platform: import('./platform.js').PlatformDef): Promise<PlatformLoginStatus> {
+async function extractForPlatform(platform: import('./platform.js').PlatformDef, loginTabId: string): Promise<PlatformLoginStatus> {
   try {
+    let tabId = loginTabId;
     // 如果平台需要额外访问 seedUrl 触发 cookie 种植
     if (platform.seedUrl) {
-      await openPage(platform.seedUrl);
+      tabId = await openPage(platform.seedUrl);
       await new Promise((r) => setTimeout(r, 4000));
     }
+    if (platform.id === 'wxt') await waitForLogin(REQUEST_TIMEOUT, tabId);
 
-    const { cookies, cookieString, csrfId, tokens } = await extractCookies(platform);
+    const candidate = await extractCookies(platform, tabId);
 
-    if (!csrfId && platform.id === 'wxt') {
+    if (!candidate.csrfId && platform.id === 'wxt') {
       return {
         platformId: platform.id,
         success: false,
@@ -308,7 +412,7 @@ async function extractForPlatform(platform: import('./platform.js').PlatformDef)
       };
     }
 
-    const res = await platform.checkAccess(cookieString, csrfId, tokens);
+    const res = await platform.checkAccess(candidate.cookieString, candidate.csrfId, candidate.tokens, { tabId, candidate });
     if (!res.valid) {
       return {
         platformId: platform.id,
@@ -324,10 +428,8 @@ async function extractForPlatform(platform: import('./platform.js').PlatformDef)
       platformId: platform.id,
       accountId,
       authSource: 'alimama_login',
-      cookieString,
-      csrfId,
-      tokens,
-      cookies,
+      ...(res.storeId !== undefined && { storeId: res.storeId }),
+      ...(res.checkedSnapshot ?? candidate),
       updatedAt: new Date().toISOString(),
     });
 
@@ -338,6 +440,9 @@ async function extractForPlatform(platform: import('./platform.js').PlatformDef)
       message: `${platform.id} 就绪`,
     };
   } catch (err) {
+    if (err instanceof CdpPageError && err.code === 'PLATFORM_VERIFICATION') {
+      return { platformId: platform.id, success: false, accountId: '', message: err.message, code: err.code };
+    }
     return {
       platformId: platform.id,
       success: false,

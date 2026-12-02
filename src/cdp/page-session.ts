@@ -1,3 +1,5 @@
+import { READ_ONLY_WORLD_NAME } from './page-world.js';
+import { randomUUID } from 'node:crypto';
 import type CDP from 'chrome-remote-interface';
 import type { Protocol } from 'devtools-protocol';
 import {
@@ -18,7 +20,9 @@ export interface PageIdentity {
 
 export interface PageProbe {
   evaluate(expression: string, world?: 'isolated' | 'main', maxResultChars?: number,
-    isVerificationResult?: (value: unknown) => boolean): Promise<unknown>;
+    isVerificationResult?: (value: unknown) => boolean, isRedirectResult?: (value: unknown) => boolean,
+    timeoutMs?: number): Promise<unknown>;
+  readCookies(urls: string[], includeDocument?: boolean): Promise<Array<{ name: string; value: string }>>;
 }
 
 export interface PageClassifier {
@@ -33,6 +37,7 @@ export interface PageDefinition extends PageClassifier {
 interface PageSelection {
   tabId?: string;
   expectedIdentity?: PageIdentity;
+  expectedAccountId?: string;
   workUrl?: URL;
   matchesWorkUrl?: (url: URL) => boolean;
   onSourceAuthorized?: () => void;
@@ -40,9 +45,58 @@ interface PageSelection {
 
 type Target = Protocol.Target.TargetInfo;
 type Frame = Protocol.Page.Frame;
-const WORLD_NAME = 'eshop-mcp-read-only';
+const WORLD_NAME = READ_ONLY_WORLD_NAME;
 const MAX_PAGE_RESULT_CHARS = 100_000;
 const MAX_BOUNDED_RESULT_CHARS = 2_000_000;
+
+function observeReadRedirect(client: CDP.Client, frameId: string, source: string, definition: PageClassifier) {
+  // Match this evaluation's requests so other activity in the same tab cannot supply its redirect result.
+  const requests = new Map<string, string>();
+  const preflightParents = new Map<string, string>();
+  let sawRedirect = false;
+  let resolveRedirect: (code: CdpPageError['code']) => void;
+  const result = new Promise<CdpPageError['code']>(resolve => { resolveRedirect = resolve; });
+  function recordResponse(requestId: string, status: number, headers: Protocol.Network.Headers) {
+    const requestUrl = requests.get(preflightParents.get(requestId) ?? requestId);
+    if (!requestUrl || ![301, 302, 303, 307, 308].includes(status)) return;
+    sawRedirect = true;
+    const location = Object.entries(headers).find(([name]) => name.toLowerCase() === 'location')?.[1];
+    if (typeof location !== 'string') return;
+    let state;
+    if (!/[\r\n]/.test(location)) {
+      const destination = parseUrl(location, requestUrl);
+      if (destination) state = definition.classify(destination);
+    }
+    resolveRedirect(state === 'verification' ? 'PLATFORM_VERIFICATION' : state === 'login' ? 'AUTH_EXPIRED'
+      : state === 'permission' ? 'PERMISSION_DENIED' : 'AUTH_UNVERIFIED');
+  }
+  const unsubscribe = [
+    client.Network.requestWillBeSent(({ requestId, frameId: requestFrame, initiator, type, request, redirectResponse }) => {
+      if (requestFrame === frameId && type === 'Fetch' && (request.method === 'GET' || request.method === 'POST') &&
+          initiator.stack?.callFrames.some(frame => frame.url === source) && !requests.has(requestId)) {
+        const observed = parseUrl(request.url);
+        if (observed) requests.set(requestId, observed.origin + observed.pathname);
+      }
+      if (request.method === 'OPTIONS' && initiator.type === 'preflight' && initiator.requestId) {
+        preflightParents.set(requestId, initiator.requestId);
+      }
+      if (redirectResponse) recordResponse(requestId, redirectResponse.status, redirectResponse.headers);
+    }),
+    client.Network.responseReceived(({ requestId, response }) => recordResponse(requestId, response.status, response.headers)),
+    client.Network.responseReceivedExtraInfo(({ requestId, statusCode, headers }) => recordResponse(requestId, statusCode, headers)),
+  ];
+  return {
+    async endReason(fallback: 'AUTH_UNVERIFIED' | 'PAGE_READ_FAILED' = 'AUTH_UNVERIFIED'): Promise<CdpPageError['code']> {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([result, new Promise<CdpPageError['code']>(resolve => {
+          timeout = setTimeout(() => resolve(sawRedirect ? 'AUTH_UNVERIFIED' : fallback), 150);
+        })]);
+      } finally { clearTimeout(timeout); }
+    },
+    close() { for (const stop of unsubscribe) stop(); },
+  };
+}
 
 async function connect(): Promise<CDP.Client> {
   try {
@@ -76,9 +130,9 @@ function classifyImplicitTab(definition: PageClassifier, url: string) {
   return definition.classify(parsed);
 }
 
-function parseUrl(url: string): URL | null {
+function parseUrl(url: string, base?: string): URL | null {
   try {
-    return new URL(url);
+    return new URL(url, base);
   } catch {
     return null;
   }
@@ -243,15 +297,31 @@ async function bindPage(tab: ConnectedTab, definition: PageClassifier, selectedU
     throw new CdpPageError('PAGE_READ_FAILED');
   }
 
+  let networkObservation: Promise<void> | undefined;
   return {
     probe: {
-      async evaluate(expression, world = 'isolated', maxResultChars = MAX_PAGE_RESULT_CHARS, isVerificationResult?) {
+      async readCookies(urls, includeDocument = true) {
+        await assertCurrent();
+        const documentUrl = new URL(url);
+        documentUrl.search = '';
+        documentUrl.hash = '';
+        const { cookies } = await withTimeout(client.Network.getCookies({ urls: includeDocument ? [documentUrl.href, ...urls] : urls }), disconnection);
+        await assertCurrent();
+        return cookies.map(({ name, value }) => ({ name, value }));
+      },
+      async evaluate(expression, world = 'isolated', maxResultChars = MAX_PAGE_RESULT_CHARS, isVerificationResult?, isRedirectResult?, timeoutMs = REQUEST_TIMEOUT) {
         await assertCurrent();
         const resultLimit = Math.min(
           MAX_BOUNDED_RESULT_CHARS,
           Number.isSafeInteger(maxResultChars) && maxResultChars > 0 ? maxResultChars : MAX_PAGE_RESULT_CHARS,
         );
+        let redirects: ReturnType<typeof observeReadRedirect> | undefined;
         try {
+          const source = isRedirectResult ? `eshop-cdp-${randomUUID()}.js` : undefined;
+          if (source) {
+            await (networkObservation ??= withTimeout(client.Network.enable(), disconnection));
+            redirects = observeReadRedirect(client, frame.id, source, definition);
+          }
           const { result, exceptionDetails } = await withTimeout(client.Runtime.evaluate({
             expression: `(async () => {
               if (location.href !== ${JSON.stringify(url)}) return { state: 'changed' };
@@ -260,16 +330,20 @@ async function bindPage(tab: ConnectedTab, definition: PageClassifier, selectedU
                 return { state: 'too_large' };
               }
               return { state: 'ok', value };
-            })()`,
+            })()${source ? `\n//# sourceURL=${source}` : ''}`,
             ...(world === 'isolated' ? { contextId: executionContextId } : {}),
             awaitPromise: true,
             returnByValue: true,
-            timeout: REQUEST_TIMEOUT,
-          }), disconnection);
-          if (exceptionDetails) throw new CdpPageError('PAGE_READ_FAILED');
+            timeout: timeoutMs,
+          }), disconnection, timeoutMs);
+          // A cross-origin response can reject fetch before Chrome exposes an opaque redirect to the page.
+          if (exceptionDetails) throw new CdpPageError(await redirects?.endReason('PAGE_READ_FAILED') ?? 'PAGE_READ_FAILED');
           const envelope = result.value as { state?: string; value?: unknown } | undefined;
           // A trusted adapter can surface a stop-only verification error. Data still requires the original page.
           if (envelope?.state === 'ok' && isVerificationResult?.(envelope.value)) throw new CdpPageError('PLATFORM_VERIFICATION');
+          if (envelope?.state === 'ok' && redirects && isRedirectResult?.(envelope.value)) {
+            throw new CdpPageError(await redirects.endReason());
+          }
           await assertCurrent();
           if (envelope?.state === 'changed') throw new CdpPageError('PAGE_CHANGED');
           if (envelope?.state === 'too_large') throw new CdpPageError('PAGE_RESULT_TOO_LARGE');
@@ -279,6 +353,8 @@ async function bindPage(tab: ConnectedTab, definition: PageClassifier, selectedU
           if (isPlatformVerification(error)) throw error;
           await assertCurrent();
           throw error instanceof CdpPageError ? error : new CdpPageError('PAGE_READ_FAILED');
+        } finally {
+          redirects?.close();
         }
       },
     },
@@ -298,12 +374,12 @@ async function withTab<T>(
   }
 }
 
-async function withTimeout<T>(operation: Promise<T>, disconnection: AbortSignal): Promise<T> {
+async function withTimeout<T>(operation: Promise<T>, disconnection: AbortSignal, timeoutMs = REQUEST_TIMEOUT): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onDisconnect: (() => void) | undefined;
   try {
     const interrupted = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new CdpPageError('PAGE_READ_FAILED')), REQUEST_TIMEOUT);
+      timer = setTimeout(() => reject(new CdpPageError('PAGE_READ_FAILED')), timeoutMs);
       onDisconnect = () => reject(new CdpPageError('PAGE_CHANGED'));
       if (disconnection.aborted) onDisconnect();
       else disconnection.addEventListener('abort', onDisconnect, { once: true });
@@ -421,10 +497,11 @@ export async function readAuthorizedPage<T>(
   try {
     const target = await selectPage(browser, definition, selection.tabId);
     assertSupported(definition, target.url);
-    const { expectedIdentity, workUrl, matchesWorkUrl, onSourceAuthorized } = selection;
+    const { expectedIdentity, expectedAccountId, workUrl, matchesWorkUrl, onSourceAuthorized } = selection;
     return await withTab(definition, target, async source => {
       const identity = await identify(definition, source.probe);
       if (expectedIdentity) confirmIdentity(identity, expectedIdentity);
+      if (expectedAccountId !== undefined && identity.accountId !== expectedAccountId) throw new CdpPageError('IDENTITY_MISMATCH');
       onSourceAuthorized?.();
       async function readBound(page: BoundPage): Promise<T> {
         const result = await read(page.probe, target.targetId, identity);

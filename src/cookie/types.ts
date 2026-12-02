@@ -10,7 +10,18 @@ export interface CookieEntry {
   expires: number;
 }
 
-export interface StoredCookie {
+export interface BrowserCookieSnapshot {
+  cookies: CookieEntry[];
+  cookieString: string;
+  csrfId: string;
+  tokens: Record<string, string>;
+}
+
+export function cookieScopeSignature(cookies: readonly CookieEntry[]): string {
+  return JSON.stringify(cookies.map(({ name, value, domain, path }) => JSON.stringify([name, value, domain, path])).sort());
+}
+
+export interface StoredCookie extends BrowserCookieSnapshot {
   platformId: string;
   accountId: string;
   masterAccountId?: string;
@@ -20,10 +31,6 @@ export interface StoredCookie {
   brandId?: string;
   authorizationScope?: string;
   pageOrigin?: string;
-  cookieString: string;
-  csrfId: string;
-  tokens: Record<string, string>;
-  cookies: CookieEntry[];
   updatedAt: string;
 }
 

@@ -140,7 +140,7 @@ async function inspectBuyer(tab: BuyerTab): Promise<PageState> {
   const unb = buyerIdCookie(cookiesBefore);
   if (!unb) return info.loaded ? 'expired' : 'loading';
   if (!info.ready) return 'loading';
-  const { accountId } = await taobaoPageDefinition.identify({ evaluate: tab.evaluate }).catch(err => {
+  const { accountId } = await taobaoPageDefinition.identify({ evaluate: tab.evaluate, readCookies: async () => tab.cookies() }).catch(err => {
     if (err instanceof CdpPageError && err.code === 'AUTH_EXPIRED') return { accountId: '' };
     throw err;
   });

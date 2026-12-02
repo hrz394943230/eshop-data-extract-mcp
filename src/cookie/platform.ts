@@ -1,9 +1,10 @@
-import type { CookieEntry, StoredCookie } from './types.js';
+import type { BrowserCookieSnapshot, CookieEntry, StoredCookie } from './types.js';
 import type { PageDefinition } from '../cdp/page-session.js';
 
 export interface PlatformAccessContext {
   stored?: StoredCookie;
   tabId?: string;
+  candidate?: BrowserCookieSnapshot;
 }
 
 export interface PlatformDef {
@@ -56,5 +57,5 @@ export interface PlatformDef {
     csrf: string,
     tokens: Record<string, string>,
     context?: PlatformAccessContext,
-  ): Promise<{ valid: boolean; accountId?: string; storeId?: string }>;
+  ): Promise<{ valid: boolean; accountId?: string; storeId?: string; checkedSnapshot?: BrowserCookieSnapshot }>;
 }

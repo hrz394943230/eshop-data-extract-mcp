@@ -11,10 +11,45 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { alimamaLoginTool } from "./tools/alimama-login.js";
 import { checkCookieStatusTool } from "./tools/check-cookie-status.js";
-import { registerBrowserPageTools } from "./tools/browser-page.js";
+import { pageToolResponse, registerBrowserPageTools } from "./tools/browser-page.js";
 import { registerTaobaoSearchPageTool } from './tools/tb-search-page.js';
 import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
 import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
+import {
+  wxtGetAccountSchema, wxtGetAccountTool, wxtGetSceneSummarySchema, wxtGetSceneSummaryTool,
+  wxtCompareSceneSummarySchema, wxtCompareSceneSummaryTool, wxtSceneSummaryComparisonOutputSchema,
+  wxtListCampaignPageSchema, wxtListCampaignPageTool, wxtSceneSummaryOutputSchema,
+  wxtGetCampaignAdgroupsSchema, wxtGetCampaignAdgroupsTool, wxtCampaignAdgroupsOutputSchema,
+} from './tools/wxt-reports.js';
+import {
+  wxtCrowdBindingsInput, wxtCrowdBindingsOutput, wxtCrowdBindingsTool,
+  wxtOperationLogsInput, wxtOperationLogsOutput, wxtOperationLogsTool,
+} from './tools/wxt-activity.js';
+import { wxtCreativePageInput, wxtCreativePageOutput, wxtCreativePageTool } from './tools/wxt-creatives.js';
+import {
+  wxtAdgroupDetailInput, wxtAdgroupDetailOutput, wxtAdgroupDetailTool,
+  wxtAdgroupPageInput, wxtAdgroupPageOutput, wxtAdgroupPageTool,
+} from './tools/wxt-adgroups.js';
+import { wxtCampaignDetailInput, wxtCampaignDetailOutput, wxtGetCampaignDetailTool } from './tools/wxt-campaign-detail.js';
+import { wxtCampaignGroupPageInput, wxtCampaignGroupPageOutput, wxtCampaignGroupPageTool } from './tools/wxt-campaign-groups.js';
+import { wxtListMarketingScenesInput, wxtListMarketingScenesOutput, wxtListMarketingScenesTool } from './tools/wxt-scenes.js';
+import { wxtNegativeKeywordsInput, wxtNegativeKeywordsOutput, wxtNegativeKeywordsTool } from './tools/wxt-negative-keywords.js';
+import { wxtKeywordHourlyInput, wxtKeywordHourlyOutput, wxtKeywordHourlyTool } from './tools/wxt-keyword-hourly.js';
+import {
+  wxtTrendKeywordsInput, wxtTrendKeywordsOutput, wxtTrendKeywordsTool,
+  wxtTrendTopicsInput, wxtTrendTopicsOutput, wxtTrendTopicsTool,
+} from './tools/wxt-campaign-trends.js';
+import { wxtPotentialKeywordsInput, wxtPotentialKeywordsOutput, wxtPotentialKeywordsTool } from './tools/wxt-potential-keywords.js';
+import {
+  wxtAigcCreativeTotalInput, wxtAigcCreativeTotalOutput, wxtAigcCreativeTotalTool,
+  wxtCreativeMaterialsInput, wxtCreativeMaterialsOutput, wxtCreativeMaterialsTool,
+  wxtCreativeMaterialContentInput, wxtCreativeMaterialContentOutput, wxtCreativeMaterialContentTool,
+  wxtCreativeMaterialInterestInput, wxtCreativeMaterialInterestOutput, wxtCreativeMaterialInterestTool,
+} from './tools/wxt-creative-insights.js';
+import {
+  wxtCrowdPageInput, wxtCrowdPageOutput, wxtCrowdPageTool,
+  wxtKeywordPageInput, wxtKeywordPageOutput, wxtKeywordPageTool,
+} from './tools/wxt-target-reports.js';
 import {
   runPythonOnDataTool,
   runPythonOnDataSchema,
@@ -176,9 +211,178 @@ server.tool(
   withOutputFormat(getWxtPlansTool, {
     module: 'wxt',
     save: true,
-    fileNameFn: () => 'wxt_plans',
+    fileNameFn: () => `wxt_plans_${randomUUID()}`,
   }),
 );
+
+server.registerTool('wxt_get_account', {
+  description: '核对当前万相台标签的账户和会员标识。',
+  inputSchema: z.object(wxtGetAccountSchema),
+  annotations: { readOnlyHint: true },
+}, withOutputFormat(wxtGetAccountTool, { module: 'wxt' }));
+
+server.registerTool('wxt_list_marketing_scenes', {
+  description: '列出万相台当前账户场景目录中的营销场景、平台原码、报表场景别名和计划组筛选适用性。',
+  inputSchema: wxtListMarketingScenesInput,
+  outputSchema: wxtListMarketingScenesOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtListMarketingScenesTool(args)));
+
+server.registerTool('wxt_get_scene_summary', {
+  description: '读取一个万相台场景和日期区间的实时或结算汇总，保留无数据和指标缺值。',
+  inputSchema: wxtGetSceneSummarySchema,
+  outputSchema: wxtSceneSummaryOutputSchema,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtGetSceneSummaryTool(args)));
+
+server.registerTool('wxt_compare_scene_summary', {
+  description: '按同一万相台账户、场景、日期和归因口径分别读取实时与结算汇总。',
+  inputSchema: wxtCompareSceneSummarySchema,
+  outputSchema: wxtSceneSummaryComparisonOutputSchema,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtCompareSceneSummaryTool(args)));
+
+server.registerTool('wxt_list_campaign_page', {
+  description: '读取单个万相台场景的一页推广计划及其可见单元，支持按偏移量续读。',
+  inputSchema: wxtListCampaignPageSchema,
+  annotations: { readOnlyHint: true },
+}, withOutputFormat(wxtListCampaignPageTool, {
+  module: 'wxt', save: true, fileNameFn: params => `wxt_campaign_${params.offset ?? 0}_${randomUUID()}`,
+}));
+
+server.registerTool('wxt_get_campaign_detail', {
+  description: '按计划 ID 直接读取万相台计划的预算、投放状态、出价设置和所属计划组。',
+  inputSchema: wxtCampaignDetailInput,
+  outputSchema: wxtCampaignDetailOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtGetCampaignDetailTool(args)));
+
+server.registerTool('wxt_get_campaign_adgroups', {
+  description: '在万相台计划页中查找指定计划并读取它的推广单元和素材关联。支持按偏移量续查。',
+  inputSchema: wxtGetCampaignAdgroupsSchema,
+  outputSchema: wxtCampaignAdgroupsOutputSchema,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtGetCampaignAdgroupsTool(args)));
+
+server.registerTool('wxt_list_operation_logs', {
+  description: '读取万相台一个推广场景的操作记录，可按日期和计划、单元或关键词 ID 筛选，支持一页一页续读。',
+  inputSchema: wxtOperationLogsInput,
+  outputSchema: wxtOperationLogsOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtOperationLogsTool(args)));
+
+server.registerTool('wxt_get_crowd_bindings', {
+  description: '读取万相台选定计划或推广单元的已有推广人群绑定及平台投放状态和溢价。',
+  inputSchema: wxtCrowdBindingsInput,
+  outputSchema: wxtCrowdBindingsOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtCrowdBindingsTool(args)));
+
+server.registerTool('wxt_list_creative_page', {
+  description: '按计划或推广单元分页读取万相台创意、素材、审核与投放状态，以及指定日期的效果指标。',
+  inputSchema: wxtCreativePageInput,
+  outputSchema: wxtCreativePageOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtCreativePageTool(args)));
+
+server.registerTool('wxt_list_custom_creative_materials', {
+  description: '读取可见的推广单元自定义创意素材报表，按点击率或曝光量列出素材效果。',
+  inputSchema: wxtCreativeMaterialsInput,
+  outputSchema: wxtCreativeMaterialsOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtCreativeMaterialsTool(args)));
+
+server.registerTool('wxt_get_personalized_creative_summary', {
+  description: '读取推广单元个性化创意的曝光、点击、点击率及店铺新客效果。',
+  inputSchema: wxtAigcCreativeTotalInput,
+  outputSchema: wxtAigcCreativeTotalOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtAigcCreativeTotalTool(args)));
+
+server.registerTool('wxt_get_creative_material_content', {
+  description: '读取推广单元指定自定义创意素材已有的内容洞察摘要及说明。',
+  inputSchema: wxtCreativeMaterialContentInput,
+  outputSchema: wxtCreativeMaterialContentOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtCreativeMaterialContentTool(args)));
+
+server.registerTool('wxt_get_creative_material_interest_words', {
+  description: '读取关键词推广指定创意素材的高、低兴趣搜索词聚类及点击率。',
+  inputSchema: wxtCreativeMaterialInterestInput,
+  outputSchema: wxtCreativeMaterialInterestOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtCreativeMaterialInterestTool(args)));
+
+server.registerTool('wxt_list_keyword_page', {
+  description: '按计划或推广单元分页读取万相台关键词、匹配方式、状态、出价、质量分和效果指标。',
+  inputSchema: wxtKeywordPageInput,
+  outputSchema: wxtKeywordPageOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtKeywordPageTool(args)));
+
+server.registerTool('wxt_list_negative_keywords', {
+  description: '查看万相台关键词推广中指定计划或推广单元当前设置的否定关键词。',
+  inputSchema: wxtNegativeKeywordsInput,
+  outputSchema: wxtNegativeKeywordsOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtNegativeKeywordsTool(args)));
+
+server.registerTool('wxt_get_keyword_hourly_report', {
+  description: '读取万相台关键词推广中一个已确认所属单元的关键词，返回标签本地今天的逐小时实时效果。',
+  inputSchema: wxtKeywordHourlyInput,
+  outputSchema: wxtKeywordHourlyOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtKeywordHourlyTool(args)));
+
+server.registerTool('wxt_list_campaign_trend_topics', {
+  description: '分页读取万相台关键词推广计划或单元的趋势主题及效果指标。',
+  inputSchema: wxtTrendTopicsInput,
+  outputSchema: wxtTrendTopicsOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtTrendTopicsTool(args)));
+
+server.registerTool('wxt_list_campaign_trend_keywords', {
+  description: '读取万相台关键词推广计划或单元按成交金额降序的前十个趋势词及其效果。',
+  inputSchema: wxtTrendKeywordsInput,
+  outputSchema: wxtTrendKeywordsOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtTrendKeywordsTool(args)));
+
+server.registerTool('wxt_list_potential_keywords', {
+  description: '读取万相台关键词推广单元的流量智选潜力词、屏蔽状态和已完成日期的效果数据。',
+  inputSchema: wxtPotentialKeywordsInput,
+  outputSchema: wxtPotentialKeywordsOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtPotentialKeywordsTool(args)));
+
+server.registerTool('wxt_list_crowd_report_page', {
+  description: '按计划或推广单元分页读取万相台推广人群、投放状态、出价、溢价和效果指标。',
+  inputSchema: wxtCrowdPageInput,
+  outputSchema: wxtCrowdPageOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtCrowdPageTool(args)));
+
+server.registerTool('wxt_list_adgroup_report_page', {
+  description: '按计划分页读取万相台推广单元、投放状态、关联素材和效果指标，也可限定一个推广单元。',
+  inputSchema: wxtAdgroupPageInput,
+  outputSchema: wxtAdgroupPageOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtAdgroupPageTool(args)));
+
+server.registerTool('wxt_get_adgroup_detail', {
+  description: '按计划和推广单元 ID 读取万相台单元的投放状态、素材关联和智能调价配置。',
+  inputSchema: wxtAdgroupDetailInput,
+  outputSchema: wxtAdgroupDetailOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtAdgroupDetailTool(args)));
+
+server.registerTool('wxt_list_campaign_group_report_page', {
+  description: '分页读取万相台计划组及效果，支持按营销场景、计划组 ID 或名称片段筛选。',
+  inputSchema: wxtCampaignGroupPageInput,
+  outputSchema: wxtCampaignGroupPageOutput,
+  annotations: { readOnlyHint: true },
+}, args => pageToolResponse(() => wxtCampaignGroupPageTool(args)));
+
 
 // run_python_on_data — 在 E2B 沙箱里跑 Python 做数据分析
 // 保留特殊的 InputError 错误分类
