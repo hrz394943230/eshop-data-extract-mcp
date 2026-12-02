@@ -18840,6 +18840,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     };
     const requests: URL[] = [];
     let loginCalls = 0;
+    let conflictingShop = false;
     let switchAt: number | undefined;
     let rangeReply: unknown = competitionDates;
     let identityDateReply = identityDates;
@@ -18888,7 +18889,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         if (resourceType === 'Document') return void send(200, '<!doctype html><title>SPU 资产流动测试页</title>', 'text/html');
         if (url.pathname === '/api_2/login/loginuserinfo') {
           loginCalls++;
-          return void ok({ nick: 'fixture-spu-shop', shopId: switchAt && loginCalls >= switchAt ? 82 : 81, csrfId: token });
+          return void ok({ ...(conflictingShop ? { shopId: 99 } : {}), loginUser: { nickname: 'fixture-spu-shop', shopId: switchAt && loginCalls >= switchAt ? 82 : 81 }, csrfId: token });
         }
         if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api_2/')) return void send(404, {});
         requests.push(url);
@@ -19380,6 +19381,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       touchpointRoot = 'forbidden';
       expect(resultCode(await call(touchpointsTool, { spu_id: spuId, channel_path: ['ad'] }))).toBe('PERMISSION_DENIED');
       touchpointRoot = 'normal';
+
+      conflictingShop = true;
+      expect(resultCode(await call(overviewTool, { spu_id: spuId }))).toBe('IDENTITY_MISMATCH');
+      conflictingShop = false;
 
       const beforeShopSwitch = requests.length;
       switchAt = loginCalls + 7;
