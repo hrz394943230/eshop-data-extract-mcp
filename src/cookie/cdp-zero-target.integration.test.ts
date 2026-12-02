@@ -2454,7 +2454,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         if (url.pathname === accountPath) return void ok({ accountInfo: { advId: active }, shopInfo: { shopId: shop } });
         if (!String(headers.cookie ?? '').includes(`qc-product-session=${cookie}`)) return void respond('{}', 403);
         if (url.pathname === datePath) {
-          if (url.searchParams.get('business_report_name[]') !== report) return void respond('{}', 400);
+          if (url.searchParams.get('business_report_name') !== report) return void respond('{}', 400);
           return void ok({ results: [{ businessReportName: 'qianchuan_roi2_material_report', recentTimestamp: timestamp + 86_400 },
             ...(mode === 'no_report' ? [] : [{ businessReportName: report,
               recentTimestamp: mode === 'today' ? Math.floor(latest / 1_000) : timestamp }])] });
@@ -2771,7 +2771,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         if (url.pathname === accountPath) return void ok({ accountInfo: { advId: active }, shopInfo: { shopId: shop } });
         if (!String(headers.cookie ?? '').includes(`breakdown-session=${cookie}`)) return void respond('{}', 403);
         if (url.pathname === datePath) {
-          if (url.searchParams.get('business_report_name[]') !== 'qianchuan_product_for_roi2_report') return void respond('{}', 400);
+          if (url.searchParams.get('business_report_name') !== 'qianchuan_product_for_roi2_report') return void respond('{}', 400);
           return void ok({ results: [{ businessReportName: 'qianchuan_product_for_roi2_report', recentTimestamp: timestamp }] });
         }
         if (!request.postData) return void respond('{}', 400);

@@ -717,7 +717,7 @@ const roi2WhiteList = ['inSmartInstallmentWhiteList', 'isHitLiveCofundedAdWhiteL
 
 async function roi2Publication(page: PageProbe, scope: Scope, reportName: string, surface: Surface) {
   const data = scopedData(await request(page, 'latest', scope.advertiserId, undefined,
-    { 'business_report_name[]': reportName }, surface), scope);
+    { [surface === 'product' ? 'business_report_name' : 'business_report_name[]']: reportName }, surface), scope);
   const matches = entries(data.results).map(object).filter(row => row?.businessReportName === reportName);
   if (matches.length > 1) throw new CdpPageError('PAGE_READ_FAILED');
   if (matches[0]) verifyScope(matches[0], scope);
