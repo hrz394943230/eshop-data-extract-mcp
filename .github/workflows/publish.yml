@@ -62,16 +62,22 @@ jobs:
         run: npm ci
 
       - name: Run unit tests
-        run: npm test
+        run: npm test -- --maxWorkers=1 --minWorkers=1
 
-      - name: Run zero-target Chrome integration test
-        run: xvfb-run --auto-servernum npm exec -- vitest run src/cookie/cdp-zero-target.integration.test.ts
+      - name: Require Chrome for release acceptance
+        run: test -x /usr/bin/google-chrome
+
+      - name: Run native MCP release acceptance
+        run: xvfb-run --auto-servernum npm run test:release
 
       - name: Type-check
         run: npm run lint
 
-      - name: Build package
-        run: npm run build
+      - name: Build and verify public tool contracts
+        run: npm run check:contracts
+
+      - name: Verify packed and installed MCP entry
+        run: npm run test:skills
 
       - name: Publish with npm Trusted Publishing
         run: npm publish --access public

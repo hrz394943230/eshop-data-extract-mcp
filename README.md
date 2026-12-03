@@ -216,7 +216,7 @@
   "mcpServers": {
     "eshop": {
       "command": "npx",
-      "args": ["-y", "eshop-mcp"]
+      "args": ["-y", "eshop-mcp@latest"]
     }
   }
 }
@@ -229,7 +229,7 @@
   "mcpServers": {
     "eshop": {
       "command": "npx",
-      "args": ["-y", "eshop-mcp"],
+      "args": ["-y", "eshop-mcp@latest"],
       "env": {
         "CDP_PORT": "9222",
         "CHROME_USER_DATA_DIR": "~/ChromeDebug",
@@ -449,21 +449,23 @@ npm run test:watch
 | `npm start` | 运行编译后的服务器 |
 | `npm test` | 运行单元测试 |
 | `npm run test:integration` | 运行集成测试 |
+| `npm run test:release` | 当前公开能力的原生接口发布验收，含零标签与 MCP 注册链路 |
 | `npm run check:contracts` | 从实际注册清单校验最小请求和输出示例。`npm run --silent check:contracts -- --json` 导出工具契约与 schema |
 
 ### 发布到 npm
 
-本仓库包含 CNB 发布流水线：
+本仓库通过 [GitHub Actions](.github/workflows/publish.yml) 和 npm Trusted Publishing 发布。将已验收的 `develop` 合并到 `main`，使用 `npm version` 更新 `package.json` 与 lockfile，推送对应版本 tag 后触发发布。
 
-- `main` 分支 push 和 PR 会执行安装、构建、测试、`npm pack --dry-run`
-- 推送 tag 时会执行 `npm publish --access public`
+流水线执行单元测试、当前公开能力的 Chrome 原生接口验收（`npm run test:release`）、类型与工具契约检查，以及 npm 压缩包安装后的 MCP 启动验证。Chrome 缺失会直接失败；历史未公开平台的旧页面用例不属于发布冒烟集。完整测试文件仍保留。
 
-发布前需要在 CNB 仓库密钥中配置 `NPM_TOKEN`。发布版本时先更新 `package.json` 的 `version`，再推送 tag：
+例如发布已确认的版本：
 
 ```bash
-npm version patch
-git push --follow-tags
+npm version minor
+git push origin main --follow-tags
 ```
+
+发布任务使用仓库配置的 npm 可信发布身份，不依赖本地登录。发布完成后可运行 `npx -y eshop-mcp@latest`，或用 `npx -y eshop-mcp@0.2.0` 固定版本。该进程通过标准输入输出提供 MCP，启动后等待客户端请求属于正常状态。
 
 ---
 
