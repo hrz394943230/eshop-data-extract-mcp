@@ -198,7 +198,7 @@ function withDmpTab<Shape extends z.ZodRawShape>(schema: Shape) {
 
 const server = new BusinessMcpServer({
   name: "eshop-data-extract",
-  version: "0.2.0",
+  version: "0.2.1",
 });
 
 const taobaoCdpNote = '使用已登录的 Chrome 页面或受控淘宝数据工作页。';

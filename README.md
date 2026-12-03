@@ -465,7 +465,7 @@ npm version minor
 git push origin main --follow-tags
 ```
 
-发布任务使用仓库配置的 npm 可信发布身份，不依赖本地登录。发布完成后可运行 `npx -y eshop-mcp@latest`，或用 `npx -y eshop-mcp@0.2.0` 固定版本。该进程通过标准输入输出提供 MCP，启动后等待客户端请求属于正常状态。
+发布任务使用仓库配置的 npm 可信发布身份，不依赖本地登录。发布完成后可运行 `npx -y eshop-mcp@latest`，或用 `npx -y eshop-mcp@0.2.1` 固定版本。该进程通过标准输入输出提供 MCP，启动后等待客户端请求属于正常状态。
 
 ---
 
