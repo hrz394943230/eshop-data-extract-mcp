@@ -1,48 +1,62 @@
-import { loadLatestCookie, getValidCookie } from '../cookie/manager.js';
-import { PLATFORMS } from '../cookie/platform-registry.js';
+import { isPlatformExposed } from '../platform-exposure.js';
+import { CdpPageError } from '../cdp/page-errors.js';
+import { AlimamaReportSnapshotError, loadCookieSnapshots, loadLatestCookie, loadLatestTaobaoBuyerCookie, getValidCookie } from '../cookie/manager.js';
+import { EXPOSED_PLATFORMS, getPlatform } from '../cookie/platform-registry.js';
+import type { StoredCookie } from '../cookie/types.js';
 
 export interface CookiePlatformStatus {
   platform: string;
-  status: 'VALID' | 'NOT_FOUND' | 'EXPIRED';
+  status: 'VALID' | 'NOT_FOUND' | 'EXPIRED' | 'NEEDS_VERIFICATION' | 'PERMISSION_DENIED' | 'NEEDS_SELECTION' | 'UNVERIFIED' | 'ERROR';
   accountId?: string;
   updatedAt?: string;
+  code?: string;
   /** 状态为非 VALID 时的行动建议 */
   action?: string;
 }
 
 function loginToolFor(platformId: string): string {
-  return platformId === 'taobao' ? 'tb_login' : 'alimama_login';
+  const group = getPlatform(platformId).loginEntry?.group;
+  const system = group ?? (platformId === 'taobao' ? 'taobao' : platformId.startsWith('jd_') ? 'jd' : platformId.startsWith('pdd_') ? 'pdd' : 'xiaohongshu');
+  return `login({"platform":"${system}","primary_platform":"${platformId}","platforms":["${platformId}"]})`;
 }
 
 async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatus> {
-  // 先查本地是否有 cookie 文件，区分 NOT_FOUND 和 EXPIRED
-  const stored = await loadLatestCookie(platformId);
-
-  if (!stored) {
-    return {
-      platform: platformId,
-      status: 'NOT_FOUND',
-      action: `请调用 ${loginToolFor(platformId)} 登录`,
-    };
-  }
-
-  // 状态检查只校验本地 cookie，不触发 CDP 交互式刷新。
+  let stored: StoredCookie | null = null;
+  let reportRegistrations: Awaited<ReturnType<typeof loadCookieSnapshots>> | undefined;
   try {
-    const valid = await getValidCookie(platformId);
+    if (getPlatform(platformId).getReportPage) reportRegistrations = await loadCookieSnapshots(platformId);
+    const reportSnapshots = reportRegistrations?.snapshots;
+    stored = reportSnapshots ? reportSnapshots[0] ?? null
+      : platformId === 'taobao' ? await loadLatestTaobaoBuyerCookie() : await loadLatestCookie(platformId);
+    if (!stored) {
+      return { platform: platformId, status: 'NOT_FOUND', action: `请调用 ${loginToolFor(platformId)} 登录` };
+    }
+    const valid = await getValidCookie(platformId, { reportRegistrations });
     return {
       platform: platformId,
       status: 'VALID',
       accountId: valid.accountId,
       updatedAt: valid.updatedAt,
     };
-  } catch {
-    // getValidCookie throw → 自动恢复也失败了
+  } catch (error) {
+    const knownSnapshot = error instanceof AlimamaReportSnapshotError ? error.snapshot : reportRegistrations ? null : stored;
+    const metadata = knownSnapshot ? { accountId: knownSnapshot.accountId, updatedAt: knownSnapshot.updatedAt } : {};
+    if (error instanceof CdpPageError) {
+      return {
+        platform: platformId,
+        status: error.code === 'AUTH_EXPIRED' ? 'EXPIRED' : error.code === 'SESSION_REQUIRED' ? 'NOT_FOUND' :
+          error.code === 'PLATFORM_VERIFICATION' ? 'NEEDS_VERIFICATION' : error.code === 'PERMISSION_DENIED' ? 'PERMISSION_DENIED' :
+          error.code === 'TAB_REQUIRED' ? 'NEEDS_SELECTION' : ['AUTH_UNVERIFIED', 'IDENTITY_MISMATCH', 'PAGE_UNSUPPORTED'].includes(error.code) ? 'UNVERIFIED' : 'ERROR',
+        ...(!getPlatform(platformId).merchantPage && metadata),
+        code: error.code,
+        action: error.message,
+      };
+    }
     return {
       platform: platformId,
-      status: 'EXPIRED',
-      accountId: stored.accountId,
-      updatedAt: stored.updatedAt,
-      action: `Cookie 已过期，请调用 ${loginToolFor(platformId)} 重新登录`,
+      status: error instanceof Error && error.message.startsWith('COOKIE_EXPIRED:') ? 'EXPIRED' : 'ERROR',
+      ...metadata,
+      action: `无法确认会话，请调用 ${loginToolFor(platformId)} 核验`,
     };
   }
 }
@@ -52,10 +66,10 @@ export async function checkCookieStatusTool(
 ): Promise<{ content: Array<{ type: 'text'; text: string }> }> {
   const platformIds =
     platform === 'all'
-      ? PLATFORMS.map((p) => p.id)
+      ? EXPOSED_PLATFORMS.map((p) => p.id)
       : [platform];
 
-  const results = await Promise.all(platformIds.map(checkOnePlatform));
+  const results = await checkPlatformStatuses(platformIds);
 
   return {
     content: [
@@ -65,4 +79,11 @@ export async function checkCookieStatusTool(
       },
     ],
   };
+}
+
+export async function checkPlatformStatuses(platformIds: string[]) {
+  for (const id of platformIds) {
+    if (!isPlatformExposed(id)) throw new Error(`Platform not exposed: ${id}`);
+  }
+  return Promise.all([...new Set(platformIds)].map(checkOnePlatform));
 }

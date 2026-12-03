@@ -1,0 +1,184 @@
+  it('万相台真实浏览器登记容许已知 Cookie 轮换，并独立计时核验账号和读取报表', async () => {
+    const dataDir = path.join(profileDir, 'wxt-registration-and-deadlines');
+    const origin = 'https://one.alimama.com';
+    let account = 'fixture-verified-wxt-account';
+    const anchor = 'fixture-stable-alimama-login';
+    const csrf = 'fixture-registration-csrf-value';
+    const mcp = new Client({ name: 'wxt-registration-and-deadlines', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore',
+    });
+    const { webSocketDebuggerUrl } = await CDP.Version({ port });
+    const browser = await CDP({ target: webSocketDebuggerUrl });
+    const existingTargets = new Set((await browser.Target.getTargets()).targetInfos.map(target => target.targetId));
+    let probe = 0;
+    let delayedProbe = -1;
+    let slowReport = false;
+    const observed: string[] = [];
+    let rotateAnchor = false;
+    let groupMemberId = 23;
+    let reportGroupId = 0;
+    try {
+      serveFixture = (req, res) => {
+        const url = new URL(req.url ?? '/', `https://${req.headers.host}`);
+        if (url.origin !== origin) return void res.writeHead(404).end();
+        const cookie = (name: string, value: string, domain = 'Domain=.alimama.com; ') =>
+          `${name}=${value}; ${domain}Secure; HttpOnly; Path=/`;
+        if (url.pathname === '/') {
+          return void res.writeHead(302, { Location: `/index.html?csrfId=${csrf}` }).end();
+        }
+        if (url.pathname === '/index.html') {
+          return void res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': [
+            cookie('lid', account), cookie('sn', account), cookie('cookie2', anchor),
+            cookie('_tb_token_', 'fixture-parent-token-0'), cookie('_tb_token_', 'fixture-host-token-0', ''),
+            cookie('tfstk', 'fixture-tfstk-0'),
+          ] }).end('<!doctype html><title>万相台登记回归</title>');
+        }
+        if (req.method !== 'POST' || url.searchParams.get('csrfId') !== csrf) return void res.writeHead(401).end();
+        req.resume();
+        observed.push(url.pathname);
+        const send = (data: unknown, cookies: string[] = []) => res.writeHead(200, {
+          'Content-Type': 'application/json', 'Set-Cookie': cookies,
+        }).end(JSON.stringify({ info: { ok: true }, data }));
+        if (url.pathname === '/member/checkAccess.json') {
+          const number = ++probe;
+          const reply = () => send({ meta: { nickName: account, memberId: 23 } }, [
+            cookie('_tb_token_', `fixture-parent-token-${number}`), cookie('_tb_token_', `fixture-host-token-${number}`, ''),
+            cookie('tfstk', `fixture-tfstk-${number}`),
+            ...(rotateAnchor ? [cookie('cookie2', 'fixture-different-alimama-login')] : []),
+          ]);
+          if (number === delayedProbe) setTimeout(reply, 8_000);
+          else reply();
+          return;
+        }
+        if (url.pathname === '/component/findList.json') {
+          const component = (code: string, subComponentList: unknown[] = []) => ({ code, subComponentList });
+          return void send({ list: [component('b_onebp_main_step_one_scene', [
+            component('bizCode', [component('scene', [component('onebpSite', [component('onebpSite')])])]),
+          ])] });
+        }
+        if (url.pathname === '/campaignGroup/findPage.json') {
+          const row = (group: number, reportGroup: number) => ({
+            campaignGroupId: group, campaignGroupName: `group ${group}`, bizCode: 'onebpSite',
+            reportInfoList: [{ campaignGroupId: reportGroup, memberId: groupMemberId, charge: 12.5,
+              condition: { startTime: '2026-10-02', endTime: '2026-10-02' } }],
+          });
+          return void send({ count: 1, list: [row(101, reportGroupId)] });
+        }
+        if (url.pathname === '/report/query.json') {
+          const reply = () => send({ list: [{ charge: 12.5, memberId: 23 }] });
+          if (slowReport) setTimeout(reply, 8_000);
+          else reply();
+          return;
+        }
+        res.writeHead(404).end();
+      };
+      await mcp.connect(transport);
+      const register = () => mcp.callTool({ name: "login", arguments: fixtureAlimamaArgs({}) }, undefined, { timeout: 35_000 });
+      const login = await register();
+      expect(jsonContent(login)).toMatchObject({ success: false, status: 'partial', platforms: [
+        expect.objectContaining({ platformId: 'wxt', success: true, accountId: account }),
+        expect.objectContaining({ platformId: 'dmp', success: false }),
+      ] });
+      const snapshotFile = path.join(dataDir, 'cookies', 'wxt', `${account}.json`);
+      const snapshot = JSON.parse(await fs.readFile(snapshotFile, 'utf8'));
+      expect(snapshot).toMatchObject({ accountId: account, storeId: '23', csrfId: csrf });
+      const capturedProbe = Number(snapshot.cookies.find((c: { name: string; domain: string }) => c.name === '_tb_token_' && c.domain === '.alimama.com').value.split('-').at(-1));
+      expect(capturedProbe).toBeGreaterThan(0);
+      expect(capturedProbe).toBeLessThanOrEqual(probe);
+      expect(snapshot.cookies).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: '_tb_token_', domain: '.alimama.com', value: `fixture-parent-token-${capturedProbe}` }),
+        expect.objectContaining({ name: '_tb_token_', domain: 'one.alimama.com', value: `fixture-host-token-${capturedProbe}` }),
+        expect.objectContaining({ name: 'tfstk', value: `fixture-tfstk-${capturedProbe}` }),
+      ]));
+      const { targetInfos } = await browser.Target.getTargets();
+      const wxt = targetInfos.find(target => target.title === '万相台登记回归');
+      expect(wxt).toBeDefined();
+      await browser.Target.activateTarget({ targetId: wxt!.targetId });
+      const tokenPage = await CDP({ port, target: wxt!.targetId });
+      try {
+        await tokenPage.Runtime.evaluate({ expression: "history.replaceState(null, '', '/index.html'); performance.clearResourceTimings();" });
+        const afterClear = await mcp.callTool({ name: 'wxt_get_account', arguments: { tab_id: wxt!.targetId } });
+        expect(jsonContent(afterClear)).toMatchObject({ account_id: account });
+        await tokenPage.Page.enable();
+        const loaded = tokenPage.Page.loadEventFired();
+        await tokenPage.Page.reload();
+        await loaded;
+        const afterReload = await mcp.callTool({ name: 'wxt_get_account', arguments: { tab_id: wxt!.targetId } });
+        expect(jsonContent(afterReload)).toMatchObject({ code: 'AUTH_UNVERIFIED' });
+        // A fresh page request supplies the new document's token.
+        await tokenPage.Runtime.evaluate({ expression: `new Promise((resolve, reject) => {
+          const observer = new PerformanceObserver(list => {
+            if (list.getEntries().some(entry => entry.name.includes('/member/checkAccess.json?csrfId='))) {
+              observer.disconnect(); resolve(true);
+            }
+          });
+          observer.observe({ type: 'resource' });
+          fetch('/member/checkAccess.json?csrfId=${csrf}', { method: 'POST' }).then(response => response.text())
+            .catch(error => { observer.disconnect(); reject(error); });
+        })`, awaitPromise: true });
+      } finally { await tokenPage.close(); }
+      // Account selection may change between calls without a document navigation.
+      expect(jsonContent(await mcp.callTool({ name: 'wxt_get_account', arguments: { tab_id: wxt!.targetId } })))
+        .toMatchObject({ account_id: account });
+      const originalAccount = account;
+      account = 'fixture-second-wxt-account';
+      await fs.writeFile(path.join(dataDir, 'cookies', 'wxt', `${account}.json`),
+        JSON.stringify({ ...snapshot, accountId: account }));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(jsonContent(await mcp.callTool({ name: 'wxt_get_account', arguments: { tab_id: wxt!.targetId } })))
+          .toMatchObject({ account_id: account });
+      }
+      account = originalAccount;
+      delayedProbe = probe + 2;
+      slowReport = true;
+      const report = await mcp.callTool({
+        name: 'wxt_get_scene_summary',
+        arguments: { tab_id: wxt!.targetId, scene: 'onesite', startDate: '2026-10-02', mode: 'settled' },
+      }, undefined, { timeout: 55_000 });
+      expect(jsonContent(report), observed.join(', ')).toMatchObject({
+        account_id: account, status: 'results', metrics: { spend: 12.5 },
+      });
+      expect(JSON.stringify(report)).not.toContain('fixture-parent-token');
+      expect(JSON.stringify(report)).not.toContain(anchor);
+      slowReport = false;
+      const group = (campaign_group_id?: string) => mcp.callTool({
+        name: 'wxt_list_campaign_group_report_page',
+        arguments: { tab_id: wxt!.targetId, scenes: ['onesite'], startDate: '2026-10-02',
+          ...(campaign_group_id && { campaign_group_id }) },
+      });
+      expect(jsonContent(await group())).toMatchObject({
+        status: 'results', rows: [{ campaign_group_id: '101', metrics: null }],
+      });
+      expect(jsonContent(await group('101'))).toMatchObject({
+        status: 'results', rows: [{ campaign_group_id: '101', metrics: null }],
+      });
+      reportGroupId = 100;
+      expect(jsonContent(await group())).toMatchObject({
+        status: 'results', rows: [{ campaign_group_id: '101', metrics: null }],
+      });
+      expect(jsonContent(await group('101'))).toMatchObject({ code: 'IDENTITY_MISMATCH' });
+      expect(jsonContent(await group())).toMatchObject({ rows: [{ metrics: null }] });
+      groupMemberId = 24;
+      expect(jsonContent(await group())).toMatchObject({ code: 'IDENTITY_MISMATCH' });
+      rotateAnchor = true;
+      // Explicit login re-registers the same verified identity after SSO rotates its cookies.
+      const refreshed = await register();
+      expect(jsonContent(refreshed)).toMatchObject({ platforms: [
+        expect.objectContaining({ platformId: 'wxt', success: true, accountId: account }),
+        expect.objectContaining({ platformId: 'dmp', success: false }),
+      ] });
+      expect(JSON.parse(await fs.readFile(snapshotFile, 'utf8'))).toMatchObject({ accountId: account, storeId: '23',
+        cookies: expect.arrayContaining([expect.objectContaining({ name: 'cookie2', value: 'fixture-different-alimama-login' })]) });
+    } finally {
+      serveFixture = undefined;
+      await mcp.close();
+      const { targetInfos } = await browser.Target.getTargets();
+      for (const target of targetInfos.filter(target => target.type === 'page' && !existingTargets.has(target.targetId))) {
+        await browser.Target.closeTarget({ targetId: target.targetId });
+      }
+      await browser.close();
+    }
+  }, 180_000);

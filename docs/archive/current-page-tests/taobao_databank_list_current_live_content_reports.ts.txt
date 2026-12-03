@@ -1,0 +1,180 @@
+  it('数据银行直播自定义报告核对已提交搜索和店铺发布者筛选', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-live-content-account';
+    const brand = '80521';
+    const reportId = '79519';
+    const historyId = '79520';
+    const shopId = '9007199254740993';
+    const name = '店播复盘';
+    const csrf = 'fixture-live-content-csrf-private';
+    const cookie = 'fixture-live-content-path-private';
+    const search = '店播&图文 + #';
+    const params = { analysisType: 'zhibo', reportName: name, startDate: '20261115', endDate: '20261127' };
+    const created = '2026-11-27T16:20:00Z';
+    const rows = [
+      { reportId, reportName: name, reportStatus: 'SUCCESS', params, gmtCreate: created },
+      { reportId: historyId, reportName: csrf, reportStatus: 'FAILED', params: { analysisType: 1 }, gmtCreate: null },
+    ];
+    const saved = { reportId, brandId: brand, params, gmtCreate: created, unsupported: cookie };
+    let listResponse: unknown = { errCode: 0, data: { total: 12, list: rows } };
+    let detailResponse: unknown = { errCode: 0, data: saved };
+    let duringRead = '';
+    const requests: Array<{ method: string; data: Record<string, unknown> }> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-live-content-report-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-live-content') }, stderr: 'ignore',
+    });
+    const list = () => client.callTool({ name: 'taobao_databank_list_current_live_content_reports', arguments: { tab_id: target.id } });
+    const detail = () => client.callTool({ name: 'taobao_databank_read_current_live_content_report', arguments: {} });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const html = `<!doctype html><meta charset="utf-8"><meta name="_csrf" token="${csrf}"><main></main><script>
+      window.baseConfig = { nick: '${account}', currentBrandId: '${brand}' };
+      window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: '${account}' } }) } };
+      const source = ${JSON.stringify(rows)};
+      const mount = document.querySelector('main');
+      const roots = new WeakMap();
+      const commit = (node, props, searchState) => {
+        const root = roots.get(node) || { stateNode: {} };
+        roots.set(node, root);
+        const owner = { return: root, memoizedProps: { pageSize: 10, refreshNum: 0 } };
+        if (searchState) owner.memoizedState = searchState.reduceRight(
+          (next, memoizedState) => ({ memoizedState, next, queue: { dispatch() {} } }), null);
+        const card = { return: owner, memoizedProps: { title: '自定义报告', children: { props: { className: 'content-analysis-report-list' } } } };
+        const wrapper = { return: card, memoizedProps: { className: 'card-body' } };
+        const host = { stateNode: node, return: wrapper, memoizedProps: { children: props } };
+        owner.child = card;
+        card.child = wrapper;
+        wrapper.child = host;
+        root.stateNode.current = { child: owner };
+        node.__reactFiber$fixture ??= host;
+      };
+      const start = ${JSON.stringify(search)};
+      window.showLiveList = (keyword = start, page = 2, total = 12, committedPage = page) => {
+        const items = total ? source : [];
+        if (!mount.querySelector('.content-analysis-report-list')) mount.innerHTML = '<div class="content-analysis-wapper"><div class="card-body">' +
+          '<div class="content-analysis-report-list"><div class="report-list-header"><input placeholder="请输入报告名称" value="draft"></div>' +
+          '<div class="report-list-content"><table><thead><tr><th>报告名称</th><th>报告类型</th><th>分析时段</th>' +
+          '<th>报告创建时间</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table><ul></ul></div></div></div></div>';
+        const node = mount.querySelector('.content-analysis-report-list');
+        const body = node.querySelector('tbody');
+        body.replaceChildren();
+        for (const [index, row] of items.entries()) {
+          const item = body.insertRow();
+          item.insertCell().textContent = row.reportName;
+          item.insertCell().textContent = index === 0 ? '直播' : '短视频';
+          item.insertCell().textContent = index === 0 ? '2026-11-15 至 2026-11-27' : '-';
+          item.insertCell().textContent = index === 0 ? '2026-11-28' : 'Invalid date';
+          item.insertCell().innerHTML = index === 0 ? '<span>计算完成</span>' : '<span>计算失败</span><button>重试</button>';
+          item.insertCell().innerHTML = index === 0 ? '<button>查看报告</button>' : '<button disabled>查看报告</button>';
+        }
+        if (!items.length) body.innerHTML = '<tr class="dt-oui-table-placeholder"><td colspan="6">暂无数据</td></tr>';
+        node.querySelector('ul').innerHTML = total > 10 ? '<li class="dt-oui-pagination-item-active">' + page + '</li>' : '';
+        const table = { className: 'report-list-content', dataSource: items, loading: false, pagination: { current: page, pageSize: 10, total } };
+        commit(node, [{ props: { className: 'report-list-header' } }, { props: table }], [committedPage, 10, keyword]);
+        location.hash = '#/brandContentAnalysis?key=ReportList';
+      };
+      window.showLiveDetail = (shop = '${shopId}', publisher = 'vtask', flag = '1') => {
+        if (!mount.querySelector('.report-detail-content')) mount.innerHTML = '<div class="content-analysis-report-detail">' +
+          '<div class="report-detail-header"><div class="header-info"><div class="report-info">' +
+          '<span class="item">类型：直播</span><span class="item">分析时段：2026-11-15 至 2026-11-27</span>' +
+          '<span class="item">报告ID：${reportId}<button class="copy"><span>复制</span></button></span>' +
+          '</div></div></div><div class="report-detail-content">报表</div></div>';
+        const values = { reportId: '${reportId}', brandId: '${brand}', startDate: '20261115', endDate: '20261127', analysisType: 'zhibo',
+          shopId: shop, publisher, isVTask: flag };
+        const selections = Object.entries(values).map(([dimensionName, value]) => ({ dimensionName, restrictList: [{ hide: 1, oper: 'eq', value }] }));
+        commit(mount.querySelector('.report-detail-content'), { props: { sheetId: 23505, selections } });
+        location.hash = '#/contentAnalysisReport?reportId=${reportId}';
+      };
+      window.showLiveList();</script>`;
+    try {
+      await page.Page.enable();
+      await page.Emulation.setTimezoneOverride({ timezoneId: 'Asia/Shanghai' });
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'live-content-session', value: 'fixture-live-content-cookie', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'live-content-path-session', value: cookie, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && url.pathname === '/api/paasapi' &&
+          ['databank-brandContentAnalysis', 'databank-contentAnalysisReport'].includes(request.headers['x-custom-router'] ?? '')) {
+          const post = request.method === 'POST';
+          const data = post ? JSON.parse(request.postData ?? '{}') : Object.fromEntries(url.searchParams);
+          requests.push({ method: request.method, data });
+          if (post && (request.headers['x-csrf-token'] !== csrf || request.headers['content-type'] !== 'application/json')) {
+            await page.Fetch.fulfillRequest({ requestId, responseCode: 403 });
+            return;
+          }
+          if (duringRead) await evaluate(duringRead);
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify(post ? listResponse : detailResponse)).toString('base64') });
+        } else await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/brandContentAnalysis?key=ReportList` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await list())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: account });
+      const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
+      const report = { report_id: reportId, report_name: name, created_date: '2026-11-28',
+        analysis_start_date: '2026-11-15', analysis_end_date: '2026-11-27', analysis_type: 'zhibo' };
+      const result = await list();
+      expect(result.structuredContent).toEqual({ ...identity, page_size: 10, status: 'results', keyword: search, page: 2,
+        total_count: 12, has_more: false, rows: [{ ...report, report_status: 'SUCCESS', can_view: true },
+          { report_id: historyId, report_name: null, created_date: null, analysis_start_date: null, analysis_end_date: null,
+            analysis_type: '1', report_status: 'FAILED', can_view: false }] });
+      expect(JSON.stringify(result)).not.toContain(csrf);
+      const query = { path: '/duplo/v1/report/list/page/55', pageSize: 10, pageNum: 2, reportName: search, contentType: 'application/json' };
+      expect(requests).toEqual([{ method: 'POST', data: query }]);
+      const noList = { ...identity, page_size: 10, status: 'unrecognized', keyword: null, page: null, total_count: null, has_more: null, rows: [] };
+      duringRead = 'window.showLiveList("changed search"); void 0';
+      expect((await list()).structuredContent).toEqual(noList);
+      duringRead = '';
+      await evaluate('window.showLiveList("changed search", 2, 12, 1); void 0');
+      const beforeMismatch = requests.length;
+      expect((await list()).structuredContent).toEqual(noList);
+      expect(requests).toHaveLength(beforeMismatch);
+      await evaluate('window.showLiveList("empty", 1, 0); void 0');
+      listResponse = { errCode: 0, data: { total: 0, list: [] } };
+      expect((await list()).structuredContent).toEqual({ ...noList, status: 'empty', keyword: 'empty', page: 1, total_count: 0, has_more: false });
+      await evaluate('window.showLiveDetail(); void 0');
+      const validDetail = { ...identity, status: 'results', report: { ...report, shop_id: shopId, publisher_id: 'vtask', v_task: true } };
+      const firstDetail = await detail();
+      expect(firstDetail.structuredContent).toEqual(validDetail);
+      expect(JSON.stringify(firstDetail)).not.toContain(cookie);
+      expect(requests.at(-1)).toEqual({ method: 'GET', data: { path: '/duplo/v1/report/get/55', reportId } });
+      const noDetail = { ...identity, status: 'unrecognized', report: null };
+      duringRead = "window.showLiveDetail('-999', '-999', '0'); void 0";
+      expect((await detail()).structuredContent).toEqual(noDetail);
+      duringRead = '';
+      const allFilters = { ...report, shop_id: null, publisher_id: null, v_task: false };
+      expect((await detail()).structuredContent).toEqual({ ...validDetail, report: allFilters });
+      detailResponse = { errCode: 0, data: { reportId, params: { analysisType: 'zhibo', startDate: params.startDate, endDate: params.endDate } } };
+      expect((await detail()).structuredContent).toEqual({ ...validDetail, report: { ...allFilters, report_name: null, created_date: null } });
+      detailResponse = { errCode: 0, data: { ...saved, params: { ...params, analysisType: '1' } } };
+      expect((await detail()).structuredContent).toEqual(noDetail);
+      detailResponse = { errCode: 477021001003 };
+      expect(resultCode(await detail())).toBe('PERMISSION_DENIED');
+      const beforeVerify = requests.length;
+      await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div role="alertdialog">请完成安全验证</div>'); void 0`);
+      expect(resultCode(await detail())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(beforeVerify);
+      await evaluate(`document.querySelector('[role="alertdialog"]').remove(); void 0`);
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'live-content-path-session', value: 'changed-live-content-path', secure: true });
+      expect(resultCode(await detail())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeVerify);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

@@ -7,17 +7,16 @@ vi.mock('./api/client.js', () => ({
   checkAccess: vi.fn(),
 }));
 
-vi.mock('../cookie/manager.js', () => ({
-  getValidCookie: vi.fn().mockResolvedValue({
-    platformId: 'wxt',
-    accountId: 'store-A:1',
-    cookieString: 'cookie=1',
-    csrfId: 'csrf',
-    tokens: {},
-    cookies: [],
-    updatedAt: new Date().toISOString(),
-  }),
-}));
+const reportPost = vi.hoisted(() => vi.fn());
+
+vi.mock('./api/cdp-session.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./api/cdp-session.js')>();
+  return {
+    ...actual,
+    withWxtReportSession: (_tab: string | undefined, read: Parameters<typeof actual.withWxtReportSession>[1]) =>
+      read({ accountId: 'store-A:1', post: reportPost }),
+  };
+});
 
 // Import after mocks
 import { fetchSummary } from './api/client.js';
@@ -140,10 +139,11 @@ describe('getOverview', () => {
 
     expect(mockedFetchSummary).toHaveBeenCalledWith(
       'onesite',
-      'cookie=1',
-      'csrf',
+      reportPost,
       '2026-04-01',
       '2026-04-07',
+      true,
+      'overview',
     );
     expect(res.meta.filters.startDate).toBe('2026-04-01');
     expect(res.meta.filters.endDate).toBe('2026-04-07');
@@ -160,10 +160,11 @@ describe('getOverview', () => {
     await getOverview({ scenes: ['onesite'], startDate: '2026-04-12' });
     expect(mockedFetchSummary).toHaveBeenCalledWith(
       'onesite',
-      'cookie=1',
-      'csrf',
+      reportPost,
       '2026-04-12',
       '2026-04-12',
+      true,
+      'overview',
     );
   });
 });

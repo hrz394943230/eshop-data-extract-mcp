@@ -1,8 +1,7 @@
 /**
  * CDP worker tab 生命周期管理。
  *
- * 进程级单例：懒创建一个专用 tab，URL 为 https://www.taobao.com/#eshop-mcp-taobao-worker
- * （hash 不触发刷新，用于下次启动识别旧 tab 复用）。
+ * 进程级单例：为当前保存的淘宝买家懒创建隔离工作页。
  *
  * 4 个 CDP backend 工具共用该 tab：
  * - window.lib.mtop 必须在 taobao 域下才存在，因此 tab 必须先落到 www.taobao.com
@@ -11,78 +10,113 @@
  */
 
 import type CDP from 'chrome-remote-interface';
-import { CDP_PORT } from '../config.js';
-import { connectBrowserTarget, ensureCdpAvailable } from '../cookie/cdp.js';
-import { connectPageTarget, createOwnedBrowserContext, disposeOwnedBrowserContext } from '../cookie/cdp-browser.js';
-import { getPlatform } from '../cookie/platform-registry.js';
+import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
+import { readTaobaoIdentityFromClient, taobaoVerificationLocation, waitForTaobaoMtop } from '../cdp/taobao-page.js';
+import { createOwnedBrowserContext, disposeOwnedBrowserContext } from '../cookie/cdp-browser.js';
+import { openBuyerChrome, connectBuyerPageTarget } from '../cookie/taobao-buyer-login.js';
 import { loadLatestTaobaoBuyerCookie } from '../cookie/manager.js';
+import type { StoredCookie } from '../cookie/types.js';
 import { TaobaoError } from '../taobao/api/errors.js';
 import { TAOBAO_WORKER_TAB_URL } from '../taobao/config.js';
 
 export const WORKER_TAB_URL = TAOBAO_WORKER_TAB_URL;
 
-/** 页面加载 + lib.mtop 就绪超时 */
-const READY_TIMEOUT_MS = 20_000;
 export interface WorkerSession {
   client: CDP.Client;
   targetId: string;
   browserContextId: string;
+  verifyIdentity(): Promise<void>;
 }
 
-let sessionPromise: Promise<WorkerSession> | null = null;
+const pendingVerification = new WeakSet<WorkerSession>();
+
+let cached: { buyer: StoredCookie; promise: Promise<WorkerSession> } | undefined;
+let selectionRequest = 0;
+let lastSelectedRequest = 0;
 
 /**
  * 获取 worker session（懒创建 + 缓存）。
- * 健康检查不过或 target 丢失 → 清 cache 重建。
+ * 买家快照变化、健康检查失败或 target 丢失时重建。
  */
-export async function ensureWorkerTab(): Promise<WorkerSession> {
-  if (sessionPromise) {
-    try {
-      const existing = await sessionPromise;
-      if (await isHealthy(existing)) return existing;
-    } catch {
-      // fall through to rebuild
-    }
-    await closeSessionQuiet(sessionPromise);
-    sessionPromise = null;
+export async function ensureWorkerTab(background = false): Promise<WorkerSession> {
+  const selection = ++selectionRequest;
+  const buyer = await loadLatestTaobaoBuyerCookie();
+  if (selection < lastSelectedRequest) return ensureWorkerTab(background);
+  lastSelectedRequest = selection;
+  if (!buyer) {
+    await disposeWorkerTab();
+    throw new TaobaoError(
+      'AUTH_EXPIRED',
+      '淘宝买家 cookie 不可用或来源不明确，请先调用 login（platform=taobao） 登录个人淘宝账号。login（platform=taobao_tmall） 保存的商家账号不会用于淘宝 C 端详情采集。',
+    );
   }
 
-  sessionPromise = createSession();
+  const previous = cached;
+  if (previous?.buyer.accountId === buyer.accountId && previous.buyer.updatedAt === buyer.updatedAt &&
+      previous.buyer.cookieString === buyer.cookieString) {
+    try {
+      const existing = await previous.promise;
+      if (pendingVerification.has(existing)) {
+        await initializeWorker(existing, buyer);
+        if (cached === previous) return existing;
+      }
+      if (await isHealthy(existing, buyer) && cached === previous) return existing;
+    } catch (error) {
+      if (isPlatformVerification(error)) throw error;
+      // fall through to rebuild
+    }
+    // An overlapping call already replaced or disposed the previous context.
+    if (cached !== previous) throw buyerSessionChanged();
+  }
+
+  const promise = previous
+    ? closeSessionQuiet(previous.promise).then(() => createSession(buyer, background))
+    : createSession(buyer, background);
+  const next = { buyer, promise };
+  cached = next;
   try {
-    return await sessionPromise;
+    const session = await promise;
+    if (cached !== next) throw buyerSessionChanged();
+    if (pendingVerification.has(session)) throw new CdpPageError('PLATFORM_VERIFICATION');
+    return session;
   } catch (err) {
-    sessionPromise = null;
+    if (!isPlatformVerification(err) && cached === next) cached = undefined;
     throw err;
   }
 }
 
+function buyerSessionChanged(): TaobaoError {
+  return new TaobaoError('AUTH_EXPIRED', '淘宝买家会话已变更，请重试');
+}
+
 /** 进程退出时清理（在 src/index.ts 里注册一次即可，目前不强制调用） */
 export async function disposeWorkerTab(): Promise<void> {
-  const p = sessionPromise;
-  sessionPromise = null;
-  if (p) await closeSessionQuiet(p);
+  const previous = cached;
+  cached = undefined;
+  if (previous) await closeSessionQuiet(previous.promise);
 }
 
 // ── internals ─────────────────────────────────────────────
 
-async function createSession(): Promise<WorkerSession> {
-  await ensureChromeUp();
-
-  const { browserContextId, targetId } = await createIsolatedWorkerTargetWithCookies();
+async function createSession(buyer: StoredCookie, background = false): Promise<WorkerSession> {
+  const { browserContextId, targetId } = await createIsolatedWorkerTargetWithCookies(buyer, background);
 
   let client: CDP.Client | undefined;
 
   try {
-    client = await connectPageTarget(targetId);
+    client = await connectBuyerPageTarget(targetId);
     await client.Runtime.enable();
     await client.Network.enable();
     await client.Page.enable();
 
-    // target 创建时已直接落到 taobao 域；这里只等待 lib.mtop 就绪。
-    await waitForLibMtop(client);
-    await markWorkerTab(client);
-
-    return { client, targetId, browserContextId };
+    const session = { client, targetId, browserContextId, verifyIdentity: () => verifyWorkerBuyer(client!, buyer) };
+    try {
+      await initializeWorker(session, buyer);
+    } catch (err) {
+      if (!isPlatformVerification(err)) throw err;
+      pendingVerification.add(session);
+    }
+    return session;
   } catch (err) {
     await client?.close().catch(() => {});
     await disposeBrowserContext(browserContextId).catch(() => {});
@@ -90,25 +124,34 @@ async function createSession(): Promise<WorkerSession> {
   }
 }
 
-async function ensureChromeUp(): Promise<void> {
-  if (await ensureCdpAvailable()) return;
-  throw new TaobaoError('NETWORK', `CDP 端口 ${CDP_PORT} 启动超时，请手动启动 Chrome`);
+async function initializeWorker(session: WorkerSession, buyer: StoredCookie): Promise<void> {
+  await waitForTaobaoMtop(session.client);
+  await verifyWorkerBuyer(session.client, buyer);
+  await markWorkerTab(session.client);
+  pendingVerification.delete(session);
 }
 
-async function createIsolatedWorkerTargetWithCookies(): Promise<{
+/** Check the same managed buyer session; a verification challenge must remain resumable. */
+export async function verifyStoredTaobaoBuyer(buyer: StoredCookie): Promise<void> {
+  const session = await ensureWorkerTab(true);
+  await verifyWorkerBuyer(session.client, buyer);
+}
+
+async function createIsolatedWorkerTargetWithCookies(buyer: StoredCookie, background: boolean): Promise<{
   browserContextId: string;
   targetId: string;
 }> {
-  const client = await connectBrowserTarget();
+  const client = await openBuyerChrome(!background);
   try {
     const { browserContextId } = await createOwnedBrowserContext(client);
     if (!browserContextId) throw new TaobaoError('NETWORK', 'Chrome 未创建隔离的淘宝工作环境');
     try {
-      await injectTaobaoCookies(client, browserContextId);
+      await injectTaobaoCookies(client, browserContextId, buyer);
 
       const { targetId } = await client.Target.createTarget({
         url: WORKER_TAB_URL,
         browserContextId,
+        ...(background && { background: true }),
       });
       return { browserContextId, targetId };
     } catch (err) {
@@ -123,21 +166,8 @@ async function createIsolatedWorkerTargetWithCookies(): Promise<{
 async function injectTaobaoCookies(
   client: CDP.Client,
   browserContextId: string,
+  cookie: StoredCookie,
 ): Promise<void> {
-  const cookie = await loadLatestTaobaoBuyerCookie();
-  if (!cookie) {
-    throw new TaobaoError(
-      'AUTH_EXPIRED',
-      '淘宝买家 cookie 不可用或来源不明确，请先调用 tb_login 登录个人淘宝账号。alimama_login 保存的商家账号不会用于淘宝 C 端详情采集。',
-    );
-  }
-
-  const platform = getPlatform('taobao');
-  const access = await platform.checkAccess(cookie.cookieString, '', cookie.tokens);
-  if (!access.valid) {
-    throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 已失效，请重新调用 tb_login 登录个人淘宝账号');
-  }
-
   const cookies = cookie.cookies
     .filter((c) => c.name && c.value && c.domain)
     .map((c) => ({
@@ -149,7 +179,7 @@ async function injectTaobaoCookies(
     }));
 
   if (cookies.length === 0) {
-    throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 为空，请先调用 tb_login 登录个人淘宝账号');
+    throw new TaobaoError('AUTH_EXPIRED', '淘宝买家 cookie 为空，请先调用 login（platform=taobao） 登录个人淘宝账号');
   }
 
   await client.Storage.setCookies({
@@ -158,45 +188,24 @@ async function injectTaobaoCookies(
   });
 }
 
+async function verifyWorkerBuyer(client: CDP.Client, buyer: StoredCookie): Promise<void> {
+  const { accountId } = await readTaobaoIdentityFromClient(client);
+  if (accountId === buyer.accountId) return;
+  const unb = buyer.cookies.find(cookie => cookie.name === 'unb')?.value;
+  if (unb && buyer.accountId === `user_${unb.substring(0, 8)}`) {
+    const { cookies } = await client.Network.getCookies({ urls: [WORKER_TAB_URL] });
+    if (cookies.some(cookie => cookie.name === 'unb' && cookie.value === unb)) return;
+  }
+  throw new CdpPageError('IDENTITY_MISMATCH');
+}
+
 async function disposeBrowserContext(browserContextId: string): Promise<void> {
-  const client = await connectBrowserTarget();
+  const client = await openBuyerChrome(false);
   try {
     await disposeOwnedBrowserContext(client, browserContextId);
   } finally {
     await client.close().catch(() => {});
   }
-}
-
-/**
- * 等到 window.lib.mtop 就绪。
- * worker target 创建时已经直接落到 WORKER_TAB_URL；这里不再二次 navigate，
- * 避免用户看到多余的空白页/刷新过程。
- */
-async function waitForLibMtop(client: CDP.Client): Promise<void> {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-
-  const probe = async (): Promise<boolean> => {
-    try {
-      const { result } = await client.Runtime.evaluate({
-        expression: `typeof window.lib?.mtop === 'function'`,
-        returnByValue: true,
-      });
-      return result.value === true;
-    } catch {
-      return false;
-    }
-  };
-
-  if (await probe()) return;
-
-  while (Date.now() < deadline) {
-    if (await probe()) return;
-    await sleep(200);
-  }
-  throw new TaobaoError(
-    'API_ERROR',
-    'window.lib.mtop 未就绪，阿里可能已调整 mtopjs 入口',
-  );
 }
 
 async function markWorkerTab(client: CDP.Client): Promise<void> {
@@ -205,14 +214,20 @@ async function markWorkerTab(client: CDP.Client): Promise<void> {
   }).catch(() => {});
 }
 
-async function isHealthy(s: WorkerSession): Promise<boolean> {
+async function isHealthy(s: WorkerSession, buyer: StoredCookie): Promise<boolean> {
   try {
     const { result } = await s.client.Runtime.evaluate({
-      expression: `typeof window.lib?.mtop === 'function'`,
+      expression: `${taobaoVerificationLocation} ? 'verification' :
+        location.origin === 'https://www.taobao.com' && ['/', '/index.php'].includes(location.pathname) &&
+        typeof window.lib?.mtop?.request === 'function'`,
       returnByValue: true,
     });
-    return result.value === true;
-  } catch {
+    if (result.value === 'verification') throw new CdpPageError('PLATFORM_VERIFICATION');
+    if (result.value !== true) return false;
+    await verifyWorkerBuyer(s.client, buyer);
+    return true;
+  } catch (error) {
+    if (isPlatformVerification(error)) throw error;
     return false;
   }
 }
@@ -225,8 +240,4 @@ async function closeSessionQuiet(p: Promise<WorkerSession>): Promise<void> {
   } catch {
     /* noop */
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }

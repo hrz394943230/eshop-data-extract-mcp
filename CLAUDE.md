@@ -23,4 +23,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - `src/index.ts` — MCP server entry point, tool definitions
 - Transport: stdio (for use with Claude Desktop, Claude Code, etc.)
-- Tools are registered via `server.tool()` with Zod schemas for input validation
+- Tools are registered via `BusinessMcpServer.registerTool()` with Zod schemas. The shared boundary preserves business validation and hides browser target handles from public inputs and outputs.
+
+### Merchant platform sessions
+
+- All existing and new platform integrations MUST follow the [official SSO authentication policy](docs/authentication.md), including buyer/merchant isolation, independent identity and permission checks, and clean-profile acceptance evidence.
+
+- Define each merchant platform's login entry, Cookie domains, token extraction, and access check in a `PlatformDef` adapter and register it in `src/cookie/platform-registry.ts`.
+- Reuse `src/cookie/manager.ts` for account-scoped storage, validation, and refresh, and `src/cookie/cdp.ts` for Chrome-based capture. Extend these shared modules when a platform needs a new session capability.
+- Keep buyer and merchant accounts isolated. Data tools use the selected account's browser session, with credentials kept on the local machine.

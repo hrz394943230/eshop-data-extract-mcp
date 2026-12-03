@@ -1,0 +1,225 @@
+  it('数据银行活动人群来源详情核对直播、短视频和营销平台的已保存规则', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-campaign-source-account';
+    const brand = '9007199254740145';
+    const crowdId = '9007199254740245';
+    const videoCrowdId = '9007199254740246';
+    const marketingCrowdId = '9007199254740247';
+    const name = '直播来源测试';
+    const videoName = '短视频来源测试';
+    const marketingName = '双渠道活动';
+    const cookie = 'fixture-source-path-private';
+    const liveIds = ['9007199254740311', '9007199254740312'];
+    const dateValue = { from: '20261001', to: '20261007' };
+    const rules = (keys: string[], source: object, range = dateValue) => keys.map(key => ({
+      op: 'UNION', selectionLv1: ['FIELD', 'LIVE_SHORT_VIDEO'], selectionLv2: [key],
+      selectionLv3: { dateType: 'ABSOLUTE_DATE_RANGE', dateValue: range, ...source },
+    }));
+    const live = { crowdId, crowdName: name, secret: cookie,
+      list: rules(['7730#|#cate_7340', '7659#|#cate_7341'], { live_feed_id: liveIds }) };
+    const video = { crowdId: videoCrowdId, crowdName: videoName,
+      list: rules(['MICROVIDEO'], { feed: ['ALL'] }) };
+    const marketingRule = (from: string, to: string, values: Array<string | string[]>) => ({
+      op: 'UNION', selectionLv3: { dateType: 'ABSOLUTE_DATE_RANGE', dateValue: { from, to } },
+      editUsefulData: { marketingEvents: { rangeDate: { from, to }, valueIndex: values.map(value => ({ value })) } },
+    });
+    const marketingRules = [
+      marketingRule('20261002', '20261007', ['OWNED', ['PAID', 'UNKNOWN'], cookie]),
+      marketingRule('20261004', '20261008', ['OFFLINE']),
+    ];
+    const marketing = { crowdId: marketingCrowdId, crowdName: marketingName, list: marketingRules };
+    const directory = [{ aid: 'OWNED', name: '淘系触点', children: [{ aid: 'PAID', name: '付费广告' }] },
+      { aid: 'OFFLINE', name: '线下触点' }];
+    const requests: Array<{ method: string; pathname: string; query: Record<string, string>; cookie: string }> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-campaign-source-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-campaign-source') }, stderr: 'ignore',
+    });
+    const read = (args: { tab_id?: string; rule_offset?: number; rule_limit?: number } = { tab_id: target.id }) =>
+      client.callTool({ name: 'taobao_databank_read_current_campaign_crowd_source', arguments: args });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const html = `<!doctype html><meta charset="utf-8"><style>
+      .main-box___7JfLt {position:relative}.overLayer___PvWpD {position:absolute;inset:0;z-index:10}
+      </style><main></main><script>
+      const account = ${JSON.stringify(account)};
+      window.baseConfig = { nick: account, currentBrandId: '${brand}' };
+      window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: account } }) } };
+      const fiber = (node, owner) => Object.defineProperty(node, '__reactFiber$source', { value: { stateNode: node, return: { stateNode: owner } } });
+      const day = (day) => ({ _isAMomentObject: true, _d: new Date(2026, 9, day) });
+      window.mountSource = (id, type, crowdName, filter1, loaded = true, directory = []) => {
+        const root = document.querySelector('main');
+        root.innerHTML = '<div class="box-container"><div class="main-box___7JfLt">' +
+          '<div id="radio"><div class="radioContainer___1-CTg"><form>' +
+          '<input data-glog-id="fetchCrowd-crowdNameInput"></form></div></div>' +
+          '<div class="overLayer___PvWpD"></div></div></div>';
+        const typeTab = { LIVE: 'zhibohuodong', SHORT_VIDEO: 'duanshipin' };
+        const tab = typeTab[type] || 'yingxiaopingtai';
+        const route = { render() {}, crowdId: id, type };
+        const radio = window.sourceRadio = { render() {}, props: { active: tab }, state: { activeKey: tab } };
+        const form = window.sourceForm = typeTab[type] ? { render() {}, requestCrowdData() {}, onSave() {},
+          props: { crowdId: id, type: type === 'LIVE' ? 'LiveAction' : 'ShortVideo' },
+          state: loaded ? { crowdName, filter1, startTime: day(1), endTime: day(7) } :
+            { crowdName: null, filter1: null, startTime: null, endTime: null } } : {
+          render() {}, checkAll() {}, getInitCondition() {}, props: { crowdId: id },
+          state: { crowdName: loaded ? crowdName : '', conditionList: loaded ? filter1 : [] },
+        };
+        fiber(root.firstElementChild, route);
+        fiber(root.querySelector('#radio'), radio);
+        const input = root.querySelector('input');
+        input.value = loaded ? crowdName : '';
+        fiber(input, form);
+        if (!typeTab[type] && loaded) {
+          const panel = root.querySelector('form');
+          panel.insertAdjacentHTML('beforeend', '<div class="conditionArea___3OtBb"></div>');
+          const area = panel.lastElementChild;
+          for (const condition of filter1) {
+            area.insertAdjacentHTML('beforeend', '<div class="line___3RfDR"><span>活动规则</span></div>');
+            fiber(area.lastElementChild, { render() {}, props: { data: condition },
+              state: { crowdPickerData: condition, demensionsDataTree: directory } });
+          }
+        }
+      };
+      window.mountSource('${crowdId}', 'LIVE', '${name}', ${JSON.stringify(liveIds)});
+      </script>`;
+    let detail: unknown = { errCode: 0, data: live };
+    let responseCode = 200;
+    let onRequest = '';
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'source-session', value: 'fixture-source-session', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'source-detail', value: cookie, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && url.pathname === '/api/paasapi' && request.headers['x-custom-router'] === 'databank-fetchCrowd') {
+          requests.push({ method: request.method, pathname: url.pathname, query: Object.fromEntries(url.searchParams),
+            cookie: request.headers.Cookie ?? request.headers.cookie ?? '' });
+          if (onRequest) await evaluate(onRequest);
+          await page.Fetch.fulfillRequest({ requestId, responseCode, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify(detail)).toString('base64') });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      const liveHash = '#/fetchCrowd?type=LIVE&crowdId=' + crowdId;
+      const videoHash = '#/fetchCrowd?type=SHORT_VIDEO&crowdId=' + videoCrowdId;
+      const marketingHash = '#/fetchCrowd?type=MARKETING_PLATFORM&crowdId=' + marketingCrowdId;
+      await page.Page.navigate({ url: `${origin}/${liveHash}&crowdName=untrusted-url-name` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: account });
+      const identity = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
+      const expected = { ...identity, status: 'results', crowd_id: crowdId, crowd_name: name, activity_type: 'live',
+        selection_start_date: '2026-10-01', selection_end_date: '2026-10-07', source_scope: 'selected', source_ids: liveIds };
+      const result = await read({});
+      expect(result.structuredContent).toEqual(expected);
+      expect(JSON.stringify(result)).not.toContain(cookie);
+      expect(requests).toEqual([{ method: 'GET', pathname: '/api/paasapi', query: { path: '/api/v1/marketing', crowdId },
+        cookie: expect.stringContaining('source-detail=' + cookie) }]);
+      const unrecognized = { ...identity, status: 'unrecognized', crowd_id: null, crowd_name: null, activity_type: null,
+        selection_start_date: null, selection_end_date: null, source_scope: null, source_ids: [] };
+      const conflict = rules(['7659#|#cate_7341'], { live_feed_id: liveIds }, { from: dateValue.from, to: '20261008' });
+      detail = { errCode: 0, data: { ...live, list: [live.list[0], ...conflict] } };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      detail = { errCode: 0, data: { ...live, crowdId: videoCrowdId } };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      detail = { errCode: 0, data: live };
+      const beforeMismatch = requests.length;
+      await evaluate(`location.hash = '${videoHash}'; void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeMismatch);
+      await evaluate(`location.hash = '${liveHash}&crowdId=${videoCrowdId}'; void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeMismatch);
+      await evaluate(`location.hash = '${liveHash}'; void 0`);
+      onRequest = `window.sourceForm.state.endTime._d.setDate(8); void 0`;
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      onRequest = '';
+      await evaluate(`location.hash = '${videoHash}'; window.mountSource('${videoCrowdId}', 'SHORT_VIDEO', '${videoName}', ['ALL']); void 0`);
+      detail = { errCode: 0, data: video };
+      expect((await read()).structuredContent).toEqual({ ...expected, crowd_id: videoCrowdId, crowd_name: videoName,
+        activity_type: 'short_video', source_scope: 'all', source_ids: [] });
+      expect(requests.at(-1)?.query).toEqual({ path: '/api/v1/marketing', crowdId: videoCrowdId });
+      const mountMarketing = (type?: string, loaded = true) => `window.mountSource('${marketingCrowdId}', ${JSON.stringify(type) ?? 'undefined'},
+        '${marketingName}', ${JSON.stringify(marketingRules)}, ${loaded}, ${JSON.stringify(directory)}); void 0`;
+      await evaluate(`location.hash = '${marketingHash}'; ${mountMarketing('MARKETING_PLATFORM')}`);
+      detail = { errCode: 0, data: marketing };
+      const expectedMarketing = { ...expected, crowd_id: marketingCrowdId, crowd_name: marketingName,
+        activity_type: 'marketing_platform', selection_start_date: null, selection_end_date: null, source_scope: null, source_ids: [],
+        marketing_rule_page: { offset: 0, total: 2, next_offset: null },
+        marketing_rules: [
+          { start_date: '2026-10-02', end_date: '2026-10-07',
+            touchpoint_levels: [[{ id: 'OWNED', name: '淘系触点' }], [{ id: 'PAID', name: '付费广告' }, { id: 'UNKNOWN', name: null }]] },
+          { start_date: '2026-10-04', end_date: '2026-10-08', touchpoint_levels: [[{ id: 'OFFLINE', name: '线下触点' }]] },
+        ],
+      };
+      const marketingResult = await read();
+      expect(marketingResult.structuredContent).toEqual(expectedMarketing);
+      expect(JSON.stringify(marketingResult)).not.toContain(cookie);
+      expect(requests.at(-1)?.query).toEqual({ path: '/api/v1/marketing', crowdId: marketingCrowdId });
+      expect((await read({ rule_limit: 1 })).structuredContent).toEqual({ ...expectedMarketing,
+        marketing_rule_page: { offset: 0, total: 2, next_offset: 1 }, marketing_rules: expectedMarketing.marketing_rules.slice(0, 1) });
+      expect((await read({ rule_offset: 1, rule_limit: 1 })).structuredContent).toEqual({ ...expectedMarketing,
+        marketing_rule_page: { offset: 1, total: 2, next_offset: null }, marketing_rules: expectedMarketing.marketing_rules.slice(1) });
+      detail = { errCode: 0, data: { ...marketing, list: [...marketingRules].reverse() } };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      const firstRule = marketingRules[0];
+      const wrongDates = { ...firstRule, selectionLv3: { ...firstRule.selectionLv3, dateValue: { from: '20261003', to: '20261007' } } };
+      detail = { errCode: 0, data: { ...marketing, list: [wrongDates, marketingRules[1]] } };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      detail = { errCode: 0, data: marketing };
+      await evaluate(`document.querySelector('.line___3RfDR').hidden = true; void 0`);
+      const beforeHidden = requests.length;
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeHidden);
+      await evaluate(`location.hash = '#/fetchCrowd?crowdId=${marketingCrowdId}'; ${mountMarketing()}`);
+      expect((await read()).structuredContent).toEqual(expectedMarketing);
+      const bulkTouches = Array.from({ length: 50 }, (_, index) => ({ aid: `platform-channel-${String(index).padStart(2, '0')}`,
+        name: '营销触点'.repeat(48) + String(index) }));
+      const bulkDirectory = [{ aid: 'OWNED', name: '淘系触点', children: bulkTouches }];
+      const bulkRules = Array.from({ length: 21 }, () => marketingRule('20261002', '20261007', ['OWNED', bulkTouches.map(touch => touch.aid)]));
+      await evaluate(`window.mountSource('${marketingCrowdId}', undefined, '${marketingName}', ${JSON.stringify(bulkRules)},
+        true, ${JSON.stringify(bulkDirectory)}); void 0`);
+      detail = { errCode: 0, data: { ...marketing, list: bulkRules } };
+      const bulkResult = (await read()).structuredContent;
+      expect(bulkResult).toMatchObject({ status: 'results', marketing_rule_page: { offset: 0, total: 21, next_offset: 20 } });
+      expect(bulkResult?.marketing_rules).toHaveLength(20);
+      expect(JSON.stringify(bulkResult).length).toBeGreaterThan(100_000);
+      const lastPage = (await read({ rule_offset: 20 })).structuredContent;
+      expect(lastPage).toMatchObject({ status: 'results', marketing_rule_page: { offset: 20, total: 21, next_offset: null } });
+      expect(lastPage?.marketing_rules).toHaveLength(1);
+      await evaluate(`location.hash = '${marketingHash.replace('MARKETING_PLATFORM', 'MARKETING')}'; ${mountMarketing('MARKETING', false)}`);
+      detail = { errCode: 477021001003 };
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      await evaluate(`location.hash = '${videoHash}'; void 0`);
+      detail = { errCode: 0, data: video };
+      await evaluate(`window.mountSource('${videoCrowdId}', 'SHORT_VIDEO', '', [], false); void 0`);
+      responseCode = 403;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      responseCode = 200;
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      const beforeCreate = requests.length;
+      await evaluate(`location.hash = '#/fetchCrowd'; void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeCreate);
+      await evaluate(`location.hash = '${videoHash}'; void 0`);
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'source-detail', value: 'other-source-cookie', secure: true });
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeCreate);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

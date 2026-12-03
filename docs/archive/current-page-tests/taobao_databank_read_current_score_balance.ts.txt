@@ -1,0 +1,294 @@
+  it('数据银行算力券与标签到期管理核对分组、分页、路径 Cookie 和人工验证', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-score-account';
+    const brand = '80526';
+    const base = '9007199254741099';
+    const department = 102;
+    // These fingerprints come from the deployed Data Bank client with the values and types in baseConfig.
+    const marker = { baseId: '18125cf87a1e6f13', brandId: 'db54026c24b52a42', departmentId: 'c02e0502b4371c1a',
+      databankProjectId: '09818e575001de4c', smartId: 'f306f46faca223d3' };
+    const secret = 'fixture-databank-score-path-private';
+    const numericSecret = '987654321012345';
+    const scorePath = '/api/v1/score/detail';
+    const incomePath = '/api/v1/score/scoreIncomeList';
+    const quotaPath = '/api/v1/package/expire/detail';
+    const subscribedPath = '/quota/resource/expire/tag/list';
+    const poolPath = '/quota/resource/expire/list';
+    const tagReplies: Record<string, unknown> = {
+      [quotaPath]: { errCode: 0, data: [{ quotaCode: 'QUOTA_TAG_NUM', willExpireCount: 0 }, { quotaCode: 'OTHER', willExpireCount: 5 }] },
+      [subscribedPath]: { errCode: 0, data: [{ tagEname: 'alipay_active', tagCname: '会员活跃', departmentId: department },
+        { tagEname: 'repeat_buy', tagCname: secret }] },
+      [poolPath]: { errCode: 0, data: [{ id: 'exact-pool-id', identityCname: '细分类目偏好' }] },
+    };
+    const balanceTool = 'taobao_databank_read_current_score_balance';
+    const incomeTool = 'taobao_databank_list_current_score_income';
+    const requests: Array<{ method: string; router?: string; params: Record<string, string> }> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-score-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-score') }, stderr: 'ignore',
+    });
+    const balance = () => client.callTool({ name: balanceTool, arguments: { tab_id: target.id } });
+    const income = (pageNumber = 1) => client.callTool({ name: incomeTool, arguments: { page: pageNumber } });
+    const tagExpiration = (args: { offset?: number; limit?: number } = {}) => client.callTool({
+      name: 'taobao_databank_read_current_tag_expiration', arguments: { tab_id: target.id, ...args },
+    });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const register = () => client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) });
+    const setSharedMarker = (value: typeof marker) => page.Network.setCookie({ url: origin, domain: '.tmall.com', path: '/',
+      name: '__YSF_SESSION__', value: JSON.stringify(value), secure: true });
+    let httpStatus = 200;
+    let duringFetch = '';
+    let override: unknown;
+    let rawQuotaBody: string | null = null;
+    let quotaRedirect: string | undefined;
+    let holdTagQuota = false;
+    let heldNetworkId: string | undefined;
+    const canceled = new Set<string>();
+    const notice = "document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0";
+    const clearNotice = "document.querySelector('[role=alertdialog]').remove(); void 0";
+    let total = 11;
+    const entries = [
+      { incomeDate: '2026-11-01', expireDate: '2026-12-01T02:00:00Z', amount: 'exact-amount', remainingAmount: 0,
+        status: true, sourceName: '现金购买', accountName: '采购账号', fuWuOrderId: 'exact-order', brandId: brand, baseId: base },
+      { incomeDate: 20261001, expireDate: '2026-11-30', amount: '50.000', remainingAmount: 5, status: 0,
+        sourceName: '平台扶持', grantPlanDesc: '活动发放', accountName: 'irrelevant', fuWuOrderId: 'irrelevant' },
+      { incomeDate: '2026-02-30', expireDate: null, amount: 0, remainingAmount: null, status: 1,
+        sourceName: '天合币兑换', accountName: secret },
+    ];
+    const html = `<!doctype html><meta charset="utf-8"><main class="equity-page">权益与算力券</main><script>
+      window.baseConfig = { nick: '${account}', currentBrandId: '${brand}', baseId: '${base}', departmentId: ${department}, projectId: 17, smartId: 8,
+        isOwner: true, departmentName: '品牌默认组' };
+      window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: '${account}' } }) } };
+    </script>`;
+    try {
+      await page.Page.enable();
+      await page.Emulation.setTimezoneOverride({ timezoneId: 'America/Los_Angeles' });
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'score-session', value: 'fixture-databank-score-session', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'score-path-session', value: secret, secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'quota-path-session', value: numericSecret, secure: true });
+      await setSharedMarker(marker);
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Network.loadingFailed(({ requestId, canceled: didCancel }) => {
+        if (didCancel) canceled.add(requestId);
+      });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType, networkId }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+          return;
+        }
+        if (url.origin !== origin || url.pathname !== '/api/paasapi') {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+          return;
+        }
+        const params = Object.fromEntries(url.searchParams);
+        const router = Object.entries(request.headers).find(([name]) => name.toLowerCase() === 'x-custom-router')?.[1];
+        requests.push({ method: request.method, router, params });
+        if (holdTagQuota && params.path === quotaPath) {
+          heldNetworkId = networkId;
+          await evaluate(notice);
+          return;
+        }
+        if (quotaRedirect && params.path === quotaPath) return page.Fetch.fulfillRequest({ requestId, responseCode: 302,
+          responseHeaders: [{ name: 'Location', value: quotaRedirect }] });
+        if (duringFetch) await evaluate(duringFetch);
+        const pageNumber = Number(params.page);
+        const list = total === 0 || pageNumber > 2 ? [] : pageNumber === 2 ? [entries[1]] :
+          [...entries, ...Array.from({ length: 7 }, () => entries[1])];
+        const data = params.path === scorePath ? { remainingScore: 0, baseId: base, brandId: brand } :
+          { list, page: params.page, pageSize: 10, total, baseId: base, smartId: 8 };
+        const rawBody = params.path === quotaPath ? rawQuotaBody : null;
+        const body = rawBody ?? JSON.stringify(tagReplies[params.path] ?? override ?? { errCode: '0', data })
+          .replace('"exact-amount"', '9007199254740993.125').replace('"exact-order"', '9007199254741111')
+          .replace('"exact-rounded"', '1.00000000000000000001').replace('"exact-pool-id"', '9007199254741221');
+        await page.Fetch.fulfillRequest({ requestId, responseCode: httpStatus,
+          responseHeaders: [{ name: 'Content-Type', value: rawBody !== null ? 'text/plain; charset=utf-8' : 'application/json' }],
+          body: Buffer.from(body).toString('base64') });
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/equity` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await balance())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await register())).toMatchObject({ success: true, accountId: account });
+      const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, base_id: base,
+        department_id: String(department), tab_id: target.id };
+      expect((await balance()).structuredContent).toEqual({ ...identity, remaining_score: '0' });
+      const firstPage = await income();
+      expect(firstPage.structuredContent).toMatchObject({ ...identity, status: 'results', page: 1, page_size: 10, total_count: 11, has_more: true });
+      const rows = firstPage.structuredContent?.rows as unknown[];
+      expect(rows).toHaveLength(10);
+      expect(rows.slice(0, 3)).toEqual([
+        { income_date: '2026-11-01', expiry_date: '2026-11-30', credited_score: '9007199254740993.125', remaining_score: '0',
+          unused_at_expiry: null, source: '现金购买', record_status: 'active', source_account_name: '采购账号',
+          service_order_id: '9007199254741111', grant_plan_description: null },
+        { income_date: '2026-10-01', expiry_date: '2026-11-30', credited_score: '50.000', remaining_score: '5', unused_at_expiry: '5',
+          source: '平台扶持', record_status: 'expired', source_account_name: null, service_order_id: null, grant_plan_description: '活动发放' },
+        { income_date: null, expiry_date: null, credited_score: '0', remaining_score: null, unused_at_expiry: null,
+          source: '天合币兑换', record_status: 'active', source_account_name: null, service_order_id: null, grant_plan_description: null },
+      ]);
+      expect(JSON.stringify(firstPage)).not.toContain(secret);
+      expect((await income(2)).structuredContent).toEqual({ ...identity, status: 'results', page: 2, page_size: 10,
+        total_count: 11, has_more: false, rows: [rows[1]] });
+      expect(requests).toEqual([
+        { method: 'GET', router: 'databank-equity', params: { path: scorePath } },
+        { method: 'GET', router: 'databank-equity', params: { path: incomePath, page: '1', pageSize: '10' } },
+        { method: 'GET', router: 'databank-equity', params: { path: incomePath, page: '2', pageSize: '10' } },
+      ]);
+      expect((await income(3)).structuredContent).toMatchObject({ status: 'empty', page: 3, total_count: 11, rows: [] });
+      total = 0;
+      expect((await income()).structuredContent).toMatchObject({ status: 'empty', page: 1, total_count: 0, rows: [] });
+      override = { errCode: 0, data: { page: 2, pageSize: 10, total: 0, list: [] } };
+      expect(resultCode(await income())).toBe('PAGE_READ_FAILED');
+      override = { errCode: 0, data: { page: 1, pageSize: 10, total: 1, list: [{ ...entries[0], brandId: '90000' }] } };
+      expect(resultCode(await income())).toBe('IDENTITY_MISMATCH');
+      override = { errCode: 0, data: { remainingScore: 44, baseId: 'other-group' } };
+      expect(resultCode(await balance())).toBe('IDENTITY_MISMATCH');
+      override = { errCode: 0, data: { remainingScore: 44, baseId: base, departmentId: 103 } };
+      expect(resultCode(await balance())).toBe('IDENTITY_MISMATCH');
+      override = { errCode: 0, data: { remainingScore: 'exact-rounded' } };
+      expect((await balance()).structuredContent).toEqual({ ...identity, remaining_score: '1.00000000000000000001' });
+      await evaluate(`window.parseWithSource = JSON.parse; JSON.parse = (text, reviver) =>
+        reviver ? window.parseWithSource(text, (key, value) => reviver(key, value)) : window.parseWithSource(text); void 0`);
+      expect(resultCode(await balance())).toBe('PAGE_READ_FAILED');
+      await evaluate('JSON.parse = window.parseWithSource');
+      override = undefined;
+      duringFetch = 'window.baseConfig.departmentId = 103';
+      expect(resultCode(await balance())).toBe('IDENTITY_MISMATCH');
+      await evaluate(`window.baseConfig.departmentId = ${department}; void 0`);
+      duringFetch = '';
+      const beforeStaleTab = requests.length;
+      await setSharedMarker({ ...marker, departmentId: '567fab30da2d70de' });
+      expect(jsonContent(await register())).toMatchObject({ success: true });
+      expect(resultCode(await balance())).toBe('IDENTITY_MISMATCH');
+      expect(requests).toHaveLength(beforeStaleTab);
+      await evaluate('window.baseConfig.departmentId = 103; void 0');
+      expect((await balance()).structuredContent).toEqual({ ...identity, department_id: '103', remaining_score: '0' });
+      await setSharedMarker(marker);
+      await evaluate(`window.baseConfig.departmentId = ${department}; void 0`);
+      expect(jsonContent(await register())).toMatchObject({ success: true });
+      duringFetch = 'location.hash = "#/homePage"; void 0';
+      expect(resultCode(await balance())).toBe('PAGE_CHANGED');
+      duringFetch = '';
+      const offPage = requests.length;
+      expect(resultCode(await balance())).toBe('PAGE_UNSUPPORTED');
+      expect(requests).toHaveLength(offPage);
+      await evaluate('location.hash = "#/equity"; void 0');
+      override = { errCode: 477001000110 };
+      expect(resultCode(await balance())).toBe('PERMISSION_DENIED');
+      override = { errCode: 1, errMsg: 'captcha' };
+      httpStatus = 403;
+      expect(resultCode(await balance())).toBe('PLATFORM_VERIFICATION');
+      override = { errCode: 'FAIL_SYS_USER_VALIDATE' };
+      const beforeCodeOnly = requests.length;
+      expect(resultCode(await balance())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(beforeCodeOnly + 1);
+      override = undefined;
+      httpStatus = 200;
+      const beforeNotice = requests.length;
+      await evaluate('document.body.insertAdjacentHTML("beforeend", \'<div role="alertdialog">请完成安全验证</div>\'); void 0');
+      expect(resultCode(await income())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(beforeNotice);
+      await evaluate('document.querySelector("[role=alertdialog]").remove()');
+      expect(resultCode(await tagExpiration())).toBe('PAGE_UNSUPPORTED');
+      expect(requests).toHaveLength(beforeNotice);
+      await evaluate('document.querySelector("main").className = "expireTagManageRoot"; location.hash = "#/expireTagManage"; void 0');
+      const tagReport = await tagExpiration({ limit: 1 });
+      expect(tagReport.structuredContent).toEqual({ ...identity, offset: 0, limit: 1, quota_status: 'listed', expiring_quota_count: 0,
+        subscribed_tags: { status: 'results', total_count: 2, next_offset: 1, rows: [{ tag_id: 'alipay_active', tag_name: '会员活跃' }] },
+        expiration_pool: { status: 'results', total_count: 1, next_offset: null,
+          rows: [{ tag_id: '9007199254741221', tag_name: '细分类目偏好' }] } });
+      expect(requests.slice(beforeNotice)).toEqual([
+        { method: 'GET', router: 'databank-expireTagManage', params: { path: quotaPath, bizType: '0', quotaType: 'QUOTA_TAG_NUM' } },
+        { method: 'GET', router: 'databank-expireTagManage', params: { path: subscribedPath, bizType: '0' } },
+        { method: 'GET', router: 'databank-expireTagManage', params: { path: poolPath, bizType: '0' } },
+      ]);
+      const beforeHeldTagQuota = requests.length;
+      holdTagQuota = true;
+      expect(resultCode(await tagExpiration())).toBe('PLATFORM_VERIFICATION');
+      expect(heldNetworkId).toBeDefined();
+      await vi.waitFor(() => expect(canceled.has(heldNetworkId ?? '')).toBe(true));
+      await evaluate(clearNotice);
+      expect(requests.slice(beforeHeldTagQuota).map(request => request.params.path)).toEqual([quotaPath]);
+      holdTagQuota = false;
+      const nextTags = await tagExpiration({ offset: 1 });
+      expect(nextTags.structuredContent).toMatchObject({ offset: 1, limit: 100,
+        subscribed_tags: { total_count: 2, next_offset: null, rows: [{ tag_id: 'repeat_buy', tag_name: null }] },
+        expiration_pool: { status: 'empty', total_count: 1, next_offset: null, rows: [] } });
+      expect(JSON.stringify(nextTags)).not.toContain(secret);
+      tagReplies[quotaPath] = { errCode: 0, data: [{ quotaCode: 'QUOTA_TAG_NUM', willExpireCount: Number(numericSecret) }] };
+      const sanitizedQuota = await tagExpiration();
+      expect(sanitizedQuota.structuredContent).toMatchObject({ quota_status: 'listed', expiring_quota_count: null });
+      expect(JSON.stringify(sanitizedQuota)).not.toContain(numericSecret);
+      tagReplies[quotaPath] = { errCode: 0, data: [] };
+      tagReplies[poolPath] = { errCode: 477001000110 };
+      expect((await tagExpiration()).structuredContent).toMatchObject({ quota_status: 'not_listed', expiring_quota_count: null,
+        expiration_pool: { status: 'permission_denied', total_count: null, next_offset: null, rows: [] } });
+      tagReplies[quotaPath] = { errCode: 477001000110 };
+      tagReplies[subscribedPath] = { errCode: 477001000110 };
+      expect(resultCode(await tagExpiration())).toBe('PERMISSION_DENIED');
+      tagReplies[quotaPath] = { errCode: 0, data: [] };
+      tagReplies[subscribedPath] = { errCode: 0, data: [{ tagEname: 'alien_tag', tagCname: '其他分组', departmentId: 103 }] };
+      const beforeForeignTag = requests.length;
+      expect(resultCode(await tagExpiration())).toBe('IDENTITY_MISMATCH');
+      expect(requests.slice(beforeForeignTag).map(request => request.params.path)).toEqual([quotaPath, subscribedPath]);
+      tagReplies[subscribedPath] = { errCode: 'FAIL_SYS_USER_VALIDATE' };
+      const beforeTagVerification = requests.length;
+      expect(resultCode(await tagExpiration())).toBe('PLATFORM_VERIFICATION');
+      expect(requests.slice(beforeTagVerification).map(request => request.params.path)).toEqual([quotaPath, subscribedPath]);
+      const beforeVerificationMessage = requests.length;
+      tagReplies[quotaPath] = { errCode: 1, errMsg: '请完成验证' };
+      httpStatus = 403;
+      expect(resultCode(await tagExpiration())).toBe('PLATFORM_VERIFICATION');
+      expect(requests.slice(beforeVerificationMessage).map(request => request.params.path)).toEqual([quotaPath]);
+      for (const [body, code] of [['<body>请完成验证</body>', 'PLATFORM_VERIFICATION'],
+        ['网关拒绝请求', 'PAGE_READ_FAILED']] as const) {
+        const beforeRawForbidden = requests.length;
+        rawQuotaBody = body;
+        expect(resultCode(await tagExpiration())).toBe(code);
+        expect(requests.slice(beforeRawForbidden).map(request => request.params.path)).toEqual([quotaPath]);
+      }
+      rawQuotaBody = null;
+      const beforeRedirectVerification = requests.length;
+      quotaRedirect = 'https://sec.tmall.com/verify';
+      expect(resultCode(await tagExpiration())).toBe('PLATFORM_VERIFICATION');
+      expect(requests.slice(beforeRedirectVerification).map(request => request.params.path)).toEqual([quotaPath]);
+      quotaRedirect = undefined;
+      const beforeExpired403 = requests.length;
+      tagReplies[quotaPath] = { errCode: 1, errMsg: '登录已过期' };
+      expect(resultCode(await tagExpiration())).toBe('AUTH_EXPIRED');
+      expect(requests.slice(beforeExpired403).map(request => request.params.path)).toEqual([quotaPath]);
+      tagReplies[quotaPath] = { errCode: 0, data: [] };
+      httpStatus = 200;
+      const beforeGroupExpiry = requests.length;
+      duringFetch = 'window.baseConfig.isGroupExpired = true';
+      expect(resultCode(await tagExpiration())).toBe('PERMISSION_DENIED');
+      expect(requests.slice(beforeGroupExpiry).map(request => request.params.path)).toEqual([quotaPath]);
+      await evaluate('delete window.baseConfig.isGroupExpired');
+      const beforeGroupSwitch = requests.length;
+      const switchedMarker = JSON.stringify({ ...marker, departmentId: '567fab30da2d70de' });
+      duringFetch = `document.cookie = ${JSON.stringify(`__YSF_SESSION__=${switchedMarker};path=/;domain=tmall.com;secure`)}; void 0`;
+      expect(resultCode(await tagExpiration())).toBe('IDENTITY_MISMATCH');
+      expect(requests.slice(beforeGroupSwitch).map(request => request.params.path)).toEqual([quotaPath]);
+      duringFetch = '';
+      await setSharedMarker(marker);
+      await evaluate(`window.fixtureFetch = window.fetch;
+        window.fetch = async () => new Response('x'.repeat(8_000_001)); void 0`);
+      expect(resultCode(await tagExpiration())).toBe('PAGE_RESULT_TOO_LARGE');
+      await evaluate('window.fetch = window.fixtureFetch; void 0');
+      const beforeTagCookie = requests.length;
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'score-path-session', value: 'different-path-cookie', secure: true });
+      expect(resultCode(await tagExpiration())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeTagCookie);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 25_000);

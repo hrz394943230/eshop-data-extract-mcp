@@ -1,0 +1,297 @@
+  it.each(['ecom', 'aurora'])('读取罗盘经营版当前商品榜单和已加载分页（%s组件）', async (componentPrefix) => {
+    const origin = 'https://compass.jinritemai.com';
+    const rankPath = '/shop/chance/product-rank';
+    const accountPath = '/ecomauth/loginv1/get_account_info';
+    const shopPath = '/compass_api/shop/mall/common/shop_info_v2';
+    const shop = '9007199254740993';
+    let shopReply = shop;
+    const item = '9007199254740997';
+    const cookie = 'synthetic-compass-market-secret';
+    const cookieOptions = { url: origin, path: '/', name: 'compass-shop-session', httpOnly: true, secure: true };
+    const requests: string[] = [];
+    const filters = `
+      <div class="filterItem-_rK5gf"><div class="label-s7z121">行业类目</div>
+        <div><span class="ecom-select-selection-item">家居 / 家居用品</span></div>
+        <div style="display:none"><span class="ecom-select-selection-item">历史行业</span></div></div>
+      <div class="ecom-form-item"><label class="ecom-form-item-label">品牌类型</label>
+        <div class="activeItem-eBkSoc">知名品牌</div><div>非知名品牌</div></div>
+      <div class="ecom-form-item"><label class="ecom-form-item-label">商品载体</label>
+        <div class="activeItem-eBkSoc">短视频</div></div>
+      <div class="wrapper-YLyoaJ"><div class="label-sO7j4R">价格带</div><span class="activeItem-L7As5w">50-100元</span></div>
+      <input placeholder="可搜索所选条件下的商品名，按回车键搜索" value="未提交的搜索词">`;
+    const rankTable = `<div class="ecom-table-wrapper"><div><table><thead><tr>
+      <th>排名</th><th>商品</th><th>店铺名称</th><th aria-sort="descending">用户支付金额</th><th>成交件数</th><th>Authorization</th>
+    </tr></thead></table></div><div><table><tbody>
+      <tr data-row-key="${item}_1"><td><div class="rank-bw90Qy"><img width="16" height="16" alt=""></div></td>
+        <td><div class="name-_RjZ_K">榜样商品</div><div class="price-sYBWgD">价格带 <span>50-100元</span></div></td>
+        <td>商家甲</td><td>¥1万~2万</td><td>0</td><td>${cookie}</td></tr>
+      <tr data-row-key="${item}_4"><td><div class="rank-bw90Qy">5</div></td><td><div class="name-_RjZ_K">错配商品</div></td>
+        <td>商家甲</td><td>0</td><td>0</td><td>${cookie}</td></tr>
+    </tbody></table></div><ul class="ecom-pagination"><li class="ecom-pagination-total-text">共22条</li>
+      <li class="ecom-pagination-item-active">1</li><li class="ecom-pagination-next"><button>下一页</button></li></ul></div>`;
+    function documentFor(body: string, active = '总榜', period?: string) {
+      const dateControl = period ?? `<div class="ecom-dorami-date-picker-picker-display"><span class="ecom-dorami-date-picker-default-display">2026/11/01<span class="ecom-dorami-date-picker-default-display-seperate">-</span>2026/11/07</span></div>`;
+      return `<!doctype html><title>罗盘商品榜单</title><main>
+        <div class="card-iHMCKJ"><div class="header-rHXLCN"><div class="tabs-E3ZK9C">
+          <button role="tab" aria-selected="true">${active}</button><button role="tab" aria-selected="false">直播榜</button>
+          <div class="datePicker-VHnAy2">${dateControl}</div>
+        </div><div class="filterArea-xjtmjq">${filters}</div></div><div class="rankContent-tmzPMF">${body}</div></div>
+        <table><tr><th>商品</th></tr><tr><td>旁路商品</td></tr></table></main>`.replace(/\becom-/g, componentPrefix + '-').replaceAll('aurora-select-selection-item', 'aurora-select-content-value');
+    }
+    const dataDir = path.join(profileDir, 'compass-product-ranking-mcp-' + componentPrefix);
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const mcp = new Client({ name: 'compass-rank-test', version: '1.0.0' });
+    const scope = { platform: 'douyin_compass', tab_id: target.id, shop_id: shop };
+    const actualFilters = { industry_category: '家居 / 家居用品', brand_type: '知名品牌', product_carrier: '短视频', price_band: '50-100元' };
+    const read = (tabId = target.id) => mcp.callTool({ name: 'douyin_compass_read_current_product_ranking', arguments: { tab_id: tabId } });
+    const login = () => mcp.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: scope.platform, tab_id: target.id }) });
+    async function render(body: string, active?: string, period?: string) {
+      const html = documentFor(body, active, period);
+      await page.Runtime.evaluate({ expression: `(() => {document.open(); document.write(${JSON.stringify(html)}); document.close();})()` });
+    }
+
+    try {
+      await page.Page.enable();
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(({ requestId, resourceType, request }) => {
+        const url = new URL(request.url);
+        const send = (body: string, status = 200, mime = 'application/json') => page.Fetch.fulfillRequest({
+          requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: mime }],
+          body: Buffer.from(body).toString('base64'),
+        });
+        if (url.origin !== origin) return void send('{}', 404);
+        if (resourceType === 'Document') return void send(documentFor(rankTable), 200, 'text/html; charset=utf-8');
+        if (url.pathname === '/favicon.ico') return void send('{}', 404);
+        requests.push(url.pathname);
+        if (url.pathname === accountPath) return void send(JSON.stringify({ st: 0, data: { account_id: shop } }));
+        if (url.pathname === shopPath) return void send(JSON.stringify({ st: 0, data: { shop_id: shopReply } }));
+        return void send('{}', 404);
+      });
+      await page.Network.setCookie({ ...cookieOptions, value: cookie });
+      for (const [cookiePath, name] of [[rankPath, 'compass-rank-session'], ['/screen/activity', 'compass-screen-session']]) {
+        await page.Network.setCookie({ ...cookieOptions, url: origin + cookiePath, path: cookiePath,
+          name, value: `synthetic-compass-${name}` });
+      }
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: origin + rankPath });
+      await loaded;
+      await mcp.connect(new StdioClientTransport({
+        command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+        env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore',
+      }));
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(jsonContent(await login())).toMatchObject({ success: true, accountId: shop });
+      const result = await read();
+      expect(result.structuredContent).toEqual({ ...scope, status: 'results', board: 'total', mode: 'ranking',
+        period_text: '2026/11/01-2026/11/07', start_date: '2026-11-01', end_date: '2026-11-07', filters: actualFilters,
+        sort: { column: '用户支付金额', direction: 'descending' }, pagination: { page: 1, total: 22, has_next: true },
+        rows: [{ rank: 1, item_id: item, item_name: '榜样商品', price_band: '50-100元', shop_name: '商家甲',
+          metrics: [{ label: '用户支付金额', display: '¥1万~2万' }, { label: '成交件数', display: '0' }] }],
+        skipped_rows: 1, truncated: false });
+      for (const discarded of [cookie, '未提交的搜索词', '历史行业', '旁路商品', '错配商品']) {
+        expect(JSON.stringify(result)).not.toContain(discarded);
+      }
+      const implicit = await mcp.callTool({ name: 'douyin_compass_read_current_product_ranking', arguments: {} });
+      expect(implicit.structuredContent).toMatchObject({ ...scope, status: 'results', board: 'total' });
+      const summary = `<main><section aria-label="经营概况"><h2>经营概况</h2><table data-report-shop-id="${shop}">
+        <tr><th>日期</th><th>成交金额</th></tr><tr><td>2026-11-26</td><td>¥0.00</td></tr></table></section></main>`;
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').outerHTML = ${JSON.stringify(summary)}` });
+      const current = () => mcp.callTool({ name: 'douyin_compass_read_current_report', arguments: {} });
+      expect((await current()).structuredContent).toMatchObject({ platform: scope.platform, account_id: shop, store_id: shop,
+        status: 'results', rows: [['2026-11-26', '¥0.00']] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('table').removeAttribute('data-report-shop-id')` });
+      expect((await current()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await render(rankTable);
+      await page.Runtime.evaluate({ expression: `document.querySelector('.activeItem-L7As5w').textContent = '自定义';
+        document.body.insertAdjacentHTML('beforeend','<div role="dialog" id="draft-price"><input value="45"><input value="90"></div>');` });
+      const customPrice = await read();
+      expect(customPrice.structuredContent).toMatchObject({ status: 'results', filters: { ...actualFilters, price_band: null } });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#draft-price').remove()` });
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', filters: { ...actualFilters, price_band: null } });
+      await render(rankTable.replace('¥1万~2万', '¥1万~3万'));
+      await page.Runtime.evaluate({ expression: `document.querySelector('.activeItem-L7As5w').textContent = '自定义'` });
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', filters: { ...actualFilters, price_band: null } });
+      await render(rankTable.replace('共22条', '共10000+条').replace('active">1', 'active">3')
+        .replace('<button>下一页', '<button disabled>下一页').replace(`${item}_1`, `${item}_21`), '总榜',
+      '<div class="ecom-dorami-date-picker-picker-display">近7日</div>');
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', period_text: '近7日', start_date: null, end_date: null,
+        pagination: { page: 3, total: null, has_next: false }, rows: [{ rank: 21, item_id: item }] });
+      // Sticky edge cells may have clipped borders while all label glyphs remain visible.
+      await render(rankTable.replace('<div><table>', '<div style="overflow:hidden"><table>')
+        .replace('<th>排名</th>', '<th style="position:relative;left:-4px;padding-left:12px">排名</th>'));
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', rows: [{ item_id: item, rank: 1 }] });
+      const ellipsisName = rankTable.replace('class="name-_RjZ_K"',
+        'class="name-_RjZ_K" style="width:18px;font-size:12px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"');
+      await render(ellipsisName);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', rows: [{ item_id: item, item_name: '榜样商品' }] });
+      await render(ellipsisName.replace('榜样商品', '榜样商品' + cookie));
+      const secretName = await read();
+      expect(JSON.stringify(secretName)).not.toContain(cookie);
+      expect((secretName.structuredContent as { rows: unknown[] }).rows).toEqual([]);
+      for (const rejectedName of [
+        ellipsisName.replace('line-height:20px;', 'line-height:normal;'),
+        ellipsisName.replace('width:18px;', 'box-sizing:border-box;height:20px;padding:8px 0;width:18px;'),
+        ellipsisName.replace('width:18px;', 'height:1px;line-height:20px;width:18px;'),
+        ellipsisName.replace('<td><div class="name-_RjZ_K"', '<td><div style="width:1px;overflow:hidden"><div class="name-_RjZ_K"')
+          .replace('榜样商品</div>', '榜样商品</div></div>'),
+        ellipsisName.replace('<td><div class="name-_RjZ_K"', '<td><div style="height:1px;overflow:hidden"><div class="name-_RjZ_K"')
+          .replace('榜样商品</div>', '榜样商品</div></div>'),
+      ]) {
+        await render(rejectedName);
+        expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      }
+      const categoryValue = '家居 / 家居用品';
+      const categoryLeaf = '<div class="aurora-select-content-value" title="' + categoryValue +
+        '" style="width:18px;font-size:12px;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + categoryValue + '</div>';
+      for (const [leaf, expected] of [
+        [categoryLeaf, categoryValue],
+        [categoryLeaf.replace('line-height:20px;', 'line-height:normal;'), null],
+        [categoryLeaf.replace('width:18px;', 'box-sizing:border-box;height:20px;padding:8px 0;width:18px;'), null],
+        [categoryLeaf.replace(categoryValue + '</div>', '<span hidden>' + categoryValue + '</span></div>'), null],
+        [categoryLeaf.replace('width:18px;', 'color:transparent;width:18px;'), null],
+        [categoryLeaf.replace('width:18px;', 'clip-path:inset(0 50%);width:18px;'), null],
+        [categoryLeaf.replace('text-overflow:ellipsis;', ''), null],
+        [categoryLeaf.replace('width:18px;', 'height:1px;line-height:20px;width:18px;'), null],
+        ['<div style="width:1px;overflow:hidden">' + categoryLeaf + '</div>', null],
+        ['<div style="height:1px;overflow:hidden">' + categoryLeaf + '</div>', null],
+        [categoryLeaf.replace('title="' + categoryValue + '"', 'title="其他类目"'), null],
+      ]) {
+        await render(rankTable);
+        await page.Runtime.evaluate({ expression: `document.querySelector('.filterItem-_rK5gf > div:nth-child(2)').innerHTML = ${JSON.stringify(leaf)}` });
+        expect((await read()).structuredContent).toMatchObject({ filters: { industry_category: expected } });
+      }
+      await render(ellipsisName.replace('width:18px;', 'display:none;width:18px;'));
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      const clippedTable = rankTable.replaceAll('<div><table>', '<div style="width:280px;overflow:hidden"><table style="width:550px;table-layout:fixed">');
+      await render(clippedTable);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results',
+        rows: [{ rank: 1, item_id: item, item_name: '榜样商品', metrics: [] }] });
+      const customRange = `<div class="ecom-dorami-date-picker-picker-custom"><div class="ecom-picker-range">
+        <div class="ecom-picker-input"><input value="2026/11/02"></div>
+        <div class="ecom-picker-input"><input value="2026/11/05"></div></div></div>`;
+      await render(rankTable, '总榜', customRange);
+      expect((await read()).structuredContent).toMatchObject({ period_text: '2026/11/02 - 2026/11/05',
+        start_date: '2026-11-02', end_date: '2026-11-05' });
+      await render(rankTable, '总榜', customRange.replace('ecom-picker-range', 'ecom-picker-range ecom-picker-focused'));
+      expect((await read()).structuredContent).toMatchObject({ period_text: null, start_date: null, end_date: null });
+
+      await render(rankTable.replace('<th>排名</th>', '<th>序号</th>').replace(`${item}_1`, `${item}-0`)
+        .replace('class="name-_RjZ_K"', 'class="productTitle-P7mUnV"'), '搜索榜');
+      expect((await read()).structuredContent).toMatchObject({ board: 'search', mode: 'search_results',
+        rows: [expect.objectContaining({ item_id: item, rank: null }), expect.objectContaining({ rank: null })] });
+      await render(rankTable.replace('用户支付金额', '直播间用户支付金额').replace('成交件数', '带货直播间数'), '直播榜');
+      expect((await read()).structuredContent).toMatchObject({ board: 'live', rows: [{ item_id: item, rank: 1,
+        metrics: [{ label: '直播间用户支付金额', display: '¥1万~2万' }, { label: '带货直播间数', display: '0' }] }] });
+      await render(rankTable.replace('成交件数', '达人成交件数'), '达人带货榜');
+      expect((await read()).structuredContent).toMatchObject({ board: 'creator', rows: [{ item_id: item, rank: 1,
+        metrics: [{ label: '用户支付金额', display: '¥1万~2万' }, { label: '达人成交件数', display: '0' }] }] });
+      await render(rankTable.replace('用户支付金额', '短视频用户支付金额').replace('成交件数', '带货视频数'), '短视频榜');
+      expect((await read()).structuredContent).toMatchObject({ board: 'short_video', rows: [{ item_id: item, rank: 1,
+        metrics: [{ label: '短视频用户支付金额', display: '¥1万~2万' }, { label: '带货视频数', display: '0' }] }] });
+      const badge = (id: string) => {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 24"><defs><filter id="filter0_d_${id}"/><filter id="filter1_d_${id}"/></defs></svg>`;
+        return `<img width="16" height="16" src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">`;
+      };
+      const extraCardRow = (id: string, name: string) => `<tr><td><div class="rank-bw90Qy">${badge(id)}</div></td>
+        <td><div class="title-Ce386W">${name}</div></td><td>店铺</td><td>0</td><td>0</td><td>-</td></tr>`;
+      await render(rankTable.replace('用户支付金额', '商品卡用户支付金额').replaceAll('name-_RjZ_K', 'title-Ce386W')
+        .replace('<img width="16" height="16" alt="">', badge('525_2233'))
+        .replace(`<tr data-row-key="${item}_4">`, extraCardRow('525_2727', '商品卡第二') + extraCardRow('525_2254', '商品卡第三') +
+          `<tr data-row-key="${item}_4">`), '商品卡榜');
+      expect((await read()).structuredContent).toMatchObject({ board: 'product_card', rows: [
+        { item_id: null, rank: 1, item_name: '榜样商品' }, { item_id: null, rank: 2, item_name: '商品卡第二' },
+        { item_id: null, rank: 3, item_name: '商品卡第三' }, { item_id: null, rank: 5, item_name: '错配商品' },
+      ] });
+      const realtime = `<div class="wrapper-wB4nBi"><div class="timeline-mhMOQA">
+        <div class="header-F2sggO"><div class="first-v7ldgw">首次上榜</div><span class="time-kqw4Hb">11/21 08:06</span></div>
+        <div class="content-u4vQXK"><div class="left-BOhpvV"><div class="name-gzzl8F">实时商品</div>
+          <div class="rank-PKvGqo"><span>18</span><div>排名</div></div></div>
+          <div class="right-lf4jQX"><div class="name-gzzl8F">本期直播</div><span class="authorName-OIQo3v">样本达人</span></div></div>
+        </div><div class="timeline-mhMOQA" hidden><div class="left-BOhpvV"><div class="name-gzzl8F">旧商品</div></div></div></div>`;
+      await render(realtime, '实时爆品挖掘榜', '');
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', board: 'real_time_hot_products', mode: 'ranking',
+        period_text: null, pagination: null, rows: [{ item_id: null, item_name: '实时商品', rank: 18, metrics: [
+          { label: '播报时间', display: '11/21 08:06' }, { label: '上榜动态', display: '首次上榜' },
+          { label: '上榜内容', display: '本期直播' }, { label: '上榜达人', display: '样本达人' },
+        ] }] });
+      const refundTable = `<div class="buyAfterRefundRank-U4O9W0"><div class="tableSection-iuYqyI">
+        <div class="ecom-table-wrapper"><table><thead><tr><th>排名</th><th>商品信息</th>
+          <th aria-sort="ascending">退款率</th><th>流失人数</th></tr></thead><tbody><tr data-row-key="${item}">
+          <td><div class="rank-bw90Qy">4</div></td>
+          <td><div style="display:flex;align-items:center;gap:12px"><div>图</div><div>
+            <div><span>同行商品</span></div><div><span>店铺</span><span>店铺甲</span></div></div></div></td>
+          <td>0%</td><td>10~20</td></tr></tbody></table></div></div></div>`;
+      for (const [label, board] of [['退后购买榜', 'post_refund_purchase'], ['同行低退榜', 'peer_low_refund']]) {
+        await render(refundTable, label);
+        expect((await read()).structuredContent).toMatchObject({ status: 'results', board, mode: 'ranking',
+          sort: { column: '退款率', direction: 'ascending' }, rows: [{ item_id: null, item_name: '同行商品', rank: 4, shop_name: '店铺甲',
+            metrics: [{ label: '退款率', display: '0%' }, { label: '流失人数', display: '10~20' }] }] });
+      }
+      await render(`<div class="ecom-spin-spinning">加载中</div>${rankTable}`);
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await render('<div class="emptyWrapper-YBUMrE">暂无数据</div>');
+      expect((await read()).structuredContent).toMatchObject({ status: 'empty', board: 'total', filters: actualFilters, rows: [] });
+      await render('<div class="fallback-qwO8Ek"><div class="text-Dv_mB7">暂无数据</div></div>', '搜索榜');
+      expect((await read()).structuredContent).toMatchObject({ status: 'empty', board: 'search', rows: [] });
+      await render('<div>您的账号暂未被授予该权限，请联系主账号授权</div>');
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      await render('<div class="fallback-M2p342">发布商品解锁完整榜单</div>');
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      await render('<div>由于平台数据管控，本类目部分市场数据暂时无法查看，给您带来的不便敬请谅解</div>');
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      await render('<div>通过安全验证后，可查看数据</div>' + rankTable);
+      const beforeVerification = requests.length;
+      expect(resultCode(await login())).toBe('PLATFORM_VERIFICATION');
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      expect(resultCode(await current())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(beforeVerification);
+      await render('<div hidden>通过安全验证后，可查看数据</div>' + rankTable);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', board: 'total' });
+      await render(rankTable);
+      shopReply = '9007199254740998';
+      expect(resultCode(await read())).toBe('IDENTITY_MISMATCH');
+      shopReply = shop;
+      await page.Network.setCookie({ ...cookieOptions, value: 'synthetic-compass-rotated-market-secret' });
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      expect(new Set(requests)).toEqual(new Set([accountPath, shopPath]));
+
+      await page.Network.setCookie({ ...cookieOptions, value: cookie });
+      const activityTarget = await CDP.New({ port, url: 'about:blank' });
+      const activity = await CDP({ port, target: activityTarget.id });
+      try {
+        await activity.Page.enable();
+        await activity.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+        activity.Fetch.requestPaused(({ requestId, resourceType, request }) => {
+          const url = new URL(request.url);
+          const isDocument = resourceType === 'Document' && url.origin === origin && url.pathname === '/screen/activity';
+          const payloads: Record<string, unknown> = { [accountPath]: { account_id: shop }, [shopPath]: { shop_id: shop },
+            '/compass_api/config_center/activity_list': [] };
+          const data = url.origin === origin && Object.hasOwn(payloads, url.pathname) ? payloads[url.pathname] : null;
+          return void activity.Fetch.fulfillRequest({ requestId, responseCode: isDocument || data !== null ? 200 : 404,
+            responseHeaders: [{ name: 'Content-Type', value: isDocument ? 'text/html; charset=utf-8' : 'application/json' }],
+            body: Buffer.from(isDocument ? '<!doctype html><title>罗盘活动大屏</title>' : JSON.stringify({ st: 0, data })).toString('base64'),
+          });
+        });
+        const activityLoaded = activity.Page.loadEventFired();
+        await activity.Page.navigate({ url: `${origin}/screen/activity` });
+        await activityLoaded;
+        await activity.Page.bringToFront();
+        const rankWithActivityFocused = await mcp.callTool({ name: 'douyin_compass_read_current_product_ranking', arguments: {} });
+        expect(rankWithActivityFocused.structuredContent).toMatchObject({ ...scope, status: 'results', board: 'total' });
+        expect(resultCode(await read(activityTarget.id))).toBe('PAGE_UNSUPPORTED');
+        await page.Page.bringToFront();
+        const activityWithRankFocused = await mcp.callTool({ name: 'douyin_compass_list_activities', arguments: {} });
+        expect(activityWithRankFocused.structuredContent).toEqual({ ...scope, tab_id: activityTarget.id, activities: [] });
+        const wrongActivityTab = await mcp.callTool({ name: 'douyin_compass_list_activities', arguments: { tab_id: target.id } });
+        expect(resultCode(wrongActivityTab)).toBe('PAGE_UNSUPPORTED');
+      } finally {
+        await activity.close();
+        await CDP.Close({ port, id: activityTarget.id });
+      }
+    } finally {
+      await mcp.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 40_000);

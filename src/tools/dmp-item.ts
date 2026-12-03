@@ -40,14 +40,14 @@ export const dmpGetItemInfoSchema = {
   item_id: z
     .string()
     .trim()
-    .optional()
+    .min(1)
     .describe(
-      '商品ID，不传则返回 DMP 当前选中的商品。核心字段始终返回（id, name, detailUrl, pictUrl, reservePrice, cateId, cateName, onlineDays, lifeStageCode, gmv30d, gmv30dGrowthRate, gmv30dRank, rankPercent, ipv30day, priceLevel, hotItemLabel, superTop, attribute, amtRank 等），扩展字段仅在有值时返回',
+      '商品ID（必填）。核心字段始终返回（id, name, detailUrl, pictUrl, reservePrice, cateId, cateName, onlineDays, lifeStageCode, gmv30d, gmv30dGrowthRate, gmv30dRank, rankPercent, ipv30day, priceLevel, hotItemLabel, superTop, attribute, amtRank 等），扩展字段仅在有值时返回',
     ),
 };
 
-export async function dmpGetItemInfoTool(params: { item_id?: string }) {
-  const raw = await getItemInfo(trimOptionalString(params.item_id));
+export async function dmpGetItemInfoTool(params: { item_id: string }) {
+  const raw = await getItemInfo(trimString(params.item_id));
   return compactItemInfo(raw as Record<string, unknown>);
 }
 

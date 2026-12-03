@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
+import { withoutBrowserHandles } from './business-data.js';
 import path from 'node:path';
 import { DATA_DIR, TRUNCATE_OUTPUT } from './config.js';
+import { CdpPageError } from './cdp/page-errors.js';
 
 // ── Types ────────────────────────────────────────────────
 
@@ -93,11 +95,12 @@ export function withOutputFormat<TParams>(
   return async (params: TParams): Promise<McpToolResponse> => {
     let result: unknown;
     try {
-      result = await handler(params);
+      result = withoutBrowserHandles(await handler(params));
     } catch (err) {
       const errObj: Record<string, unknown> = {
         error: err instanceof Error ? err.message : String(err),
       };
+      if (err instanceof CdpPageError) errObj.code = err.code;
       // 鸭子类型检测 TaobaoError，输出结构化 { error, code, ret }
       // 避免 output-format.ts 跨模块依赖 taobao 类型。
       if (err instanceof Error && err.name === 'TaobaoError' && 'code' in err) {

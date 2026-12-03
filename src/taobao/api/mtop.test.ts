@@ -45,7 +45,6 @@ describe('classifyMtopResult', () => {
     const cases = [
       'FAIL_SYS_TOKEN_EXOIRED::令牌过期',
       'FAIL_SYS_TOKEN_EXPIRED::令牌过期',
-      'FAIL_SYS_USER_VALIDATE::用户验证失败',
     ];
     for (const ret of cases) {
       try {
@@ -56,6 +55,12 @@ describe('classifyMtopResult', () => {
         expect((e as TaobaoError).code).toBe('AUTH_EXPIRED');
       }
     }
+  });
+
+  it('任一返回码要求人工验证时停止并省略平台返回的原文', () => {
+    const read = () => classifyMtopResult({ ret:['SUCCESS','FAIL_SYS_USER_VALIDATE::fixture-secret'] }, api);
+    expect(read).toThrow(expect.objectContaining({code:'PLATFORM_VERIFICATION'}));
+    expect(read).not.toThrow(/fixture-secret/);
   });
 
   it('RATE_LIMITED 系列', () => {

@@ -1,0 +1,197 @@
+  it('数据银行行业排名核对统计日、完整行业名和原生报表请求', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-ranking-account';
+    const brandId = '9007199254740489';
+    const date = '2026-11-18';
+    const csrf = 'fixture-ranking%2Fcsrf';
+    const fullName = '办公与学习用品及商务印刷行业';
+    const ranks = [
+      { name: fullName, rank: 3, unrelated: 'fixture-private-ranking-value' },
+      { name: '家清', rank: '20+' },
+      { name: '服装', rank: 0 },
+      { name: '行业 ' + decodeURIComponent(csrf), rank: 8 },
+      { name: '食品', rank: csrf.toLowerCase() },
+      { name: '家装', rank: '9007199254740999' },
+    ];
+    const requests: Array<{ url: string; method: string; csrf?: string; body?: string; router?: string; contentType?: string }> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-ranking-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-ranking-mcp') }, stderr: 'ignore',
+    });
+    const read = (pagination: { page?: number; page_size?: number } = {}) => client.callTool({
+      name: 'taobao_databank_read_current_industry_ranking', arguments: { tab_id: target.id, ...pagination },
+    });
+    const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brandId };
+    const html = `<!doctype html><meta charset="utf-8"><meta name="_csrf" token="${csrf}"><main id="assert-overview-container">
+      <label data-glog-id="main-date"><input readonly value="${date}"></label>
+      <div class="cards-group___1zjMG"><article class="card1___3WD8K"><h2><span>消费者资产</span></h2>
+        <div class="industry-rank-area___3olIl"><div class="industry-rank-slider___13EUo" style="height: 24px; overflow: hidden">
+          <div class="slick-track"></div>
+        </div></div>
+      </article></div></main>
+      <script>
+        const account = ${JSON.stringify(account)};
+        window.baseConfig = { nick: account, currentBrandId: ${JSON.stringify(brandId)} };
+        window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: account } }) } };
+        const overview = document.querySelector('#assert-overview-container');
+        window.fixtureRanking = { render() {}, props: {}, state: { date: '20261118' } };
+        Object.defineProperty(overview, '__reactInternalInstance$fixture', {
+          value: { stateNode: overview, return: { stateNode: window.fixtureRanking } },
+        });
+        window.setRankingDate = (date, display) => {
+          window.fixtureRanking.state.date = date;
+          overview.querySelector('input').value = display;
+        };
+        window.renderRanking = (data, loading = false) => {
+          window.fixtureRanking.props.industryRank = { data, loading };
+          const track = overview.querySelector('.slick-track');
+          track.replaceChildren();
+          window.rankingTooltips = [];
+          const trackFiber = { stateNode: track };
+          trackFiber.return = { stateNode: { current: { child: trackFiber } } };
+          let previous;
+          for (const [index, entry] of data.entries()) {
+            const slide = track.appendChild(document.createElement('div'));
+            slide.className = 'slick-slide';
+            slide.style.height = '24px';
+            slide.setAttribute('aria-hidden', index ? 'true' : 'false');
+            const name = slide.appendChild(document.createElement('span'));
+            name.className = 'fixture-ranking-label';
+            name.textContent = entry.name.length > 10 ? entry.name.slice(0, 2) + '...' : entry.name;
+            slide.append('行业排名');
+            const indicator = slide.appendChild(document.createElement('span'));
+            indicator.className = 'data-indicator___3J9d1';
+            indicator.textContent = ' ' + (entry.rank || '-');
+            const slideFiber = { stateNode: slide, return: trackFiber };
+            const tooltip = { memoizedProps: { content: entry.name + '行业排名 ' + String(entry.rank) }, return: slideFiber };
+            const live = { stateNode: indicator, return: tooltip };
+            tooltip.child = live;
+            slideFiber.child = tooltip;
+            if (previous) previous.sibling = slideFiber;
+            else trackFiber.child = slideFiber;
+            previous = slideFiber;
+            window.rankingTooltips.push(tooltip);
+            Object.defineProperty(indicator, '__reactInternalInstance$fixture', {
+              value: { stateNode: indicator, return: { return: slideFiber }, alternate: live },
+            });
+          }
+          if (data.length) {
+            const clone = track.appendChild(document.createElement('div'));
+            clone.className = 'slick-slide slick-cloned';
+            clone.textContent = '不属于页面顺序行业排名 999';
+          }
+        };
+        window.renderRanking(${JSON.stringify(ranks)});
+      </script>`;
+    let data: unknown = ranks;
+    let responseCode = 200;
+    let error: { errCode: number; errMsg?: string } | undefined;
+    let onRequest: string | undefined;
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const csrfScope = { url: `${origin}/api/paasapi`, path: '/api/paasapi', name: 'fixture-ranking-path-token', secure: true, httpOnly: true };
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'fixture-ranking-session', value: 'fixture-ranking-session-data', secure: true });
+      await page.Network.setCookie({ ...csrfScope, value: 'fixture-ranking-path-data' });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && url.pathname === '/api/paasapi') {
+          requests.push({
+            url: url.href, method: request.method, body: request.postData, csrf: request.headers['x-csrf-token'],
+            router: request.headers['x-custom-router'], contentType: request.headers['content-type'],
+          });
+          if (onRequest) await evaluate(onRequest);
+          await page.Fetch.fulfillRequest({ requestId, responseCode,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+            body: Buffer.from(JSON.stringify(error ?? { errCode: 0, data })).toString('base64') });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/assetOverview` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
+      }))).toMatchObject({ success: true, accountId: account });
+      const result = await read({ page_size: 3 });
+      const metadata = { ...scope, status: 'results', report_date: date, page: 1, page_size: 3, total_count: 6, has_more: true };
+      expect(result.structuredContent).toEqual({ ...metadata, rows: [
+        { industry_name: fullName, industry_name_complete: true, rank: 3, rank_display: '3' },
+        { industry_name: '家清', industry_name_complete: true, rank: null, rank_display: '20+' },
+        { industry_name: '服装', industry_name_complete: true, rank: null, rank_display: null },
+      ] });
+      expect(requests).toEqual([{
+        url: `${origin}/api/paasapi`, method: 'POST', csrf, router: 'databank-assetOverview', contentType: 'application/json',
+        body: JSON.stringify({ path: '/ranking/clv/brand/industry', contentType: 'application/json', ds: '20261118' }),
+      }]);
+      expect(JSON.stringify(result)).not.toContain('fixture-private-ranking-value');
+      const second = await read({ page: 2, page_size: 3 });
+      expect(second.structuredContent).toEqual({ ...metadata, page: 2, has_more: false, rows: [
+        { industry_name: null, industry_name_complete: false, rank: 8, rank_display: '8' },
+        { industry_name: '食品', industry_name_complete: true, rank: null, rank_display: null },
+        { industry_name: '家装', industry_name_complete: true, rank: null, rank_display: '9007199254740999' },
+      ] });
+      expect(JSON.stringify(second)).not.toContain(csrf.toLowerCase());
+      expect(JSON.stringify(second)).not.toContain(decodeURIComponent(csrf));
+      await evaluate('window.rankingTooltips[0].memoizedProps = {}; void 0');
+      expect((await read({ page_size: 1 })).structuredContent).toMatchObject({ rows: [
+        { industry_name: '办公...', industry_name_complete: false, rank: 3 },
+      ] });
+      await evaluate('document.querySelector(".fixture-ranking-label").hidden = true');
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', report_date: null, rows: [] });
+      await evaluate('document.querySelector(".fixture-ranking-label").hidden = false');
+      data = [...ranks].reverse();
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      data = ranks;
+      onRequest = 'window.setRankingDate("20261117", "2026-11-17")';
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', report_date: null, rows: [] });
+      await evaluate('window.setRankingDate("20261118", "2026-11-18")');
+      onRequest = 'document.querySelector("[name=\'_csrf\']").setAttribute("token", "rotated-page-csrf")';
+      expect(resultCode(await read())).toBe('AUTH_UNVERIFIED');
+      onRequest = undefined;
+      await evaluate(`document.querySelector("[name='_csrf']").setAttribute("token", ${JSON.stringify(csrf)})`);
+      await evaluate('document.querySelector("[name=\'_csrf\']").removeAttribute("token")');
+      const beforeMissing = requests.length;
+      expect(resultCode(await read())).toBe('AUTH_UNVERIFIED');
+      expect(requests).toHaveLength(beforeMissing);
+      await evaluate(`document.querySelector("[name='_csrf']").setAttribute("token", ${JSON.stringify(csrf)})`);
+
+      data = [];
+      await evaluate('window.renderRanking([])');
+      expect((await read()).structuredContent).toMatchObject({ ...scope, status: 'empty', report_date: date, total_count: 0, rows: [] });
+      await evaluate('window.renderRanking([], true)');
+      responseCode = 401;
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      responseCode = 403;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      error = { errCode: 1, errMsg: '请完成人机验证' };
+      onRequest = 'window.setRankingDate("20261117", "2026-11-17")';
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      onRequest = undefined;
+      responseCode = 200;
+      await evaluate('window.setRankingDate("20261118", "2026-11-18")');
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      const beforeCookie = requests.length;
+      await page.Network.setCookie({ ...csrfScope, value: 'rotated-ranking-path-data' });
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeCookie);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

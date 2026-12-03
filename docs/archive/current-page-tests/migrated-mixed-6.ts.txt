@@ -1,0 +1,1023 @@
+  it('数据银行使用共享商家快照核对品牌、路径 Cookie、消费者资产卡片和趋势', async () => {
+    const dataDir = path.join(profileDir, 'databank-mcp-data');
+    const origin = 'https://databank.tmall.com';
+    const brandEndpoint = `${origin}/api/smartapi`;
+    const brandId = '9007199254740995';
+    const nextBrandId = '9007199254740997';
+    const account = 'fixture-brand-merchant';
+    const pathSecret = 'fixture-databank-api-cookie';
+    const numericSecret = '12';
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const mcp = new Client({ name: 'databank-integration', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore',
+    });
+    const call = (name: string) => mcp.callTool({ name, arguments: { tab_id: target.id } });
+    const list = () => call('taobao_databank_list_brands');
+    const cards = () => call('taobao_databank_read_current_consumer_assets');
+    const trend = () => call('taobao_databank_read_current_consumer_asset_trend');
+    const kline = () => call('taobao_databank_read_current_consumer_value_kline');
+    const categories = (args: Record<string, number | string> = {}) => mcp.callTool({
+      name: 'taobao_databank_read_current_category_assets', arguments: { tab_id: target.id, ...args },
+    });
+    const categoryDetail = (category_id?: string) => mcp.callTool({ name: 'taobao_databank_read_current_category_asset_detail',
+      arguments: { tab_id: target.id, ...(category_id === undefined ? {} : { category_id }) } });
+    const categoryChart = (kind: 'volumes' | 'overlap', args: Record<string, number | string> = {}) => mcp.callTool({
+      name: kind === 'volumes' ? 'taobao_databank_read_current_category_asset_volumes'
+        : 'taobao_databank_read_current_category_consumer_overlap',
+      arguments: { tab_id: target.id, ...args },
+    });
+    const register = () => mcp.callTool({ name: "login",
+      arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) });
+    const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brandId };
+    const absent = { consumer_assets: null, awareness: null, interest: null, purchase: null, loyalty: null };
+    const requests: Array<{ method: string; url: string; router?: string; requestedWith?: string }> = [];
+    const klineRequests: typeof requests = [];
+    const categoryRequests: typeof requests = [];
+    const categoryDetailRequests: typeof requests = [];
+    const categoryChartRequests: typeof requests = [];
+    const statuses = [
+      { brandId, brandName: `红伞 ${pathSecret}`, statusCode: 0, cookie: pathSecret },
+      { brandId: nextBrandId, brandName: '蓝伞', statusCode: 1 },
+    ];
+    const html = `<!doctype html><main id="assert-overview-container">
+      <label data-glog-id="main-date"><input value="2026-11-14" readonly></label>
+      <div class="cards-group___1zjMG">
+        <div class="card1___3WD8K"><h2><span>消费者资产</span></h2>
+          <div class="middle-flex___11PjE"><div class="data-indicator___3J9d1">2,345</div>
+            <div><p class="data-indicator___3J9d1">876</p></div></div></div>
+        <div class="card___3sAiJ"><h4>认知</h4><p class="data-indicator___3J9d1">0</p></div>
+        <div class="card___3sAiJ"><h4>兴趣</h4><p class="data-indicator___3J9d1">1.2万</p></div>
+        <div class="card___3sAiJ"><h4>购买</h4><p class="data-indicator___3J9d1">012</p></div>
+        <div class="card___3sAiJ"><h4>忠诚</h4><p class="data-indicator___3J9d1"><span hidden>${pathSecret}</span>--</p></div>
+      </div>
+      <div class="chart-container___raBFB" style="position:relative">
+        <div class="container___Yp6bt" style="height:308px">消费者资产日趋势</div>
+        <div class="kline___3UdmQ" hidden style="position:absolute;top:50px;height:270px;width:100%;background:#fff">预测周 K</div>
+      </div>
+      <section id="fixtureCategoryMarket">
+        <div class="content-title___c-nFo"><span>各二级类目消费者资产</span></div>
+        <div class="box-container___3gwFV"><div class="total-consumer-chart-container___2Em5a">
+          <div class="left___xCxmr" style="min-height:20px"></div><div class="right___2YXyf" style="min-height:20px"></div>
+        </div></div>
+      </section>
+      <div id="fixtureCategoryAssets"><div>
+        <div class="content-title___3ShG4"><span>各二级类目消费者资产详情</span></div>
+        <input placeholder="二级类目搜索"><table><tr><th>二级类目</th></tr></table>
+        <div class="container___1nVsC"><span>Benchmark: 同行业TOP5品牌平均</span>
+          <div class="right-chart-container___8QroW" style="min-height:20px"></div></div>
+      </div></div>
+      <table id="fixture-brand-report" aria-label="消费者资产" data-report-brand-id="${brandId}">
+        <tr><th>消费者人数</th></tr><tr><td>2,345</td></tr></table>
+      <section><p role="status">暂无数据</p></section></main>
+      <script>
+        window.baseConfig = { nick: ${JSON.stringify(account)}, currentBrandId: ${JSON.stringify(brandId)} };
+        window.fixtureNick = ${JSON.stringify(account)};
+        window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: window.fixtureNick } }) } };
+        window.fixtureTrendRows = [
+          { thedate: 20261114, customerVolume: 0, customerProperty: 2.55, customerPenetrationRate: 0.035,
+            customerGrowthRate: -0.05, customerStructure: 3.5, customerRelationRate: 0.003,
+            customerPropertyStageAverageValue: 0, token: ${JSON.stringify(pathSecret)} },
+          { thedate: '2026-11-13', customerVolume: 12, customerProperty: '-', customerPenetrationRate: 0,
+            customerGrowthRate: null, customerStructure: '待更新', customerRelationRate: ${JSON.stringify(pathSecret)},
+            customerPropertyStageAverageValue: 4.55 },
+        ];
+        window.fixtureTrend = { render() {}, state: { tipStatus: 'CUSTOMER_PROPERTY_DAY_KLINE' }, props: {
+          date: '20261114', data: window.fixtureTrendRows,
+        } };
+        const chart = document.querySelector('.container___Yp6bt');
+        Object.defineProperty(chart, '__reactInternalInstance$fixture', {
+          value: { stateNode: chart, return: { stateNode: window.fixtureTrend } },
+        });
+        const chartHost = chart.parentElement;
+        Object.defineProperty(chartHost, '__reactEventHandlers$fixture', {
+          value: { children: [{ props: { data: [{ thedate: 20261120, customerProperty: 999 }] } }] },
+        });
+        window.fixtureKline = { render() {}, props: { show: false, loading: false, kType: '', data: [] } };
+        const overlay = document.querySelector('.kline___3UdmQ');
+        Object.defineProperty(overlay, '__reactInternalInstance$fixture', {
+          value: { stateNode: overlay, return: { stateNode: window.fixtureKline } },
+        });
+        window.fixtureKlineRows = [
+          { thedate: 20261119, customerPropertyKLineValue: { startDate: 20261116, endDate: 20261118, startDateValue: 9,
+            endDateValue: 10.5, minValue: 4, maxValue: 12 }, customerPropertyStageAverageValue: 6, token: ${JSON.stringify(pathSecret)} },
+          { thedate: '2026-11-09', customerPropertyKLineValue: { startDate: '2026-11-04', endDate: 20261108, startDateValue: 0,
+            endDateValue: 4, minValue: 0, maxValue: 5 }, customerPropertyStageAverageValue: 0 },
+          { thedate: 20261120, customerPropertyKLineValue: null },
+        ];
+        window.fixtureKlineResponse = structuredClone(window.fixtureKlineRows);
+        window.fixtureCategoryRows = [
+          { cateId: '9007199254740999', cateName: '家居 -> 雨伞', customerVolume: 2345.4,
+            customerGrowthRate: -0.05, customerStructure: 3.56789, customerRelationRate: '0.0045000000001', customerProperty: 775 },
+          { cateId: 72, cateName: '办公 -> 文具 ' + ${JSON.stringify(pathSecret)}, customerVolume: 0,
+            customerGrowthRate: 0, customerStructure: 0, customerRelationRate: null, customerPenetrationRate: 0.97 },
+        ];
+        window.fixtureCategoryResponse = structuredClone(window.fixtureCategoryRows);
+        window.fixtureCategories = { render() {}, props: { date: '20261118' }, state: {} };
+        window.setFixtureCategoryRows = data => {
+          const rows = data.map(row => ({ id: row.cateId, cateId: row.cateId, cateName: row.cateName,
+            volumeValue: row.customerVolume || '-', growthRate: row.customerGrowthRate == null ? '-' : (100 * row.customerGrowthRate).toFixed(2),
+            structureDistribution: row.customerStructure || '-',
+            relationRate: row.customerRelationRate == null ? '-' : (100 * row.customerRelationRate).toFixed(2) }));
+          window.fixtureCategories.props.consumerSecondLevelCategoryDetailList = { data: rows, loading: false, errCode: 0 };
+          window.fixtureCategories.state.categoryListDataSource = rows.slice(0, 1);
+          window.fixtureCategories.state.isShowPagination = rows.length > 1;
+          window.fixtureCategories.state.expandedRowKeys = new Set(rows.slice(0, 1).map(row => row.id));
+        };
+        window.setFixtureCategoryRows(window.fixtureCategoryRows);
+        const categoryContainer = document.querySelector('#fixtureCategoryAssets');
+        Object.defineProperty(categoryContainer, '__reactInternalInstance$fixture', {
+          value: { stateNode: categoryContainer, return: { stateNode: window.fixtureCategories } },
+        });
+        window.fixtureCategoryDetail = { render() {}, props: {}, state: { consumerHealthCateName: '关系周加深率' } };
+        const detail = categoryContainer.querySelector('.container___1nVsC');
+        Object.defineProperty(detail, '__reactInternalInstance$fixture', {
+          value: { stateNode: detail, return: { stateNode: window.fixtureCategoryDetail } },
+        });
+        const categoryChartHost = detail.querySelector('.right-chart-container___8QroW');
+        const plot = document.createElement('div');
+        plot.style.height = '20px';
+        window.fixtureCategoryLine = { render() {}, dom: plot,
+          line: { getDom: () => plot, getOption: () => window.fixtureCategoryOption } };
+        Object.defineProperty(plot, '__reactInternalInstance$fixture', {
+          value: { stateNode: plot, return: { stateNode: window.fixtureCategoryLine } },
+        });
+        window.refreshFixtureCategoryChart = (metric = window.fixtureCategoryDetail.state.consumerHealthCateName) => {
+          window.fixtureCategoryDetail.state.consumerHealthCateName = metric;
+          const rows = window.fixtureCategoryDetail.props.consumerHealthState.data.filter(row => row.name === metric);
+          const ownStart = rows.findIndex(row => row.selfValue !== '-');
+          const benchmarkStart = rows.findIndex(row => row.competitiveProductValue !== '-');
+          const forecast = metric === '消费者价值预测';
+          if (!rows.length || (forecast && ownStart < 0 && benchmarkStart < 0)) {
+            plot.remove();
+            return;
+          }
+          const ownOnly = forecast && ownStart >= 0;
+          const shown = ownOnly ? rows : rows.slice(Math.min(Math.max(ownStart, 0), Math.max(benchmarkStart, 0)));
+          const series = [{ name: '自有品牌', type: 'line', data: shown.map(row => ({ value: row.selfValue })) }];
+          if (!ownOnly) series.push({ name: 'Benchmark', type: 'line', data: shown.map(row => ({ value: row.competitiveProductValue })) });
+          window.fixtureCategoryOption = { series, legend: [{ selected: {} }], xAxis: [{ data: shown.map(row => row.date) }] };
+          categoryChartHost.append(plot);
+        };
+        window.fixtureCategoryDetailRaw = {
+          overview: { customerGrowthRate: -0.05, cmpCustomerGrowthRate: 0.03,
+            customerStructure: 3.56789, cmpCustomerStructure: 4.85,
+            customerRelationRate: 0.023, cmpCustomerRelationRate: 0.0045,
+            customerProperty: 9977, cmpCustomerProperty: 8877, customerPenetrationRate: 0.51 },
+          trend: [
+            { thedate: 20261115 },
+            { thedate: 20261116, customerRelationRate: 0, cmpCustomerRelationRate: 0.021,
+              customerProperty: 55.51, cmpCustomerProperty: 7766 },
+            { thedate: 20261118, customerRelationRate: 0.023, cmpCustomerRelationRate: 0.0045,
+              customerProperty: 45.15, cmpCustomerProperty: 6655 },
+          ],
+        };
+        window.fixtureCategoryDetailResponse = structuredClone(window.fixtureCategoryDetailRaw);
+        window.setFixtureCategoryDetail = raw => {
+          const metrics = [
+            ['消费者周增长率', 'customerGrowthRate', 'cmpCustomerGrowthRate', value => (100 * value).toFixed(2)],
+            ['潜客-顾客比', 'customerStructure', 'cmpCustomerStructure', value => value.toFixed(2)],
+            ['关系周加深率', 'customerRelationRate', 'cmpCustomerRelationRate', value => (100 * value).toFixed(2)],
+            ['消费者价值预测', 'customerProperty', 'cmpCustomerProperty', Math.round],
+          ];
+          const pair = (row, [name, own, comp, format], missing) => ({ name,
+            selfValue: row[own] == null ? missing : format(row[own]),
+            competitiveProductValue: row[comp] == null ? missing : format(row[comp]) });
+          const report = raw.overview ? metrics.map(metric => pair(raw.overview, metric, '--')) : [];
+          const points = (raw.trend ?? []).flatMap(row => {
+            const day = String(row.thedate);
+            const date = [day.slice(0, 4), day.slice(4, 6), day.slice(-2)].join('-');
+            return metrics.map(metric => ({ ...pair(row, metric, '-'), date }));
+          });
+          const selected = window.fixtureCategories.state.categoryListDataSource[0];
+          const overview = { loading: false, errCode: 0, data: report };
+          const trend = { loading: false, errCode: 0, data: points };
+          window.fixtureCategories.props.currentDayConsumerHealthState = { [selected.id]: overview };
+          window.fixtureCategories.props.consumerHealthState = { [selected.id]: trend };
+          window.fixtureCategoryDetail.props = { centerText: ['二级类目', selected.cateName],
+            currentDayConsumerHealthState: overview, consumerHealthState: trend };
+          window.refreshFixtureCategoryChart();
+        };
+        window.setFixtureCategoryDetail(window.fixtureCategoryDetailRaw);
+        window.fixtureVolumeRows = [
+          { cateId: '9007199254740999', cateName: '家居 -> 雨伞', customerVolume: 2345.4 },
+          { cateId: 72, cateName: '办公 -> 文具', customerVolume: 0 },
+          { cateId: 73, cateName: '箱包 -> 通勤包', customerVolume: '0034' },
+        ];
+        window.fixtureVolumeReply = structuredClone(window.fixtureVolumeRows);
+        window.fixtureOverlapRows = [
+          { cate2Name: '办公 -> 文具', customerOverlapRatio: 0.15674 },
+          { cate2Name: '箱包 -> 通勤包', customerOverlapRatio: 0 },
+          { cate2Name: '服装 -> 雨衣 ' + ${JSON.stringify(pathSecret)}, customerOverlapRatio: '0.071111' },
+        ];
+        window.fixtureOverlapReply = structuredClone(window.fixtureOverlapRows);
+        const volumePanel = document.querySelector('#fixtureCategoryMarket');
+        const volumeLeft = volumePanel.querySelector('.left___xCxmr');
+        const volumeRight = volumePanel.querySelector('.right___2YXyf');
+        window.fixtureMarket = { render() {}, handleChartClick() {}, props: { date: '20261118' } };
+        const markOwner = (node, owner) => Object.defineProperty(node, '__reactInternalInstance$fixture', {
+          value: { stateNode: node, return: { stateNode: owner } },
+        });
+        markOwner(volumePanel.querySelector('.box-container___3gwFV'), window.fixtureMarket);
+        markOwner(volumePanel.querySelector('.content-title___c-nFo > span'), window.fixtureMarket);
+        window.setFixtureVolume = rows => {
+          const data = rows.map(row => ({ cateId: row.cateId ?? '--', name: row.cateName ?? '--', value: row.customerVolume ?? '--' }));
+          window.fixtureMarket.props.consumerSummationState = { loading: false, errCode: 0, data };
+          volumeLeft.replaceChildren();
+          if (!data.length) return;
+          const treeWrapper = volumeLeft.appendChild(document.createElement('div'));
+          const treeHost = treeWrapper.appendChild(document.createElement('div'));
+          treeHost.style.height = '20px';
+          window.fixtureVolumeOption = { series: [{ name: '消费者资产', type: 'treemap', data: structuredClone(data) }] };
+          markOwner(treeHost, { render() {}, container: treeHost, props: { data },
+            chart: { getDom: () => treeHost, getOption: () => window.fixtureVolumeOption } });
+        };
+        window.setFixtureOverlap = (selectedName, rows, errCode = 0, errMsg = undefined) => {
+          const data = rows.map(row => ({ name: row.cate2Name ?? '--',
+            value: row.customerOverlapRatio == null ? '--' : (100 * row.customerOverlapRatio).toFixed(2) }));
+          window.fixtureMarket.props.consumerContactRatioState = { loading: false, errCode, errMsg, data, cateName: selectedName };
+          volumeRight.replaceChildren();
+          const isSingle = window.fixtureMarket.props.consumerSummationState.data.length === 1 && data.length === 0;
+          if (!isSingle && !data.length) return;
+          const root = volumeRight.appendChild(document.createElement('div'));
+          root.className = 'table-bar';
+          root.innerHTML = '<div class="table-bar-content-title"><span></span></div><div class="table-bar-content-container"></div>';
+          root.querySelector('.table-bar-content-title span').textContent = '各二级类目消费者与' + selectedName + '的重合度';
+          const body = root.querySelector('.table-bar-content-container');
+          if (isSingle) body.textContent = '品牌下只有一个二级类目，没有重合度';
+          else {
+            body.innerHTML = '<table><tbody></tbody></table>';
+            for (const item of data) {
+              const row = body.querySelector('table').insertRow();
+              row.innerHTML = '<td class="item-name"><span class="item-name-content"></span></td><td><div class="item-value"></div></td>';
+              row.querySelector('.item-name-content').textContent = item.name;
+              row.querySelector('.item-value').textContent = item.value + '%';
+            }
+          }
+          markOwner(root, { render() {}, props: { data } });
+        };
+        window.setFixtureVolume(window.fixtureVolumeRows);
+        window.setFixtureOverlap(window.fixtureVolumeRows[0].cateName, window.fixtureOverlapRows);
+      </script>`;
+    let rows = statuses;
+    let responseCode = 200;
+    const verificationReply = { errCode: 'FAIL_SYS_USER_VALIDATE', errMsg: '请完成安全验证' };
+    let brandFailure: typeof verificationReply | undefined;
+    let assetFailure: { errCode: string | number; errMsg: string } | undefined;
+    let switchDuringRead = false;
+    let changeKlineDateDuringRead = false;
+    let categoryResponseCode = 200;
+    let changeCategoryDateDuringRead = false;
+    let changeCategorySearchDuringRead = false;
+    let staleCategorySearch = '';
+    let categoryDetailResponseCode = 200;
+    let categoryDetailError: { errCode: number; errMsg?: string } | undefined;
+    let changeCategoryLegendDuringRead = false;
+    let changeOverlapDuringRead = false;
+    let overlapError: { errCode: number; errMsg: string } | undefined;
+    let overlapReplyBody: string | undefined;
+    const pathCookie = { url: brandEndpoint, path: '/api/smartapi', name: 'databank-api-token', secure: true, httpOnly: true };
+    const assetCookie = { url: `${origin}/api/ecapi`, path: '/api/ecapi', name: 'databank-numeric-token', secure: true, httpOnly: true };
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'databank-session', value: 'fixture-databank-session', secure: true, httpOnly: true });
+      await page.Network.setCookie({ ...pathCookie, value: pathSecret });
+      await page.Network.setCookie({ ...assetCookie, value: numericSecret });
+      await page.Network.setCookie({ ...assetCookie, name: 'databank-padding-token', value: '0034' });
+      await page.Network.setCookie({ ...assetCookie, name: 'databank-percentage-token', value: '2.30' });
+      await page.Network.setCookie({ ...assetCookie, name: 'databank-overlap-source-token', value: '0.071111' });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64'),
+          });
+        } else if (url.origin === origin && url.pathname === '/api/smartapi') {
+          requests.push({ method: request.method, url: url.href, router: request.headers['x-custom-router'],
+            requestedWith: request.headers['x-requested-with'] });
+          if (switchDuringRead) {
+            await page.Runtime.evaluate({ expression: `window.baseConfig.currentBrandId = "${nextBrandId}"` });
+          }
+          await page.Fetch.fulfillRequest({ requestId, responseCode, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify(brandFailure ?? { errCode: 0, data: rows })).toString('base64'),
+          });
+        } else if (url.origin === origin && url.pathname === '/api/ecapi' &&
+            url.searchParams.get('path') === '/quick/v1/asset/customerPropertyTrend') {
+          klineRequests.push({ method: request.method, url: url.href, router: request.headers['x-custom-router'],
+            requestedWith: request.headers['x-requested-with'] });
+          const { result } = await page.Runtime.evaluate({ expression: 'window.fixtureKlineResponse', returnByValue: true });
+          if (changeKlineDateDuringRead) {
+            await page.Runtime.evaluate({ expression: 'window.fixtureTrend.props.date = "20261117"' });
+          }
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify(assetFailure ?? { errCode: 0, data: result.value })).toString('base64'),
+          });
+        } else if (url.origin === origin && url.pathname === '/api/ecapi' &&
+            url.searchParams.get('path') === '/quick/v1/asset/cateCustomerList') {
+          categoryRequests.push({ method: request.method, url: url.href, router: request.headers['x-custom-router'],
+            requestedWith: request.headers['x-requested-with'] });
+          const expression = staleCategorySearch && url.searchParams.get('cateName') === staleCategorySearch
+            ? 'window.fixtureCategoryRows' : 'window.fixtureCategoryResponse';
+          const { result } = await page.Runtime.evaluate({ expression, returnByValue: true });
+          if (changeCategoryDateDuringRead) {
+            await page.Runtime.evaluate({ expression: 'window.fixtureCategories.props.date = "20261117"' });
+          }
+          if (changeCategorySearchDuringRead) {
+            changeCategorySearchDuringRead = false;
+            await page.Runtime.evaluate({ awaitPromise: true, expression: `(async () => {
+              const response = await fetch('/api/ecapi?path=/quick/v1/asset/cateCustomerList&date=20261118&cateName=纸伞');
+              window.setFixtureCategoryRows((await response.json()).data);
+            })()` });
+          }
+          await page.Fetch.fulfillRequest({ requestId, responseCode: categoryResponseCode,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify(assetFailure ?? { errCode: 0, data: result.value })).toString('base64'),
+          });
+        } else if (url.origin === origin && url.pathname === '/api/ecapi' &&
+            url.searchParams.get('path') === '/quick/v1/asset/customerOverviewByCate') {
+          categoryDetailRequests.push({ method: request.method, url: url.href, router: request.headers['x-custom-router'],
+            requestedWith: request.headers['x-requested-with'] });
+          const { result } = await page.Runtime.evaluate({ expression: 'window.fixtureCategoryDetailResponse', returnByValue: true });
+          if (changeCategoryLegendDuringRead) {
+            await page.Runtime.evaluate({ expression: 'window.fixtureCategoryOption.legend[0].selected.Benchmark = false' });
+          }
+          await page.Fetch.fulfillRequest({ requestId, responseCode: categoryDetailResponseCode,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify(categoryDetailError ?? { errCode: 0, data: result.value })).toString('base64'),
+          });
+        } else if (url.origin === origin && url.pathname === '/api/ecapi' &&
+            ['/asset/cate/volumes', '/asset/cate/overlap'].includes(url.searchParams.get('path') ?? '')) {
+          const overlap = url.searchParams.get('path') === '/asset/cate/overlap';
+          categoryChartRequests.push({ method: request.method, url: url.href, router: request.headers['x-custom-router'],
+            requestedWith: request.headers['x-requested-with'] });
+          const { result } = await page.Runtime.evaluate({
+            expression: overlap ? 'window.fixtureOverlapReply' : 'window.fixtureVolumeReply', returnByValue: true,
+          });
+          if (overlap && changeOverlapDuringRead) {
+            await page.Runtime.evaluate({ expression: 'window.setFixtureOverlap(window.fixtureVolumeRows[1].cateName, window.fixtureOverlapRows)' });
+          }
+          const payload = (overlap && overlapReplyBody) || JSON.stringify((overlap && overlapError) || { errCode: 0, data: result.value });
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(payload).toString('base64'),
+          });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/assetOverview` });
+      await loaded;
+      await mcp.connect(transport);
+      expect(resultCode(await list())).toBe('SESSION_REQUIRED');
+      expect(resultCode(await cards())).toBe('SESSION_REQUIRED');
+      expect(resultCode(await trend())).toBe('SESSION_REQUIRED');
+      expect(resultCode(await kline())).toBe('SESSION_REQUIRED');
+      expect(resultCode(await categories())).toBe('SESSION_REQUIRED');
+      expect(resultCode(await categoryDetail())).toBe('SESSION_REQUIRED');
+      expect(resultCode(await categoryChart('overlap'))).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await register())).toMatchObject({ success: true, accountId: account });
+      const saved = JSON.parse(await fs.readFile(path.join(dataDir, 'cookies', 'taobao_databank', `${account}.json`), 'utf-8'));
+      expect(saved).toMatchObject({ accountId: account, brandId, pageOrigin: origin, authSource: 'merchant_platform_login',
+        cookies: expect.arrayContaining([
+          expect.objectContaining({ name: pathCookie.name, path: pathCookie.path, value: pathSecret }),
+          expect.objectContaining({ name: assetCookie.name, path: assetCookie.path, value: numericSecret }),
+        ]),
+      });
+
+      const generic = () => call('taobao_databank_read_current_report');
+      expect((await generic()).structuredContent).toMatchObject({ ...scope, status: 'results', report_title: '消费者资产',
+        columns: ['消费者人数'], rows: [['2,345']] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#fixture-brand-report').dataset.reportBrandId = '${nextBrandId}'` });
+      expect(resultCode(await generic())).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: "document.querySelector('#fixture-brand-report').removeAttribute('data-report-brand-id')" });
+      expect((await generic()).structuredContent).toMatchObject({ ...scope, status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#fixture-brand-report').dataset.reportBrandId = '${brandId}'` });
+
+      const listed = await list();
+      expect(listed.structuredContent).toEqual({ ...scope, brands: [
+        { brand_id: brandId, brand_name: '红伞 [redacted]', status_code: 0 },
+        { brand_id: nextBrandId, brand_name: '蓝伞', status_code: 1 },
+      ] });
+      expect(JSON.stringify(listed)).not.toContain(pathSecret);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({ method: 'GET', router: 'databank-assetOverview', requestedWith: 'XMLHttpRequest' });
+      expect(Object.fromEntries(new URL(requests[0].url).searchParams)).toEqual({
+        path: '/api/v1/user/getBrandsV2', containDisable: 'true', pageSize: '9999', pageNum: '1',
+      });
+      rows = [{ ...statuses[0], brandName: '\\u0066' + pathSecret.slice(1) }, statuses[1]];
+      const protectedBrands = await list();
+      expect(protectedBrands.structuredContent).toMatchObject({ brands: [{ brand_name: null }, { brand_name: '蓝伞' }] });
+      expect(JSON.stringify(protectedBrands)).not.toContain(pathSecret.slice(1));
+      rows = statuses;
+      const confirmedBrandRequests = requests.length;
+      const report = await cards();
+      expect(report.structuredContent).toEqual({ ...scope, status: 'results', selected_date: '2026-11-14',
+        consumer_assets: 2345, awareness: 0, interest: '1.2万', purchase: null, loyalty: null,
+      });
+      expect(JSON.stringify(report)).not.toContain(pathSecret);
+      expect((await call('taobao_databank_read_current_report')).structuredContent).toMatchObject({
+        platform: 'taobao_databank', store_id: null, status: 'results', columns: ['消费者人数'], rows: [['2,345']],
+      });
+      await page.Runtime.evaluate({ awaitPromise: true, expression: `(async () => {
+        const response = await fetch('/api/ecapi?path=/quick/v1/asset/cateCustomerList&date=20261118');
+        window.setFixtureCategoryRows((await response.json()).data);
+      })()` });
+      const detailId = '9007199254740999';
+      expect((await categoryDetail('72')).structuredContent).toMatchObject({ status: 'unrecognized', category_id: null, trend: null });
+      expect(categoryDetailRequests).toHaveLength(0);
+      const opened = await categoryDetail(detailId);
+      const expectedOverview = [
+        { metric: 'week_over_week_growth_rate', own_value: -0.05, benchmark_value: 0.03 },
+        { metric: 'unpurchased_to_purchased_ratio', own_value: 3.57, benchmark_value: 4.85 },
+        { metric: 'weekly_relationship_deepening_rate', own_value: null, benchmark_value: 0.0045 },
+      ];
+      expect(opened.structuredContent).toEqual({ ...scope, status: 'results', report_date: '2026-11-18', category_id: detailId,
+        category_path: '家居 -> 雨伞', benchmark_scope: 'same_industry_top5_average', overview: expectedOverview,
+        trend: { metric: 'weekly_relationship_deepening_rate', own_visible: true, benchmark_visible: true,
+          start_date: '2026-11-16', end_date: '2026-11-18',
+          points: [{ date: '2026-11-16', own_value: 0, benchmark_value: 0.021 },
+            { date: '2026-11-18', own_value: null, benchmark_value: 0.0045 }] },
+      });
+      expect(categoryDetailRequests[0]).toMatchObject({ method: 'GET', router: 'databank-assetOverview', requestedWith: 'XMLHttpRequest' });
+      expect(Object.fromEntries(new URL(categoryDetailRequests[0].url).searchParams)).toEqual({
+        path: '/quick/v1/asset/customerOverviewByCate', date: '20261118', cateId: detailId,
+      });
+      changeCategoryLegendDuringRead = true;
+      expect((await categoryDetail()).structuredContent).toMatchObject({ status: 'unrecognized', overview: [], trend: null });
+      changeCategoryLegendDuringRead = false;
+      expect((await categoryDetail()).structuredContent).toMatchObject({
+        overview: expectedOverview, trend: { own_visible: true, benchmark_visible: false, points: [
+          { date: '2026-11-16', own_value: 0, benchmark_value: null },
+          { date: '2026-11-18', own_value: null, benchmark_value: null },
+        ] },
+      });
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryOption.legend[0].selected = { '自有品牌': false }` });
+      expect((await categoryDetail()).structuredContent).toMatchObject({
+        overview: expectedOverview, trend: { own_visible: false, benchmark_visible: true, points: [
+          { date: '2026-11-16', own_value: null, benchmark_value: 0.021 },
+          { date: '2026-11-18', own_value: null, benchmark_value: 0.0045 },
+        ] },
+      });
+      await page.Runtime.evaluate({ expression: `window.refreshFixtureCategoryChart('消费者价值预测')` });
+      expect((await categoryDetail()).structuredContent).toMatchObject({
+        overview: expectedOverview, trend: { metric: 'predicted_consumer_value', own_visible: true, benchmark_visible: false,
+          start_date: '2026-11-15', end_date: '2026-11-18',
+          points: [{ date: '2026-11-15', own_value: null, benchmark_value: null },
+            { date: '2026-11-16', own_value: 56, benchmark_value: null },
+            { date: '2026-11-18', own_value: 45, benchmark_value: null }] },
+      });
+      await page.Runtime.evaluate({ expression: `window.fixtureForecastBenchmark = structuredClone(window.fixtureCategoryDetailRaw);
+        for (const point of window.fixtureForecastBenchmark.trend) delete point.customerProperty;
+        window.setFixtureCategoryDetail(window.fixtureForecastBenchmark);
+        window.fixtureCategoryDetailResponse = structuredClone(window.fixtureForecastBenchmark)` });
+      expect((await categoryDetail()).structuredContent).toMatchObject({
+        trend: { metric: 'predicted_consumer_value', benchmark_visible: true, points: [
+          { date: '2026-11-15', own_value: null, benchmark_value: null },
+          { date: '2026-11-16', own_value: null, benchmark_value: 7766 },
+          { date: '2026-11-18', own_value: null, benchmark_value: 6655 },
+        ] },
+      });
+      await page.Runtime.evaluate({ expression: `window.setFixtureCategoryDetail(window.fixtureCategoryDetailRaw);
+        window.fixtureCategoryDetailResponse = structuredClone(window.fixtureCategoryDetailRaw)` });
+      await page.Runtime.evaluate({ expression: 'window.fixtureCategoryDetailResponse.trend[1].customerProperty = 53' });
+      expect((await categoryDetail()).structuredContent).toMatchObject({ status: 'unrecognized', overview: [], trend: null });
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryDetailResponse = structuredClone(window.fixtureCategoryDetailRaw);
+        window.fixtureCategoryDetail.props.centerText[1] = '另一个类目'` });
+      const beforeWrongDetail = categoryDetailRequests.length;
+      expect((await categoryDetail()).structuredContent).toMatchObject({ status: 'unrecognized', category_id: null });
+      expect(categoryDetailRequests).toHaveLength(beforeWrongDetail);
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryDetailResponse = { trend: [{ thedate: 20261118 }] };
+        window.setFixtureCategoryDetail(window.fixtureCategoryDetailResponse);
+        window.refreshFixtureCategoryChart('关系周加深率')` });
+      expect((await categoryDetail()).structuredContent).toMatchObject({ status: 'results', overview: [],
+        trend: { metric: 'weekly_relationship_deepening_rate', own_visible: true, benchmark_visible: true,
+          start_date: '2026-11-18', end_date: '2026-11-18',
+          points: [{ date: '2026-11-18', own_value: null, benchmark_value: null }] },
+      });
+      await page.Runtime.evaluate({ expression: `window.refreshFixtureCategoryChart('消费者价值预测')` });
+      expect((await categoryDetail()).structuredContent).toMatchObject({ status: 'empty', overview: [],
+        trend: { metric: 'predicted_consumer_value', own_visible: false, benchmark_visible: false,
+          start_date: null, end_date: null, points: [] },
+      });
+      await page.Runtime.evaluate({ expression: 'window.fixtureCategoryDetailResponse = structuredClone(window.fixtureCategoryDetailRaw)' });
+      await page.Runtime.evaluate({ expression: 'window.setFixtureCategoryDetail(window.fixtureCategoryDetailRaw)' });
+      categoryDetailResponseCode = 403;
+      expect(resultCode(await categoryDetail())).toBe('PERMISSION_DENIED');
+      categoryDetailResponseCode = 200;
+      categoryDetailError = { errCode: 302 };
+      expect(resultCode(await categoryDetail())).toBe('AUTH_UNVERIFIED');
+      categoryDetailError = { errCode: 302, errMsg: '登录已失效，请重新登录' };
+      expect(resultCode(await categoryDetail())).toBe('AUTH_EXPIRED');
+      categoryDetailError = { errCode: 403, errMsg: '品牌数据访问权限不足' };
+      expect(resultCode(await categoryDetail())).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: `window.setFixtureCategoryDetail({});
+        for (const report of ['currentDayConsumerHealthState', 'consumerHealthState']) {
+          const view = window.fixtureCategoryDetail.props[report];
+          view.errCode = 403;
+          view.errMsg = '品牌数据访问权限不足';
+        }` });
+      expect(resultCode(await categoryDetail())).toBe('PERMISSION_DENIED');
+      categoryDetailError = { errCode: 400, errMsg: '请完成安全验证' };
+      expect(resultCode(await categoryDetail())).toBe('PLATFORM_VERIFICATION');
+      categoryDetailError = undefined;
+      expect((await categoryDetail()).structuredContent).toMatchObject({ status: 'unrecognized', overview: [], trend: null });
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryDetailResponse = { trend: [
+          { thedate: 20260230, customerProperty: 17 }
+        ] };
+        window.setFixtureCategoryDetail(window.fixtureCategoryDetailResponse)` });
+      expect(resultCode(await categoryDetail())).toBe('PAGE_READ_FAILED');
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryDetailResponse = structuredClone(window.fixtureCategoryDetailRaw);
+        window.setFixtureCategoryDetail(window.fixtureCategoryDetailRaw)` });
+      const expectedChart = { ...scope, status: 'results', report_date: '2026-11-18', page: 1, page_size: 2,
+        total_count: 3, has_more: true };
+      expect((await categoryChart('volumes', { page_size: 2 })).structuredContent).toEqual({
+        ...expectedChart, rows: [
+          { category_id: detailId, category_path: '家居 -> 雨伞', consumer_assets: 2345 },
+          { category_id: '72', category_path: '办公 -> 文具', consumer_assets: 0 },
+        ],
+      });
+      expect((await categoryChart('volumes', { page: 2, page_size: 2 })).structuredContent).toEqual({
+        ...expectedChart, page: 2, has_more: false,
+        rows: [{ category_id: '73', category_path: '箱包 -> 通勤包', consumer_assets: null }],
+      });
+      await page.Runtime.evaluate({ expression: 'window.fixtureVolumeOption.series[0].data[0].value = 1877' });
+      expect((await categoryChart('volumes')).structuredContent).toMatchObject({ status: 'unrecognized', rows: [], total_count: null });
+      await page.Runtime.evaluate({ expression: 'window.setFixtureVolume(window.fixtureVolumeRows)' });
+      const beforeWrongCategory = categoryChartRequests.length;
+      expect((await categoryChart('overlap', { category_id: '72' })).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      expect(categoryChartRequests).toHaveLength(beforeWrongCategory);
+      const overlapScope = { selected_category_id: detailId, selected_category_path: '家居 -> 雨伞',
+        overlap_basis: 'selected_category_active_consumers' };
+      expect((await categoryChart('overlap', { category_id: detailId, page_size: 2 })).structuredContent).toEqual({
+        ...expectedChart, ...overlapScope, rows: [
+          { category_path: '办公 -> 文具', overlap_rate: 0.1567 },
+          { category_path: '箱包 -> 通勤包', overlap_rate: 0 },
+        ],
+      });
+      const chartRequests = categoryChartRequests.slice(-2);
+      expect(chartRequests).toEqual(chartRequests.map(request => ({ ...request, method: 'GET',
+        router: 'databank-assetOverview', requestedWith: 'XMLHttpRequest' })));
+      expect(chartRequests.map(row => Object.fromEntries(new URL(row.url).searchParams))).toEqual([
+        { path: '/asset/cate/volumes', thedate: '20261118' },
+        { path: '/asset/cate/overlap', thedate: '20261118', cateId: detailId },
+      ]);
+      expect((await categoryChart('overlap', { page: 2, page_size: 2 })).structuredContent).toEqual({
+        ...expectedChart, ...overlapScope, page: 2, has_more: false,
+        rows: [{ category_path: '服装 -> 雨衣 [redacted]', overlap_rate: null }],
+      });
+      await page.Runtime.evaluate({ expression: `window.fixtureOverlapReply = [
+          { cate2Name: '办公 -> 文具', customerOverlapRatio: 1.00001 },
+          { cate2Name: '箱包 -> 通勤包', customerOverlapRatio: -0.00001 },
+          { cate2Name: '精度上界', customerOverlapRatio: '1.00000000000000001' },
+          { cate2Name: '精度下界', customerOverlapRatio: '-1e-999' },
+          { cate2Name: '有效上界', customerOverlapRatio: '100e-2' }
+        ];
+        window.setFixtureOverlap(window.fixtureVolumeRows[0].cateName, window.fixtureOverlapReply)` });
+      expect((await categoryChart('overlap')).structuredContent).toMatchObject({ rows: [
+        { category_path: '办公 -> 文具', overlap_rate: null }, { category_path: '箱包 -> 通勤包', overlap_rate: null },
+        { category_path: '精度上界', overlap_rate: null }, { category_path: '精度下界', overlap_rate: null },
+        { category_path: '有效上界', overlap_rate: 1 },
+      ] });
+      overlapReplyBody = `{"errCode":0,"data":[
+        {"cate2Name":"精度上界","customerOverlapRatio":1.00000000000000001},
+        {"cate2Name":"精度下界","customerOverlapRatio":-1e-999},
+        {"cate2Name":"有效上界","customerOverlapRatio":100e-2},
+        {"cate2Name":"有效下界","customerOverlapRatio":0},
+        {"cate2Name":"解析溢出","customerOverlapRatio":1e309},
+        {"cate2Name":"百分数溢出","customerOverlapRatio":1e308}
+      ]}`;
+      await page.Runtime.evaluate({ expression: `window.setFixtureOverlap(window.fixtureVolumeRows[0].cateName,
+        JSON.parse(${JSON.stringify(overlapReplyBody)}).data)` });
+      expect((await categoryChart('overlap')).structuredContent).toMatchObject({ rows: [
+        { category_path: '精度上界', overlap_rate: null }, { category_path: '精度下界', overlap_rate: null },
+        { category_path: '有效上界', overlap_rate: 1 }, { category_path: '有效下界', overlap_rate: 0 },
+        { category_path: '解析溢出', overlap_rate: null }, { category_path: '百分数溢出', overlap_rate: null },
+      ] });
+      overlapReplyBody = undefined;
+      await page.Runtime.evaluate({ expression: `window.fixtureOverlapReply = structuredClone(window.fixtureOverlapRows);
+        window.setFixtureOverlap(window.fixtureVolumeRows[0].cateName, window.fixtureOverlapRows)` });
+      await page.Runtime.evaluate({ expression: 'document.querySelector("#fixtureCategoryMarket .item-value").textContent = "99.99%"' });
+      expect((await categoryChart('overlap')).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: 'window.setFixtureOverlap(window.fixtureVolumeRows[0].cateName, window.fixtureOverlapRows)' });
+      changeOverlapDuringRead = true;
+      expect((await categoryChart('overlap')).structuredContent).toMatchObject({ status: 'unrecognized', selected_category_id: null, rows: [] });
+      changeOverlapDuringRead = false;
+      expect((await categoryChart('overlap', { category_id: '72' })).structuredContent)
+        .toMatchObject({ status: 'results', selected_category_id: '72' });
+      expect(new URL(categoryChartRequests.at(-1)!.url).searchParams.get('cateId')).toBe('72');
+      await page.Runtime.evaluate({ expression: `window.fixtureVolumeReply = structuredClone(window.fixtureVolumeRows);
+        window.fixtureVolumeReply[0].cateName = window.fixtureVolumeReply[1].cateName;
+        window.setFixtureVolume(window.fixtureVolumeReply)` });
+      const beforeAmbiguousCategory = categoryChartRequests.length;
+      expect((await categoryChart('overlap')).structuredContent).toMatchObject({ status: 'unrecognized', selected_category_id: null, rows: [] });
+      expect(categoryChartRequests.slice(beforeAmbiguousCategory).map(row => new URL(row.url).searchParams.get('path')))
+        .toEqual(['/asset/cate/volumes']);
+      await page.Runtime.evaluate({ expression: `window.fixtureVolumeReply = structuredClone(window.fixtureVolumeRows);
+        window.setFixtureVolume(window.fixtureVolumeRows)` });
+      overlapError = { errCode: 403, errMsg: '当前品牌报表权限不足' };
+      expect(resultCode(await categoryChart('overlap'))).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: 'window.setFixtureOverlap(undefined, [], 403, "当前品牌报表权限不足")' });
+      expect(resultCode(await categoryChart('overlap'))).toBe('PERMISSION_DENIED');
+      const beforeFailedSelection = categoryChartRequests.length;
+      expect(resultCode(await categoryChart('overlap', { category_id: '72' }))).toBe('PERMISSION_DENIED');
+      expect(categoryChartRequests).toHaveLength(beforeFailedSelection);
+      await page.Runtime.evaluate({ expression: 'window.setFixtureOverlap(undefined, [], 302)' });
+      expect(resultCode(await categoryChart('overlap', { category_id: '72' }))).toBe('AUTH_UNVERIFIED');
+      overlapError = undefined;
+      await page.Runtime.evaluate({ expression: `window.fixtureVolumeReply = window.fixtureVolumeRows.slice(0, 1);
+        window.fixtureOverlapReply = [];
+        window.setFixtureVolume(window.fixtureVolumeReply);
+        window.setFixtureOverlap(window.fixtureVolumeReply[0].cateName, [])` });
+      expect((await categoryChart('overlap', { category_id: detailId })).structuredContent).toMatchObject({
+        ...overlapScope, status: 'empty', total_count: 0, has_more: false, rows: [],
+      });
+      await page.Runtime.evaluate({ expression: `
+        window.setFixtureOverlap(undefined, [], -2, '暂无数据')` });
+      expect((await categoryChart('overlap')).structuredContent).toMatchObject({
+        ...overlapScope, status: 'empty', total_count: 0, has_more: false, rows: [],
+      });
+      overlapReplyBody = '{"errCode":-2,"errMsg":"暂无数据"}';
+      await page.Runtime.evaluate({ expression: 'window.setFixtureOverlap(undefined, [], -2, "暂无数据【TraceId：fixture】")' });
+      expect((await categoryChart('overlap', { category_id: detailId })).structuredContent).toMatchObject({
+        ...overlapScope, status: 'empty', total_count: 0, rows: [],
+      });
+      overlapReplyBody = undefined;
+      await page.Runtime.evaluate({ expression: 'window.setFixtureOverlap(undefined, [], 403, "当前品牌报表权限不足")' });
+      const beforeSingleFailure = categoryChartRequests.length;
+      expect(resultCode(await categoryChart('overlap', { category_id: detailId }))).toBe('PERMISSION_DENIED');
+      expect(categoryChartRequests).toHaveLength(beforeSingleFailure);
+      await page.Runtime.evaluate({ expression: `window.setFixtureVolume([]);
+        window.fixtureMarket.props.consumerSummationState.errCode = 403;
+        window.fixtureMarket.props.consumerSummationState.errMsg = '当前品牌报表权限不足'` });
+      expect(resultCode(await categoryChart('volumes'))).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: `window.setFixtureVolume([]);
+        window.setFixtureOverlap(undefined, []);
+        window.fixtureMarket.props.consumerSummationState.data = Array(4097).fill({ name: '过多类目', cateId: 72, value: 3 });
+        void 0` });
+      const beforeTooLarge = categoryChartRequests.length;
+      expect(resultCode(await categoryChart('overlap', { category_id: '72' }))).toBe('PAGE_RESULT_TOO_LARGE');
+      expect(resultCode(await categoryChart('volumes'))).toBe('PAGE_RESULT_TOO_LARGE');
+      expect(categoryChartRequests).toHaveLength(beforeTooLarge);
+      await page.Runtime.evaluate({ expression: `window.fixtureVolumeReply = structuredClone(window.fixtureVolumeRows);
+        window.setFixtureVolume(window.fixtureVolumeRows);
+        window.setFixtureOverlap(window.fixtureVolumeRows[0].cateName, []);
+        window.fixtureMarket.props.consumerContactRatioState.data = Array(4097).fill({ name: '过多类目', value: '0.00' });
+        void 0` });
+      expect(resultCode(await categoryChart('overlap', { category_id: '72' }))).toBe('PAGE_RESULT_TOO_LARGE');
+      expect(categoryChartRequests).toHaveLength(beforeTooLarge);
+      await page.Runtime.evaluate({ expression: `window.fixtureVolumeReply = [];
+        window.setFixtureVolume([]);
+        window.setFixtureOverlap(undefined, [], -2, '暂无数据')` });
+      expect((await categoryChart('volumes')).structuredContent).toMatchObject({ status: 'empty', total_count: 0, rows: [] });
+      const beforeEmptyChart = categoryChartRequests.length;
+      expect((await categoryChart('overlap')).structuredContent).toMatchObject({
+        status: 'empty', selected_category_id: null, selected_category_path: null, total_count: 0, rows: [],
+      });
+      expect(categoryChartRequests).toHaveLength(beforeEmptyChart + 1);
+      expect(new URL(categoryChartRequests.at(-1)!.url).searchParams.get('path')).toBe('/asset/cate/volumes');
+      const firstCategoryPage = await categories({ page_size: 1 });
+      expect(firstCategoryPage.structuredContent).toEqual({ ...scope, status: 'results',
+        report_date: '2026-11-18', verified_category_search: '', page: 1, page_size: 1, total_count: 2, has_more: true,
+        rows: [{ category_id: '9007199254740999', category_path: '家居 -> 雨伞', consumer_assets: 2345,
+          week_over_week_growth_rate: -0.05, unpurchased_to_purchased_ratio: 3.57, weekly_relationship_deepening_rate: 0.0045 }],
+      });
+      expect(categoryRequests.at(-1)).toMatchObject({ method: 'GET', router: 'databank-assetOverview', requestedWith: 'XMLHttpRequest' });
+      expect(Object.fromEntries(new URL(categoryRequests.at(-1)!.url).searchParams)).toEqual({
+        path: '/quick/v1/asset/cateCustomerList', date: '20261118',
+      });
+      const secondCategoryPage = await categories({ page: 2, page_size: 1 });
+      expect(secondCategoryPage.structuredContent).toMatchObject({ page: 2, total_count: 2, has_more: false,
+        rows: [{ category_id: '72', category_path: '办公 -> 文具 [redacted]', consumer_assets: null,
+          week_over_week_growth_rate: 0, unpurchased_to_purchased_ratio: null, weekly_relationship_deepening_rate: null }],
+      });
+      expect(JSON.stringify(secondCategoryPage)).not.toContain(pathSecret);
+      expect((await categories({ page: 3, page_size: 1 })).structuredContent)
+        .toMatchObject({ page: 3, status: 'empty', total_count: 2, has_more: false, rows: [] });
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryDisplay = structuredClone(window.fixtureCategoryRows);
+        window.fixtureCategoryDisplay[0].customerVolume = '1,000 人';
+        window.setFixtureCategoryRows(window.fixtureCategoryDisplay);
+        window.fixtureCategoryResponse = structuredClone(window.fixtureCategoryDisplay);
+        window.fixtureCategoryResponse[0].customerVolume = '2,000 人'` });
+      expect((await categories()).structuredContent)
+        .toMatchObject({ status: 'unrecognized', verified_category_search: null, rows: [] });
+      await page.Runtime.evaluate({ expression: 'window.fixtureCategoryResponse = structuredClone(window.fixtureCategoryDisplay)' });
+      const categoryCountText = await categories({ page_size: 1 });
+      expect(categoryCountText.structuredContent).toMatchObject({ status: 'results', rows: [{ consumer_assets: 1000 }] });
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryDisplay[0].cateName = '甲'.repeat(241) + '伞';
+        window.setFixtureCategoryRows(window.fixtureCategoryDisplay);
+        window.fixtureCategoryResponse[0].cateName = '甲'.repeat(241) + '椅'` });
+      expect((await categories()).structuredContent)
+        .toMatchObject({ status: 'unrecognized', verified_category_search: null, rows: [] });
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryDisplay[0].cateName = '家居 -> 雨伞';
+        window.fixtureCategoryDisplay[0].customerStructure = '0034';
+        window.fixtureCategoryDisplay[0].customerGrowthRate = '0.023';
+        window.setFixtureCategoryRows(window.fixtureCategoryDisplay);
+        window.fixtureCategoryResponse = structuredClone(window.fixtureCategoryDisplay)` });
+      expect((await categories({ page_size: 1 })).structuredContent)
+        .toMatchObject({ status: 'results', rows: [{ unpurchased_to_purchased_ratio: null, week_over_week_growth_rate: null }] });
+      await page.Runtime.evaluate({ expression: `window.fixtureCategoryResponse = structuredClone(window.fixtureCategoryRows);
+        window.setFixtureCategoryRows(window.fixtureCategoryRows)` });
+      const beforeUnrenderedRows = categoryRequests.length;
+      await page.Runtime.evaluate({ expression: `window.fixtureCategories.state.categoryListDataSource = [];
+        window.fixtureCategories.state.isShowPagination = false` });
+      expect((await categories()).structuredContent).toMatchObject({ status: 'unrecognized', report_date: null, rows: [] });
+      expect(categoryRequests).toHaveLength(beforeUnrenderedRows);
+      await page.Runtime.evaluate({ expression: 'window.setFixtureCategoryRows(window.fixtureCategoryRows)' });
+      await page.Runtime.evaluate({ expression: `document.querySelector('input[placeholder="二级类目搜索"]').value = '雨伞 &'` });
+      expect((await categories()).structuredContent).toMatchObject({ status: 'results', verified_category_search: '', total_count: 2 });
+      expect(new URL(categoryRequests.at(-1)!.url).searchParams.has('cateName')).toBe(false);
+      await page.Runtime.evaluate({ awaitPromise: true, expression: `(async () => {
+        window.fixtureCategoryResponse = [window.fixtureCategoryRows[0]];
+        const response = await fetch('/api/ecapi?path=/quick/v1/asset/cateCustomerList&date=20261118&cateName=雨伞');
+        const payload = await response.json();
+        window.setFixtureCategoryRows(payload.data);
+      })()` });
+      expect((await categories()).structuredContent).toMatchObject({ status: 'results', verified_category_search: '雨伞', total_count: 1 });
+      expect(new URL(categoryRequests.at(-1)!.url).searchParams.get('cateName')).toBe('雨伞');
+      await page.Runtime.evaluate({ expression: 'window.fixtureCategoryResponse = window.fixtureCategoryRows' });
+      expect((await categories({ category_search: '另一个词' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', verified_category_search: null, rows: [] });
+      expect(new URL(categoryRequests.at(-1)!.url).searchParams.get('cateName')).toBe('另一个词');
+      expect((await categories()).structuredContent).toMatchObject({ status: 'unrecognized', report_date: null, rows: [] });
+      await page.Runtime.evaluate({ expression: 'window.fixtureCategoryResponse = [window.fixtureCategoryRows[0]]' });
+      changeCategorySearchDuringRead = true;
+      expect((await categories()).structuredContent).toMatchObject({ status: 'unrecognized', report_date: null, rows: [] });
+      expect((await categories()).structuredContent).toMatchObject({ status: 'results', verified_category_search: '纸伞', total_count: 1 });
+      const lostSearch = await page.Runtime.evaluate({ awaitPromise: true, returnByValue: true, expression: `(async () => {
+        performance.setResourceTimingBufferSize(performance.getEntriesByType('resource').length);
+        const response = await fetch('/api/ecapi?path=/quick/v1/asset/cateCustomerList&date=20261118&cateName=晴雨伞');
+        window.setFixtureCategoryRows((await response.json()).data);
+        return !performance.getEntriesByType('resource').some(entry => new URL(entry.name).searchParams.get('cateName') === '晴雨伞');
+      })()` });
+      expect(lostSearch.result.value).toBe(true);
+      const equivalentCategoryPage = await categories();
+      expect(equivalentCategoryPage.structuredContent)
+        .toMatchObject({ status: 'results', verified_category_search: '纸伞', total_count: 1 });
+      expect(equivalentCategoryPage.structuredContent).not.toHaveProperty('category_search');
+      staleCategorySearch = '纸伞';
+      expect((await categories()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      expect((await categories({ category_search: '晴雨伞' })).structuredContent)
+        .toMatchObject({ status: 'results', verified_category_search: '晴雨伞', total_count: 1 });
+      staleCategorySearch = '';
+      await page.Runtime.evaluate({ expression: 'performance.setResourceTimingBufferSize(250)' });
+      changeCategoryDateDuringRead = true;
+      expect((await categories()).structuredContent).toMatchObject({ status: 'unrecognized', report_date: null, rows: [] });
+      changeCategoryDateDuringRead = false;
+      await page.Runtime.evaluate({ expression: `window.fixtureCategories.props.date = '20261119';
+        window.fixtureCategoryResponse = [];
+        window.setFixtureCategoryRows([])` });
+      expect((await categories()).structuredContent).toMatchObject({ status: 'empty', report_date: '2026-11-19', total_count: 0,
+        has_more: false, rows: [] });
+      categoryResponseCode = 500;
+      expect((await categories()).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      categoryResponseCode = 403;
+      expect(resultCode(await categories())).toBe('PERMISSION_DENIED');
+      categoryResponseCode = 401;
+      expect(resultCode(await categories())).toBe('AUTH_EXPIRED');
+      categoryResponseCode = 200;
+      assetFailure = { errCode: 477021001003, errMsg: '无权限' };
+      expect(resultCode(await categories())).toBe('PERMISSION_DENIED');
+      assetFailure = verificationReply;
+      changeCategoryDateDuringRead = true;
+      expect(resultCode(await categories())).toBe('PLATFORM_VERIFICATION');
+      changeCategoryDateDuringRead = false;
+      assetFailure = undefined;
+      await page.Runtime.evaluate({ expression: "window.fixtureCategories.props.date = '20261119'" });
+      const checkedCategoryRequestCount = categoryRequests.length;
+      expect((await categories({ category_search: pathSecret })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', verified_category_search: null, rows: [] });
+      expect((await categories({ category_search: String.fromCharCode(0xd800) })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', verified_category_search: null, rows: [] });
+      expect(categoryRequests).toHaveLength(checkedCategoryRequestCount);
+      expect((await categories({ category_search: '雨伞 &' })).structuredContent)
+        .toMatchObject({ status: 'empty', verified_category_search: '雨伞 &', rows: [] });
+      expect(new URL(categoryRequests.at(-1)!.url).searchParams.get('cateName')).toBe('雨伞 &');
+      expect((await categories()).structuredContent).toMatchObject({ status: 'empty', verified_category_search: '', rows: [] });
+      expect(new URL(categoryRequests.at(-1)!.url).searchParams.has('cateName')).toBe(false);
+      await page.Runtime.evaluate({ expression: `document.querySelector('input').value = '2026-11-20';
+        window.fixtureTrend.props.date = '20261120'` });
+      const trendReport = await trend();
+      expect(trendReport.structuredContent).toEqual({ ...scope, status: 'results',
+        start_date: '2026-11-13', end_date: '2026-11-14',
+        points: [
+          { date: '2026-11-13', consumer_assets: null, predicted_consumer_value: null, asset_benchmark_rate: 0,
+            week_over_week_growth_rate: null, unpurchased_to_purchased_ratio: null, weekly_relationship_deepening_rate: null,
+            predicted_value_moving_average_60_days: 4.55 },
+          { date: '2026-11-14', consumer_assets: 0, predicted_consumer_value: 2.55, asset_benchmark_rate: 0.035,
+            week_over_week_growth_rate: -0.05, unpurchased_to_purchased_ratio: 3.5, weekly_relationship_deepening_rate: 0.003,
+            predicted_value_moving_average_60_days: 0 },
+        ],
+      });
+      expect(JSON.stringify(trendReport)).not.toContain(pathSecret);
+      const noPoints = { ...scope, start_date: null, end_date: null, points: [] };
+      const klineUnrecognized = { ...noPoints, granularity: null, status: 'unrecognized' };
+      expect((await kline()).structuredContent).toEqual(klineUnrecognized);
+      expect(klineRequests).toHaveLength(0);
+      await page.Runtime.evaluate({ expression: `document.querySelector('.kline___3UdmQ').hidden = false;
+        window.fixtureTrend.props.date = '20261118';
+        window.fixtureTrend.state.tipStatus = 'CUSTOMER_PROPERTY_WEEK_KLINE';
+        window.fixtureKline.props = { show: true, loading: false, kType: 'W', data: window.fixtureKlineRows }` });
+      expect((await trend()).structuredContent).toEqual({ ...noPoints, status: 'unrecognized' });
+      const weekly = await kline();
+      expect(weekly.structuredContent).toEqual({ ...scope, granularity: 'week', status: 'results',
+        start_date: '2026-11-04', end_date: '2026-11-18',
+        points: [
+          { chart_date: '2026-11-09', start_date: '2026-11-04', end_date: '2026-11-08',
+            opening_value: 0, closing_value: 4, low_value: 0, high_value: 5, predicted_value_moving_average_60_days: 0 },
+          { chart_date: '2026-11-19', start_date: '2026-11-16', end_date: '2026-11-18',
+            opening_value: 9, closing_value: 10.5, low_value: 4, high_value: null, predicted_value_moving_average_60_days: 6 },
+        ],
+      });
+      expect(JSON.stringify(weekly)).not.toContain(pathSecret);
+      expect(klineRequests).toHaveLength(1);
+      expect(klineRequests[0]).toMatchObject({ method: 'GET', router: 'databank-assetOverview', requestedWith: 'XMLHttpRequest' });
+      expect(Object.fromEntries(new URL(klineRequests[0].url).searchParams)).toEqual({
+        path: '/quick/v1/asset/customerPropertyTrend', date: '20261118', kType: 'W',
+      });
+      assetFailure = verificationReply;
+      expect(resultCode(await kline())).toBe('PLATFORM_VERIFICATION');
+      assetFailure = undefined;
+      await page.Runtime.evaluate({ expression: `window.fixtureTrend.props.date = '20261119';
+        window.fixtureKlineResponse[0].customerPropertyKLineValue.endDate = 20261119` });
+      expect((await kline()).structuredContent).toEqual(klineUnrecognized);
+      expect(new URL(klineRequests.at(-1)!.url).searchParams.get('date')).toBe('20261119');
+      await page.Runtime.evaluate({ expression: 'window.fixtureKline.props.data = structuredClone(window.fixtureKlineResponse)' });
+      changeKlineDateDuringRead = true;
+      expect((await kline()).structuredContent).toEqual(klineUnrecognized);
+      changeKlineDateDuringRead = false;
+      await page.Runtime.evaluate({ expression: `window.fixtureTrend.props.date = '20261119';
+        window.fixtureTrend.state.tipStatus = 'CUSTOMER_PROPERTY_MONTH_KLINE'` });
+      expect((await kline()).structuredContent).toEqual(klineUnrecognized);
+      await page.Runtime.evaluate({ expression: `window.fixtureKline.props = { show: true, loading: true, kType: 'M',
+        data: [{ thedate: 20261101, customerPropertyKLineValue: { startDate: 20261101, endDate: 20261119,
+          startDateValue: 3, endDateValue: 15.5, minValue: 2, maxValue: 21 }, customerPropertyStageAverageValue: 5 }] };
+        window.fixtureKlineResponse = structuredClone(window.fixtureKline.props.data)` });
+      expect((await kline()).structuredContent).toEqual(klineUnrecognized);
+      await page.Runtime.evaluate({ expression: 'window.fixtureKline.props.loading = false' });
+      expect((await kline()).structuredContent).toEqual({ ...scope, granularity: 'month', status: 'results',
+        start_date: '2026-11-01', end_date: '2026-11-19',
+        points: [{ chart_date: '2026-11-01', start_date: '2026-11-01', end_date: '2026-11-19',
+          opening_value: 3, closing_value: 15.5, low_value: 2, high_value: 21, predicted_value_moving_average_60_days: 5 }],
+      });
+      expect(new URL(klineRequests.at(-1)!.url).searchParams.get('kType')).toBe('M');
+      const verifiedKlineRequests = klineRequests.length;
+      await page.Runtime.evaluate({ expression: `window.fixtureTrend.state.tipStatus = 'CUSTOMER_PROPERTY_WEEK_KLINE'` });
+      expect((await kline()).structuredContent).toEqual(klineUnrecognized);
+      expect(klineRequests).toHaveLength(verifiedKlineRequests);
+      await page.Runtime.evaluate({ expression: `window.fixtureTrend.state.tipStatus = 'CUSTOMER_PROPERTY_MONTH_KLINE'` });
+      await page.Runtime.evaluate({ expression: `window.fixtureKline.props.errMsg = ${JSON.stringify(pathSecret)}` });
+      const chartError = await kline();
+      expect(chartError.structuredContent).toEqual(klineUnrecognized);
+      expect(JSON.stringify(chartError)).not.toContain(pathSecret);
+      await page.Runtime.evaluate({ expression: `delete window.fixtureKline.props.errMsg;
+        window.fixtureKline.props.data.push(structuredClone(window.fixtureKline.props.data[0]));
+        window.fixtureKlineResponse = structuredClone(window.fixtureKline.props.data)` });
+      expect(resultCode(await kline())).toBe('PAGE_READ_FAILED');
+      await page.Runtime.evaluate({ expression: `window.fixtureKline.props.data.pop();
+        window.fixtureKline.props.data[0].customerPropertyKLineValue.endDate = 20261031;
+        window.fixtureKlineResponse = structuredClone(window.fixtureKline.props.data)` });
+      expect(resultCode(await kline())).toBe('PAGE_READ_FAILED');
+      await page.Runtime.evaluate({ expression: `window.fixtureKline.props.data = [{ thedate: 20261101, customerPropertyKLineValue: null }];
+        window.fixtureKlineResponse = []` });
+      expect((await kline()).structuredContent).toEqual({ ...noPoints, granularity: 'month', status: 'empty' });
+      await page.Runtime.evaluate({ expression: 'window.fixtureKline.props.data = Array(4097)' });
+      expect(resultCode(await kline())).toBe('PAGE_RESULT_TOO_LARGE');
+      await page.Runtime.evaluate({ expression: `document.querySelector('.kline___3UdmQ').hidden = true;
+        window.fixtureTrend.state.tipStatus = 'CUSTOMER_PROPERTY_DAY_KLINE'` });
+      await page.Runtime.evaluate({ expression: 'window.fixtureTrend.props.data = []' });
+      expect((await trend()).structuredContent).toEqual({ ...noPoints, status: 'empty' });
+      await page.Runtime.evaluate({ expression: 'window.fixtureTrend.props.data = [{ thedate: 20260231 }]' });
+      expect(resultCode(await trend())).toBe('PAGE_READ_FAILED');
+      await page.Runtime.evaluate({ expression: 'window.fixtureTrend.props.data = [{ thedate: 20261114 }, { thedate: "2026-11-14" }]' });
+      expect(resultCode(await trend())).toBe('PAGE_READ_FAILED');
+      await page.Runtime.evaluate({ expression: 'window.fixtureTrend.props.data = Array(4097)' });
+      expect(resultCode(await trend())).toBe('PAGE_RESULT_TOO_LARGE');
+      await page.Runtime.evaluate({ expression: `window.fixtureTrend.props.data = window.fixtureTrendRows;
+        document.querySelector('.chart-container___raBFB').setAttribute('aria-busy', 'true')` });
+      expect((await trend()).structuredContent).toEqual({ ...noPoints, status: 'unrecognized' });
+      await page.Runtime.evaluate({ expression: `document.querySelector('.chart-container___raBFB').removeAttribute('aria-busy')` });
+      expect(requests).toHaveLength(confirmedBrandRequests);
+      await page.Runtime.evaluate({ expression: `document.querySelector('input').value = '2026-02-31';
+        document.querySelector('main').setAttribute('aria-busy', 'true')` });
+      expect((await cards()).structuredContent).toEqual({ ...scope, status: 'unrecognized', selected_date: null, ...absent });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').removeAttribute('aria-busy');
+        document.querySelector('.cards-group___1zjMG').innerHTML = '<p role="status">暂无数据</p>'` });
+      expect((await cards()).structuredContent).toEqual({ ...scope, status: 'empty', selected_date: null, ...absent });
+
+      rows = statuses.slice(1);
+      expect(resultCode(await list())).toBe('IDENTITY_MISMATCH');
+      rows = [{ ...statuses[0], statusCode: 1 }];
+      expect(resultCode(await list())).toBe('PERMISSION_DENIED');
+      rows = [statuses[0], statuses[0]];
+      expect(resultCode(await list())).toBe('PAGE_READ_FAILED');
+      rows = statuses;
+      responseCode = 503;
+      expect(resultCode(await list())).toBe('PAGE_READ_FAILED');
+      responseCode = 403;
+      expect(resultCode(await list())).toBe('PERMISSION_DENIED');
+      brandFailure = verificationReply;
+      expect(resultCode(await list())).toBe('PLATFORM_VERIFICATION');
+      brandFailure = undefined;
+      responseCode = 401;
+      expect(resultCode(await list())).toBe('AUTH_EXPIRED');
+      responseCode = 200;
+      rows = statuses;
+      await page.Runtime.evaluate({ expression: `document.body.insertAdjacentHTML('afterbegin',
+        '<div id="db-verification" role="alertdialog">请完成安全验证</div>');` });
+      const requestsBeforeVerification = requests.length;
+      expect(resultCode(await list())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(requestsBeforeVerification);
+      await page.Runtime.evaluate({ expression: "document.querySelector('#db-verification').remove()" });
+      switchDuringRead = true;
+      expect(resultCode(await list())).toBe('IDENTITY_MISMATCH');
+      const completedRequests = requests.length;
+      expect(resultCode(await list())).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await cards())).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await trend())).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await kline())).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await categories())).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await categoryDetail())).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await categoryChart('volumes'))).toBe('IDENTITY_MISMATCH');
+      expect(requests).toHaveLength(completedRequests);
+      switchDuringRead = false;
+      await page.Runtime.evaluate({ expression: `window.baseConfig.currentBrandId = "${brandId}";
+        window.fixtureNick = 'other-merchant'` });
+      expect(resultCode(await cards())).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `window.fixtureNick = "${account}"` });
+      await page.Runtime.evaluate({ expression: 'window.baseConfig.isDemo = true' });
+      expect(resultCode(await cards())).toBe('AUTH_UNVERIFIED');
+      await page.Runtime.evaluate({ expression: 'window.baseConfig.isDemo = false' });
+      await page.Runtime.evaluate({ expression: 'window.baseConfig.versionInfo = { brandStatus: "INVALID" }' });
+      expect(resultCode(await cards())).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: `window.baseConfig.versionInfo = { brandStatus: "VALID" };
+        document.querySelector('main').insertAdjacentHTML('afterbegin', '<div id="fixture-alert" role="alert">当前账号无权限</div>')` });
+      expect(resultCode(await cards())).toBe('PERMISSION_DENIED');
+      expect(resultCode(await list())).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: 'document.querySelector("#fixture-alert").textContent = "请完成安全验证"' });
+      expect(resultCode(await cards())).toBe('PLATFORM_VERIFICATION');
+      await page.Runtime.evaluate({ expression: 'document.querySelector("#fixture-alert").remove()' });
+      await page.Runtime.evaluate({ expression: 'window.baseConfig.isGroupExpired = true' });
+      expect(resultCode(await cards())).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: `window.baseConfig.isGroupExpired = false;
+        document.querySelector('main').insertAdjacentHTML('beforeend', '<span id="databank-native-notice">抱歉，您暂无权限</span>');
+        history.replaceState(null, '', '/#/comingSoon?source=assetOverview')` });
+      expect(resultCode(await cards())).toBe('PERMISSION_DENIED');
+      expect(resultCode(await list())).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: 'history.replaceState(null, "", "/#/groupExpired")' });
+      expect(resultCode(await cards())).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: `document.querySelector('#databank-native-notice').remove();
+        history.replaceState(null, '', '/#/assetOverview')` });
+      const deniedTarget = await CDP.New({ port, url: 'about:blank' });
+      const deniedPage = await CDP({ port, target: deniedTarget.id });
+      try {
+        await deniedPage.Page.enable();
+        await deniedPage.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+        deniedPage.Fetch.requestPaused(({ requestId, resourceType }) => {
+          if (resourceType !== 'Document') return void deniedPage.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+          void deniedPage.Fetch.fulfillRequest({ requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from('<!doctype html><span>抱歉，您暂无权限</span>').toString('base64'),
+          });
+        });
+        const deniedLoaded = deniedPage.Page.loadEventFired();
+        await deniedPage.Page.navigate({ url: `${origin}/#/comingSoon` });
+        await deniedLoaded;
+        await deniedPage.Page.bringToFront();
+        expect(resultCode(await mcp.callTool({ name: 'taobao_databank_read_current_consumer_assets', arguments: {} })))
+          .toBe('PERMISSION_DENIED');
+        expect(resultCode(await mcp.callTool({ name: 'taobao_databank_list_brands', arguments: {} })))
+          .toBe('PERMISSION_DENIED');
+        expect((await cards()).structuredContent).toMatchObject(scope);
+      } finally {
+        await deniedPage.close();
+        await CDP.Close({ port, id: deniedTarget.id });
+      }
+      await page.Network.setCookie({ ...pathCookie, value: 'fixture-databank-rotated' });
+      expect(resultCode(await list())).toBe('AUTH_EXPIRED');
+      await page.Network.setCookie({ ...pathCookie, value: pathSecret });
+      await page.Network.setCookie({ ...assetCookie, value: 'fixture-databank-asset-rotated' });
+      expect(resultCode(await cards())).toBe('AUTH_EXPIRED');
+      expect(resultCode(await trend())).toBe('AUTH_EXPIRED');
+      expect(resultCode(await kline())).toBe('AUTH_EXPIRED');
+      expect(resultCode(await categories())).toBe('AUTH_EXPIRED');
+      expect(resultCode(await categoryDetail())).toBe('AUTH_EXPIRED');
+      expect(resultCode(await categoryChart('overlap'))).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(completedRequests);
+      const welcomeLoaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/welcome` });
+      await welcomeLoaded;
+      expect(resultCode(await cards())).toBe('AUTH_EXPIRED');
+    } finally {
+      await mcp.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

@@ -15,7 +15,7 @@ vi.mock('../config.js', () => ({
 const { launchChrome } = await import('./chrome-launcher.js');
 
 beforeEach(() => {
-  spawn.mockReset().mockReturnValue({ unref });
+  spawn.mockReset().mockReturnValue({ unref, on: vi.fn() });
   unref.mockReset();
 });
 

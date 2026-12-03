@@ -1,9 +1,16 @@
 // 达摩盘域 barrel：tools 层只从这里拿能力函数。
 
 export {
-  getDmpAuth,
-  resetCsrfCache,
   resolveEndDate,
+  getShopOverview,
+  getShopOverviewLatestDate,
+  getShopLeafCategoryLatestDate,
+  getShopLeafCategoryPage,
+  getLeafCategoryOverview,
+  getLeafCategoryPriceBands,
+  getLeafCategoryGrowthStages,
+  getLeafCategoryPriceTrend,
+  getLeafCategoryChannelAnalysis,
   listShopCategories,
   listShopItems,
   getItemInfo,
@@ -30,6 +37,7 @@ export {
 export {
   getInsightContext,
   getInsightItemInfo,
+  getVerifiedInsightItemInfo,
   getInsightBenchmarkList,
   getInsightGrowthPath,
   getInsightLabels,
@@ -38,21 +46,61 @@ export {
   getInsightAssetFlowDiagnose,
   getInsightAssetFlowOverview,
   getInsightAssetFlowBenchmarkOverview,
+  getInsightAssetFlowComparison,
   getInsightAssetTransferChannel,
   getInsightAssetBenchmarkTransferChannel,
   getInsightAssetDeepenTransferChannel,
   getInsightAssetBenchmarkDeepenTransferChannel,
   getInsightAssetOutflowTransferChannel,
   getInsightAssetBenchmarkOutflowTransferChannel,
+  getInsightAssetTransferChannels,
+  getInsightAssetTransferChannelComparison,
   getInsightAssetChannelContribution,
   getInsightPeerAssetInflow,
   getInsightPeerAssetOutflow,
+  listInsightPeerAssetTransfers,
   getInsightAssetFlowAnalysis,
   getInsightTrafficAnalysis,
+  getInsightTrafficSeries,
+  getInsightTrafficChannels,
   getInsightChannelAnalysis,
+  getInsightChannelDistribution,
+  getInsightMemberValueDifference,
   getInsightCrowdAnalysis,
+  getInsightAudienceReport,
+  getInsightRelatedAudience,
   getInsightKeywordAnalysis,
+  getInsightKeywordOverview,
+  getInsightKeywordReportPage,
 } from './api/insight-raw.js';
+
+export { getDmpReportCalendarDay, getDmpReportIdentity, withDmpReportPage } from './api/cdp-session.js';
+export { getDmpBenchmarkPools } from './api/benchmark-pools.js';
+export { getNewProductGrowthInsights, getNewProductGrowthTrend, getNewProductMonitorCategoryPage, getNewProductMonitorOverview,
+  newProductCategoryMetrics, newProductGrowthIntervals, newProductGrowthMetrics, newProductMetrics, showsNewProductGrowthPeers } from './api/new-product-monitor.js';
+export { getShopChannelAudienceCategories, getShopChannelAudienceDistribution, getShopChannelAudienceFunnel,
+  getShopChannelAudienceOverview, readDmpChannelCode, type ShopChannelAudienceScope } from './api/shop-channel-audience.js';
+export {
+  getMarketCategories, getMarketDateRange, getMarketLatestDay, getMarketOverview, getMarketRanking, getMarketRankTypes,
+  getMarketRankingPriceBands, getMarketRankingProperties, getMarketRankingAudienceTags,
+  getMarketGrowthProperties, getMarketGrowthTags, getMarketItemGrowth, getMarketCrowdGrowth,
+  getMarketOpportunityDivisions, getMarketTrackOpportunityList, getMarketCrowdOpportunityList,
+  marketCategoryId, marketOverviewMetrics, marketRankCode, marketRankMetrics, marketRankWireCode,
+  type MarketItemGrowthCell, type MarketRankMetric, type MarketRankingFilters, type MarketScene,
+} from './api/market.js';
+export {
+  getSpuAssetFlowSubject, listShopSpus, getSpuAssetBenchmarks, spuAssetFlowRequest, readSpuReportId,
+  getSpuAssetFlowOverview, getSpuAssetTransferChannels, getSpuPeerAssetTransfers, type SpuAssetFlowSubject,
+  getSpuSubject, resolveSpuReportDate, getSpuAssetDistribution,
+  getSpuAssetTrend, getSpuActiveTouchpoints, readSpuTouchpointId, spuTouchpointId,
+  getSpuAudienceOpportunity,
+  getSpuItemsDates, getSpuItemIndicators, listSpuItems, spuItemIndicatorKey, readSpuReportDays, type SpuLinkedItemRow,
+} from './api/spu-asset-flow.js';
+export {
+  findLeafAudienceCategories, findLeafAudienceItem, getLeafAudienceChannels, getLeafAudienceSelection, getLeafAudienceCoverage,
+  getLeafAudienceTags, getLeafAudienceTagCharts, getSpuAudienceSelection,
+  type AudienceBehavior, type AudienceSubject, type AudienceSubjectKind, type LeafAudienceTagBucket, type LeafAudienceTagChart,
+} from './api/leaf-audience.js';
 
 export { SOURCE, TOOL_VERSION } from './config.js';
 
@@ -95,4 +143,5 @@ export {
   CROWD_DISPLAY_NAMES,
   BUCKET_DISPLAY_NAMES,
   bucketByOnlineDays,
+  readDmpReportValue,
 } from './api/types.js';

@@ -1,8 +1,15 @@
 import type { PlatformDef } from '../platform.js';
-import { checkAccess } from '../../wxt/api/client.js';
+import { verifyAlimamaPageCookie } from '../cdp.js';
+
+async function getWxtReportPage() {
+  const { wxtPageDefinition } = await import('../../wxt/api/cdp-session.js');
+  return wxtPageDefinition;
+}
 
 export const wxtPlatform: PlatformDef = {
   id: 'wxt',
+  loginEntry: { group: 'taobao_tmall', url: 'https://one.alimama.com' },
+  getReportPage: getWxtReportPage,
   cookieUrls: ['https://one.alimama.com'],
   seedUrl: null,
   interactiveRefreshUrl: null,
@@ -18,14 +25,7 @@ export const wxtPlatform: PlatformDef = {
     return {};
   },
 
-  async checkAccess(cookieString, csrfId, _tokens) {
-    const res = await checkAccess(cookieString, csrfId);
-    return {
-      valid: !!res.info?.ok,
-      accountId:
-        res.data?.meta?.nickName
-        || String(res.data?.meta?.memberId || '')
-        || undefined,
-    };
+  async checkAccess(cookieString, _csrf, _tokens, context) {
+    return verifyAlimamaPageCookie(wxtPlatform, await getWxtReportPage(), cookieString, context);
   },
 };

@@ -1,0 +1,154 @@
+  it('数据银行直播和短视频报告通过活动列表核对报告归属', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-live-report-account';
+    const brand = '9007199254740148';
+    const cookie = 'fixture-live-report-private';
+    const liveId = '9007199254740248';
+    const videoId = '9007199254740249';
+    const reportId = '9007199254740348';
+    const videoReportId = '9007199254740349';
+    const created = '2026-11-20T17:30:00Z';
+    const videoCreated = '2026-11-21T01:30:00+08:00';
+    const videoRouterDate = videoCreated.replace('+', ' ');
+    const liveName = '直播 & 活动 + 2026';
+    const videoName = '短视频活动';
+    const liveIds = ['9007199254740449', '9007199254740448'];
+    const rule = (key: string, field: string, ids: string[]) => ({ op: 'UNION', selectionLv1: ['FIELD', 'LIVE_SHORT_VIDEO'],
+      selectionLv2: [key], selectionLv3: { [field]: ids, dateType: 'ABSOLUTE_DATE_RANGE', dateValue: { from: '20261101', to: '20261109' } } });
+    const live = { crowdId: liveId, crowdName: liveName, list: [rule('7730#|#cate_7340', 'live_feed_id', liveIds),
+      rule('7659#|#cate_7341', 'live_feed_id', liveIds)], private: cookie };
+    const video = { crowdId: videoId, crowdName: videoName, list: [rule('MICROVIDEO', 'feed', ['ALL'])] };
+    const successful = (id: string) => ({ reportType: 'LIVE_VIDEO_REPORT', reportStatus: 'SUCCESS', reportId: id, reportCreateTime: created });
+    const liveRow = { crowdId: liveId, crowdName: liveName, category2: 'LIVE', crowdMarketingReports: [successful(reportId), successful('100')] };
+    const videoRow = { crowdId: videoId, crowdName: videoName, category2: 'SHORT_VIDEO',
+      crowdMarketingReports: [{ ...successful(videoReportId), reportCreateTime: videoCreated }] };
+    const collisions = Array.from({ length: 10 }, (_, index) => ({ ...liveRow, crowdId: String(200 + index) }));
+    const requests: Array<{ route: string; method: string; query: Record<string, string> }> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-live-video-report-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-live-video-report') }, stderr: 'ignore',
+    });
+    const read = (args: { tab_id?: string } = { tab_id: target.id }) =>
+      client.callTool({ name: 'taobao_databank_read_current_live_video_report', arguments: args });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const html = `<!doctype html><meta charset="utf-8"><main></main><script>
+      window.baseConfig = { nick: '${account}', currentBrandId: '${brand}' };
+      window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: '${account}' } }) } };
+      const fiber = (node, owner) => Object.defineProperty(node, '__reactInternalInstance$report', {
+        value: { stateNode: node, return: { stateNode: owner } },
+      });
+      window.mountReport = (type, crowdId, reportId, createDate, name, ids, loaded = true) => {
+        const main = document.querySelector('main');
+        main.innerHTML = '<div><div class="topBar___sny__ live-and-video-report-topBar">' +
+          '<div><a href="#/customAnalysis?tabKey=CampaignDeposit">返回</a></div>' +
+          '<div class="topItem___DVaEA"></div><div class="topItem___DVaEA"><div>活动时间：</div></div>' +
+          '<div class="topItem___DVaEA">详情</div></div>' +
+          '<div class="container___1dXKp"><div class="scrollBox___2ZHcJ">授权报表</div></div></div>';
+        const header = main.querySelector('.live-and-video-report-topBar');
+        const labels = header.querySelectorAll('.topItem___DVaEA');
+        labels[0].textContent = '| ' + (loaded ? name : '');
+        labels[1].append(loaded ? '2026-11-01 至 2026-11-09' : '-- 至 --');
+        const all = ids.length === 1 && ids[0] === 'ALL';
+        const instance = window.reportScope = { getSelectionList() {}, render() {},
+          props: { location: { query: { type, crowdId, reportId, createDate } } },
+          state: { hideType: loaded ? (all ? 'multi' : 'single') : null, crowdName: loaded ? name : '' } };
+        const heading = window.reportHeading = { getCrowdDetial() {}, render() {}, props: { type, crowdId },
+          state: { crowdName: loaded ? name : '', startTime: loaded ? '20261101' : null, endTime: loaded ? '20261109' : null,
+            filter1: !loaded ? [] : all ? [{ name: '全部' }] : ids.slice().reverse().map(id => ({ id, name: id })) } };
+        fiber(main.firstElementChild, instance);
+        fiber(header, heading);
+      };
+      window.mountReport('LIVE', '${liveId}', '${reportId}', '${created}', ${JSON.stringify(liveName)}, ${JSON.stringify(liveIds)});
+      </script>`;
+    let detail: unknown = { errCode: 0, data: live };
+    let list = [collisions, [liveRow]];
+    let onListRequest = '';
+    let detailStatus = 200;
+    let listStatus = 200;
+    const liveHash = `#/liveAndVideoReport/?type=LIVE&crowdId=${liveId}&reportId=${reportId}&createDate=${encodeURIComponent(created)}&crowdName=URL名称`;
+    const videoHash = `#/liveAndVideoReport/?type=SHORT_VIDEO&&crowdId=${videoId}&reportId=${videoReportId}&createDate=${videoCreated}`;
+    try {
+      await page.Page.enable();
+      await page.Emulation.setTimezoneOverride({ timezoneId: 'Asia/Shanghai' });
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'report-session', value: 'fixture-live-report-session', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'report-cookie', value: cookie, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && request.headers['x-custom-router'] === 'databank-liveAndVideoReport' &&
+          ['/api/ecapi', '/api/paasapi'].includes(url.pathname)) {
+          const query = Object.fromEntries(url.searchParams);
+          requests.push({ route: url.pathname, method: request.method, query });
+          const isDetail = url.pathname === '/api/paasapi';
+          if (!isDetail && onListRequest) await evaluate(onListRequest);
+          const number = Number(query.page);
+          const body = isDetail ? detail : { errCode: 0, data: { page: number, total: list.flat().length, list: list[number - 1] ?? [] } };
+          await page.Fetch.fulfillRequest({ requestId, responseCode: isDetail ? detailStatus : listStatus,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(body)).toString('base64') });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/${liveHash}` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: account });
+      const identity = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
+      const expected = { ...identity, status: 'results', crowd_id: liveId, crowd_name: liveName, activity_type: 'live', report_id: reportId,
+        report_created_date: '2026-11-21', selection_start_date: '2026-11-01', selection_end_date: '2026-11-09',
+        source_scope: 'selected', source_ids: liveIds };
+      const result = await read({});
+      expect(result.structuredContent).toEqual(expected);
+      expect(JSON.stringify(result)).not.toContain(cookie);
+      expect(requests).toEqual([
+        { route: '/api/paasapi', method: 'GET', query: { path: '/api/v1/marketing', crowdId: liveId } },
+        ...['1', '2'].map(page => ({ route: '/api/ecapi', method: 'GET', query: { path: '/crowd/marketing/list', page, pageSize: '10', keyword: liveName } })),
+      ]);
+      const unrecognized = { ...identity, status: 'unrecognized', crowd_id: null, crowd_name: null, activity_type: null, report_id: null,
+        report_created_date: null, selection_start_date: null, selection_end_date: null, source_scope: null, source_ids: [] };
+      list = [[{ ...liveRow, crowdMarketingReports: [successful('100'), successful(reportId)] }]];
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      list = [[{ ...liveRow, crowdMarketingReports: [{ ...successful(reportId), reportCreateTime: '2026-11-21T17:30:00Z' }] }]];
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      list = [collisions, [liveRow]];
+      listStatus = 403;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      listStatus = 200;
+      const beforeChange = requests.length;
+      onListRequest = `window.reportHeading.state.endTime = '20261110'; void 0`;
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeChange + 2);
+      onListRequest = '';
+      await evaluate(`location.hash = ${JSON.stringify(videoHash)};
+        window.mountReport('SHORT_VIDEO', '${videoId}', '${videoReportId}', '${videoRouterDate}', '${videoName}', ['ALL']); void 0`);
+      detail = { errCode: 0, data: video };
+      list = [[videoRow]];
+      expect((await read()).structuredContent).toEqual({ ...expected, crowd_id: videoId, crowd_name: videoName, activity_type: 'short_video',
+        report_id: videoReportId, source_scope: 'all', source_ids: [] });
+      await evaluate(`window.mountReport('SHORT_VIDEO', '${videoId}', '${videoReportId}', '${videoRouterDate}', '', [], false); void 0`);
+      detailStatus = 403;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      const beforeMismatch = requests.length;
+      await evaluate(`location.hash = ${JSON.stringify(videoHash)} + '&reportId=100'; void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeMismatch);
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'report-cookie', value: 'other-report-cookie', secure: true });
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeMismatch);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

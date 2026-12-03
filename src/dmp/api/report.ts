@@ -7,13 +7,12 @@
  *   - ds=160: 推广场景/出价方式对比（TABLE）
  *   - ds=175: 人群结构对比（TABLE）
  *
- * ⚠ 此端点必须通过 CDP 代理在浏览器上下文中执行（需要完整 session cookie），
- *   服务端直连会返回"系统异常"。当 CDP 不可用时 fallback 到直连（可能失败）。
+ * 报表在选定的达摩盘标签中沿用浏览器会话读取。
  */
 
+import { isCdpSessionFailure } from '../../cdp/page-errors.js';
 import { DMP_GW_BASE } from '../config.js';
-import { apiPost, getDmpAuth } from './client.js';
-import { cdpPost, isCdpReportProxyAvailable } from './cdp-proxy.js';
+import { cdpDmpPost } from './cdp-proxy.js';
 import type {
   ReportQueryResult,
   ReportCell,
@@ -72,28 +71,7 @@ async function queryReport(opts: {
     body.filterCompareCondition = opts.filterCompareCondition;
   }
 
-  // 优先使用 CDP 代理（在浏览器上下文中执行 fetch）
-  // 此端点服务端直连会返回"系统异常"，必须通过浏览器 session 调用
-  const cdpAvailable = await isCdpReportProxyAvailable();
-  if (cdpAvailable) {
-    const { tbToken, csrfId } = await getDmpAuth();
-    const authParams: Record<string, string> = { bizCode: 'dmp' };
-    if (tbToken) authParams._tb_token_ = tbToken;
-    if (csrfId) {
-      authParams._csrf = csrfId;
-      authParams.csrfId = csrfId;
-    }
-    const qs = new URLSearchParams(authParams).toString();
-    const url = `${DMP_GW_BASE}/dataplatform/dataset/report/query.json?${qs}`;
-    return cdpPost<ReportQueryResult>(url, body);
-  }
-
-  // Fallback: 服务端直连（大概率失败，但保留作为兜底）
-  return apiPost<ReportQueryResult>(
-    DMP_GW_BASE,
-    '/dataplatform/dataset/report/query.json',
-    body,
-  );
+  return cdpDmpPost<ReportQueryResult>(DMP_GW_BASE, '/dataplatform/dataset/report/query.json', body);
 }
 
 // ─── 数值解析 ───
@@ -101,7 +79,7 @@ async function queryReport(opts: {
 function parseNumeric(val: string | number | undefined): string | number {
   if (val === undefined || val === null || val === '-') return '-';
   const s = String(val);
-  if (s.startsWith('<') || s.startsWith('>') || s.includes('-') || s.includes('~')) return s;
+  if (s.startsWith('<') || s.startsWith('>') || /[-~–—～]/.test(s)) return s;
   const n = parseFloat(s);
   return isNaN(n) ? s : n;
 }
@@ -265,7 +243,7 @@ export async function queryPromoSceneCompare(
         const cv = String(row[ci]?.c_value ?? '');
         if (cv === '-' || cv === '<10') {
           confidence[colNames[ci]] = 'hidden';
-        } else if (cv.includes('<') || cv.includes('>') || cv.includes('~')) {
+        } else if (/[<>~～]|\d\s*[-–—]\s*\d/.test(cv)) {
           confidence[colNames[ci]] = 'range';
         } else {
           confidence[colNames[ci]] = 'exact';
@@ -276,19 +254,10 @@ export async function queryPromoSceneCompare(
     enhanced.confidence = confidence;
   }
 
-  // spend = clicks × cpc（汇总所有行）
-  let myClicks = 0, myCpc = 0, compClicks = 0, compCpc = 0;
   if (clicksIdx >= 0 && cpcIdx >= 0) {
-    for (const row of data) {
-      const c = Number(row.clicks) || 0;
-      const p = Number(row.cpc) || 0;
-      const cc = Number(row.clicks_comp) || 0;
-      const cp = Number(row.cpc_comp) || 0;
-      if (!isNaN(c) && !isNaN(p)) { myClicks += c; myCpc += c * p; }
-      if (!isNaN(cc) && !isNaN(cp)) { compClicks += cc; compCpc += cc * cp; }
-    }
-    const mySpend = myClicks > 0 ? myCpc : null;
-    const compSpend = compClicks > 0 ? compCpc : null;
+    // DS160 puts the competitor in value and the selected item in c_value.
+    const compSpend = estimatePromoSpend(_rawValues ?? [], clicksIdx, cpcIdx, 'value');
+    const mySpend = estimatePromoSpend(_rawValues ?? [], clicksIdx, cpcIdx, 'c_value');
     enhanced.spend = { my: mySpend, comp: compSpend };
     enhanced.avg_daily_spend = {
       my: mySpend !== null ? mySpend / statDays : null,
@@ -301,15 +270,37 @@ export async function queryPromoSceneCompare(
     const metrics = await queryKeyMetricsCompare(myItemId, compItemId, startDate, endDate);
     if (metrics) {
       enhanced.cvr = {
-        my: metrics.my.pay_cvr != null ? Number(metrics.my.pay_cvr) || null : null,
-        comp: metrics.comp.pay_cvr != null ? Number(metrics.comp.pay_cvr) || null : null,
+        my: numericReportValue(metrics.my.pay_cvr),
+        comp: numericReportValue(metrics.comp.pay_cvr),
       };
     }
-  } catch {
+  } catch (error) {
+    if (isCdpSessionFailure(error)) throw error;
     // key_metrics 不可用时跳过
   }
 
   return enhanced;
+}
+
+function numericReportValue(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function exactPromoCell(value: unknown): number | null {
+  return numericReportValue(typeof value === 'string' && /^\+?(?:\d+(?:\.\d+)?|\.\d+)$/.test(value.trim()) ? Number(value) : value);
+}
+
+function estimatePromoSpend(rows: ReportCell[][], clicksIndex: number, cpcIndex: number,
+  side: 'value' | 'c_value'): number | null {
+  if (!rows.length) return null;
+  let total = 0;
+  for (const row of rows) {
+    const clicks = exactPromoCell(row[clicksIndex]?.[side]);
+    const cpc = exactPromoCell(row[cpcIndex]?.[side]);
+    if (clicks === null || cpc === null || clicks < 0 || cpc < 0) return null;
+    total += clicks * cpc;
+  }
+  return numericReportValue(total);
 }
 
 /**

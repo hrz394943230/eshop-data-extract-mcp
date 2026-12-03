@@ -1,0 +1,1228 @@
+  it('淘宝星河推广效果沿用已挂载的日期和筛选并核对当前订单', async () => {
+    const origin = 'https://adstar.alimama.com';
+    const path = '/portal/v2/pages/myAdstar/order/detail.htm';
+    const orderId = '9007199254741209';
+    const displayed = '9007199254741221';
+    const identity = { memberId: '71001', oaAssetAccountMemberId: '9007199254741231', noLogin: false };
+    const role = { assetAccountId: 'fixture-effect-asset', employeeId: '71003', roleType: 5, roleName: '品牌' };
+    const media = 'RED_BOOK';
+    const start = '2026-11-19', end = '2026-11-20';
+    const secret = 'fixture-star-effect-token';
+    const cookie = 'fixture-star-report-path-cookie';
+    const details = { orderId, settleSeqId: displayed, media, saleType: 1, eventId: 71101, businessMode: 'agent',
+      deliveryMode: 77, deliveryModeCode: 77, projectId: '9007199254741227', resourceModeCode: 'feed',
+      productUniqueKey: '9007199254741289', buttonDetail: { orderDataTab: { status: 1 } } };
+    const accountPath = '/openapi/param2/1/gateway.unionpub/union.adstar.userinfo.get.json';
+    const rolePath = '/openapi/param2/1/gateway.unionpub/union.oa.login.assetaccount.check';
+    const detailPath = '/api/one/order/get';
+    const configPath = '/api/report/render/config/get';
+    const filtersPath = '/api/report/render/filter/get';
+    const standardSummary = '/api/report/multiscene/query/summary/data';
+    const standardTrend = '/api/report/multiscene/query/list/data';
+    const feedSummary = '/api/report/multiscene/summary/data/get';
+    const feedTrend = '/api/report/multiscene/list/data/get';
+    const promotionTabs = '/openapi/param2/1/gateway.unionpub/union.adstar.multi.scene.query.tab.data.json';
+    const feedTabs = '/openapi/param2/1/gateway.unionpub/union.adstar.event.effect.databatch.tab.display.json';
+    const promotionRows = '/api/report/multiscene/query/detail/data';
+    const feedRows = '/api/report/multiscene/detail/data/get';
+    const contentLinksPath = '/openapi/param2/1/gateway.unionpub/union.adstar.event.media.cps.info.list';
+    const contentCookie = 'fixture-star-content-cookie+private=marker';
+    const feedProductsPath = '/api/one/feed/list';
+    const feedProductsCookie = 'fixture-star-feed-products-cookie';
+    const feedStatusOptions = [{ value: '', label: '全部' }, { value: 0, label: '待提交' },
+      { value: 'RUNNING', label: '进行中', isDefault: true }];
+    const talentFeePath = '/api/cpa/event/info/detail';
+    const talentStatusPath = '/openapi/param2/1/gateway.unionpub/union.adstar.media.seed.status.list.json';
+    const talentListPath = '/api/cpa/media/seed/event/sponsor/list';
+    const talentCookie = 'fixture-star-talent-cookie+secret';
+    const talentStatuses = [{ statusCode: 0, statusMsg: '待处理' }, { statusCode: 'ACTIVE', statusMsg: '进行中' }];
+    const talentChoices = [{ value: 'all', label: '全部' }, ...talentStatuses.map(row => ({ value: row.statusCode, label: row.statusMsg }))];
+    const creatorStatusPath = '/api/kox/status/list';
+    const creatorCookie = 'fixture-star-creator-path-cookie';
+    const creatorColumns = [
+      { title: '达人', children: [{ dataIndex: 'koxId', title: '达人 ID' }, { dataIndex: 'koxNick', title: '达人昵称' }] },
+      { dataIndex: 'koxStatusDesc', title: '达人状态', tips: '<p>当前状态</p><script>隐藏文字</script>' },
+      { dataIndex: 'contentLinks', title: '作品链接', dataType: 'urlList' },
+      { dataIndex: 'itemInfo', title: '商品信息' }, { dataIndex: 'distribution', title: '人群分布', dataType: 'jsonToNRows' },
+      { dataIndex: 'repeatFlag', title: '重复达人标记' },
+      { dataIndex: 'annex', title: '附件', dataType: 'annex' }, { dataIndex: 'sessionToken', title: '凭据' },
+      { dataIndex: 'passId', title: '通行标识' },
+      { dataIndex: 'unpublishedPrice', title: '隐藏价格', visible: false },
+    ];
+    const modes = {
+      promotion: ['selfOfficial_orderSum_summary', 'selfOfficial_onebpOrderEffectTrendChart_list'],
+      feed_delivery: ['feed_eventMediaData_summary', 'feed_eventMediaData_list'],
+      feed_effect: ['feed_eventEffectData_summary', 'feed_eventEffectData_list'],
+    } as const;
+    const html = `<!doctype html><meta charset="utf-8"><header data-spm="portalLayoutHeader">星河</header>
+      <main></main><script>
+      const identity = ${JSON.stringify(identity)}, selectedRole = ${JSON.stringify(role)}, order = ${JSON.stringify(details)};
+      const modes = ${JSON.stringify(modes)}, root = {stateNode: {}};
+      const roleContext = {Provider:{}}, userContext = {Provider:{}};
+      window.__umd_context_={RoleContext:roleContext, UserContext:userContext};
+      localStorage.setItem('__role__', JSON.stringify(selectedRole));
+      window.showReport = (variant, filters = {cpsType: 'ordered', tags: 'short'}, time = ['${start}', '${end}'],
+        search = {}, permitted = true, pendingSelection = filters) => {
+        const main = document.querySelector('main');
+        if (variant && !main.firstElementChild) main.innerHTML = '<div data-spm="promoEffect"><div><div>可见汇总</div><div hidden>其他选项卡</div></div></div>';
+        if (!variant) main.replaceChildren();
+        const header = document.querySelector('header');
+        const user = {tag: 10, type: userContext.Provider, return: root, memoizedProps: {value: identity}};
+        const role = {tag: 10, type: roleContext.Provider, return: user, memoizedProps: {value: selectedRole}};
+        const headerFiber = {stateNode: header, return: role};
+        user.child = role; role.child = headerFiber; header.__reactFiber$fixture ??= headerFiber;
+        root.stateNode.current = {child: user};
+        if (!variant) return;
+        const branch = main.firstChild.firstChild;
+        const feed = variant !== 'promotion';
+        branch.dataset.spm = feed ? 'orderDetailPromoEffect_feed' : 'orderDetailPromoEffect';
+        const deliveryMode = feed ? 88 : 77;
+        const buttonDetail = permitted === 'omitted' ? {} : {orderDataTab:{status:permitted ? 1 : 0}};
+        const record = {...order,deliveryMode,deliveryModeCode:deliveryMode,buttonDetail};
+        const owner = {return:role,memoizedProps:{data:record}};
+        const host = {return:owner,stateNode:branch};
+        headerFiber.sibling=owner; owner.child=host;
+        branch.__reactFiber$fixture ??= host;
+        const [summary, trend] = modes[variant];
+        const props = feed ? {time, filterValue:filters, eventId:order.settleSeqId, mediaType:order.media, bizType:summary} :
+          {time, filterValue:filters, apiVersion:'new', summaryDataBizType:summary, renderBizType:summary, chartDataBizType:trend,
+           extExtraParam:{settleSeqId:order.settleSeqId,eventId:order.eventId,media:order.media,saleType:order.saleType,
+            businessMode:order.businessMode,deliveryMode:order.deliveryMode,projectId:order.projectId,contentId:'note-12'}};
+        const settings = {return:host,memoizedProps:props};
+        const filterHooks = {memoizedState:[{dataKey:'cpsType', searchSubmitKey:'cpsQuery', ...(feed ? {} : {useQuerySearch:true})}],
+          next:{memoizedState:search,next:{memoizedState:pendingSelection}}};
+        settings.child = {return:settings,stateNode:branch.firstElementChild};
+        host.child=settings;
+        if (feed) {
+          settings.memoizedState=filterHooks;
+          const other = {return:host,memoizedProps:{...props,bizType:modes[variant==='feed_effect'?'feed_delivery':'feed_effect'][0]}};
+          settings.sibling = other;
+          other.child = {return:other,stateNode:branch.lastElementChild};
+        } else {
+          const filters = {return:host,memoizedState:filterHooks,memoizedProps:{bizType:summary,filterValue:props.filterValue,
+            extExtraParam:props.extExtraParam,extraParam:{startTime:time[0]+' 08:30:00',endTime:time[1]+' 18:00:00'}}};
+          settings.sibling=filters;
+          filters.child={return:filters,stateNode:branch.lastElementChild};
+        }
+      };
+      window.showDetails = (permitted, tab = 'detail', feedPermission = true, talentPermission = true, creatorPermission = true) => {
+        showReport(null);
+        const main = document.querySelector('main');
+        const listPageUrl = '/portal/v2/pages/myAdstar/order/list.htm';
+        main.innerHTML='<a href="'+listPageUrl+'">订单管理</a><nav><a href="'+listPageUrl+'">订单管理</a>订单详情</nav><div></div>';
+        main.lastChild.dataset.spm = tab;
+        const link = main.querySelector('nav a');
+        const role = root.stateNode.current.child.child;
+        const owner = {return:role,memoizedProps:{listPageUrl,listLabel:'订单管理',detailLabel:'订单详情',
+          data:{...order,buttonDetail:{orderDataTab:{status:permitted ? 1 : 0},orderFeedTab:{status:feedPermission ? 1 : 0},
+            orderSubEventTab:{status:talentPermission ? 1 : 0},orderSeedTab:{status:creatorPermission ? 1 : 0}}}}};
+        const linkHost = {return:owner,stateNode:link};
+        link.__reactFiber$fixture = linkHost;
+        role.child.sibling=owner;
+        owner.child=linkHost;
+      };
+      window.showFeedProducts = ({
+        status='RUNNING', options=${JSON.stringify(feedStatusOptions)}, componentOrderId=order.orderId,
+        permitted=true, controlStatus=status, loading=false, pageNo=2, size=10
+      } = {}) => {
+        showDetails(false, 'feedProduct', permitted);
+        const pane = document.querySelector('[data-spm="feedProduct"]');
+        pane.innerHTML='<div>任务状态</div><p>投流产品列表</p>';
+        const role = root.stateNode.current.child.child;
+        const paneHost = {return:role,stateNode:pane};
+        pane.__reactFiber$fixture=paneHost;
+        role.child.sibling.sibling=paneHost;
+        const hooks = values => values.reduceRight((next,memoizedState) => ({memoizedState,next}), null);
+        const component = {return:paneHost,memoizedProps:{orderId:componentOrderId},memoizedState:hooks([loading,pageNo,size,status])};
+        const control = {return:component,elementType:{displayName:'MuxSelect'},
+          memoizedProps:{label:'任务状态:',value:controlStatus,dataSource:options}};
+        control.child={return:control,stateNode:pane.firstElementChild};
+        component.child=control;
+        paneHost.child=component;
+      };
+      window.setFeedProductStatus = status => {
+        const pane = document.querySelector('[data-spm="feedProduct"]');
+        const component = pane.__reactFiber$fixture.child;
+        component.memoizedState.next.next.next.memoizedState=status;
+        component.child.memoizedProps.value=status;
+      };
+      window.showTalents = ({ status=0, match='job+A&1', sponsor='06', permitted=true, eventId=order.settleSeqId, pageNo=2, pageSize=10,
+        options=${JSON.stringify(talentChoices)} } = {}) => {
+        showDetails(false,'taskFee',false,permitted);
+        const pane = document.querySelector('[data-spm="taskFee"]');
+        const role = root.stateNode.current.child.child;
+        const detailOwner = role.child.sibling;
+        const data = detailOwner.memoizedProps.data;
+        pane.innerHTML='<div>媒体任务状态</div><p>达人列表</p><input placeholder="请输入搜索媒体订单ID" value="未提交">';
+        const host = {return:role,stateNode:pane};
+        pane.__reactFiber$fixture=host;
+        detailOwner.sibling=host;
+        const owner = {return:host,memoizedProps:{data}};
+        host.child=owner;
+        const hooks = values => values.reduceRight((next,memoizedState) => ({memoizedState,next}), null);
+        const component = {return:owner,memoizedProps:{orderInfo:data,eventId,sponsorRoleType:sponsor,hideAction:true},
+          memoizedState:hooks([pageNo,pageSize,status,match])};
+        owner.child=component;
+        const control = {return:component,elementType:{displayName:'MuxSelect'},
+          memoizedProps:{label:'媒体任务状态',dataSource:options}};
+        control.child={return:control,stateNode:pane.firstElementChild};
+        const table = {return:component,memoizedProps:{columns:[{title:'达人昵称'}],dataSource:[],
+          pagination:{current:pageNo,pageSize}}};
+        table.child={return:table,stateNode:pane.children[1]};
+        if (pageSize === 40) {
+          let child = table.child;
+          for (let i = 0; i < 4100; i++) child = child.sibling = {return:table};
+        }
+        control.sibling=table;
+        component.child=control;
+      };
+      window.setTalentMatch = match => {
+        document.querySelector('[data-spm="taskFee"]').__reactFiber$fixture.child.child.memoizedState.next.next.next.memoizedState=match;
+      };
+      window.showCreatorInfo = ({ pageNo=2, filters={ koxId:'id+7', nick:'已提交', koxStatusCode:0, koxTypeEqual:0,
+        fansGenderDistributionEnum:'女', fansGenderDistributionMin:0 }, permitted=true, componentOrderId=order.orderId, hasProduct=true,
+        mountedColumns=${JSON.stringify(creatorColumns).replaceAll('<', '\\u003c')} } = {}) => {
+        showDetails(false,'koxInfo',false,false,permitted);
+        const pane = document.querySelector('[data-spm="koxInfo"]');
+        const role = root.stateNode.current.child.child;
+        const crumb = role.child.sibling;
+        const data = crumb.memoizedProps.data;
+        if (!hasProduct) delete data.productUniqueKey;
+        pane.innerHTML='<input placeholder="请输入达人昵称" value="未提交"><div class="union-table">达人信息</div>';
+        const host = {return:role,stateNode:pane};
+        pane.__reactFiber$fixture=host;
+        crumb.sibling=host;
+        const props = {orderInfo:data,orderId:componentOrderId,mediaId:order.media,isMatchingEvent:false};
+        const owner = {return:host,memoizedProps:props};
+        host.child=owner;
+        const state = {memoizedState:{pageNo,pageSize:50,...filters}};
+        const component={return:owner,memoizedProps:props,memoizedState:{memoizedState:'未提交',next:state}};
+        owner.child=component;
+        const columns = mountedColumns.map(column => typeof column.tips === 'string'
+          ? {...column,tips:{type:'div',props:{dangerouslySetInnerHTML:{__html:column.tips}}}} : column);
+        const table={return:component,memoizedProps:{primaryKey:'eventKoxUniqId',paginationProps:{pageSizeSelector:false},
+          pagination:{pageSize:50,current:pageNo,total:51},dataSource:[],columns}};
+        table.child={return:table,stateNode:pane.lastElementChild};
+        let last = table.child;
+        for (let i = 0; i < 4100; i++) last = last.sibling = {return:table};
+        component.child=table;
+      };
+      window.setTalentRole = (roleType,roleName) => {
+        Object.assign(selectedRole,{roleType,roleName});
+        localStorage.setItem('__role__',JSON.stringify(selectedRole));
+        showTalents();
+      };
+      window.showTable = (variant, dimension, pending = {region:'east'}, sort = {sortItem:'clicksSort',sortType:'desc'}) => {
+        showReport(variant);
+        const branch = mainBranch();
+        branch.insertAdjacentHTML('beforeend','<div class="report-table-body">数据明细</div>');
+        const report = root.stateNode.current.child.child.child.sibling.child;
+        const isFeed = variant !== 'promotion';
+        const stamp = isFeed ? ['2026-11-05','2026-11-06'] : [
+          {_isAMomentObject:true,_isUTC:true,_d:new Date('2026-11-03T08:30:00Z')},
+          {_isAMomentObject:true,_isUTC:true,_d:new Date('2026-11-04T18:00:00Z')}
+        ];
+        const bizType = variant === 'feed_effect' ? 'feed_eventEffectData_detail' :
+          variant === 'feed_delivery' ? 'feed_eventMediaData_detail' : 'selfOfficial_orderInfo_detail';
+        const extraParam = {dataBatch:dimension};
+        const renderExtParam = {dataBatch:dimension,eventId:order.eventId,media:order.media,saleType:order.saleType,
+          businessMode:order.businessMode,deliveryMode:order.deliveryMode,projectId:order.projectId};
+        const extExtraParam = {...renderExtParam,settleSeqId:order.settleSeqId};
+        const showFilter = !isFeed || dimension !== 0;
+        const currentFilters = showFilter ? {region:'east'} : {};
+        const paginated = isFeed ? [stamp,currentFilters,2,10,sort] :
+          [currentFilters,{},false,stamp,dimension==='content'?'note-22':'','contentId',2,20,sort];
+        const hooks = values => values.reduceRight((next,memoizedState) => ({memoizedState,next}), null);
+        const table = {return:report,memoizedState:hooks(paginated),memoizedProps:isFeed
+          ? {mediaType:order.media,eventId:order.settleSeqId,dataBatch:dimension,dataType:variant === 'feed_effect'?'effect':'media'}
+          : {extraParam,extExtraParam,renderExtParam,hasTimeRange:true,filterBizType:bizType,renderBizType:bizType,
+             detailDataBizType:bizType,hasSearch:dimension==='content',searchKey:'contentId'}};
+        const control = {return:table,memoizedState:hooks([[{dataKey:'region',searchSubmitKey:'regionQuery',useQuerySearch:true}],{regionQuery:'华'},pending]),
+          memoizedProps:{bizType,extraParam,filterValue:currentFilters,onFilterChange(){},...(isFeed
+            ? {eventId:order.settleSeqId,mediaType:order.media,time:stamp}
+            : {extExtraParam:dimension==='content'?{...extExtraParam,contentId:'note-22'}:extExtraParam})}};
+        control.child={return:control,stateNode:branch.lastElementChild};
+        table.child=showFilter ? control : {return:table,stateNode:branch.lastElementChild};
+        table.sibling=report.child;
+        report.child=table;
+      };
+      window.showContentLinks = ({open = true, eventId = order.settleSeqId, native = true, feed = false,
+        pageNo = 2, pageSize = 10, title = '解析明细', download = false} = {}) => {
+        document.querySelector('.fixture-star-drawer')?.remove();
+        document.querySelector('.fixture-star-link-trigger')?.remove();
+        showReport(feed ? 'feed_delivery' : 'promotion', {cpsType:'full_sd'});
+        const branch = mainBranch();
+        const host = root.stateNode.current.child.child.child.sibling.child;
+        const summary = {return:host,sibling:host.child,memoizedProps:{
+          data:host.return.memoizedProps.data,bizType:{summary:modes.promotion[0],list:modes.promotion[1]}}};
+        host.child=summary;
+        branch.insertAdjacentHTML('beforeend','<div class="fixture-star-link-trigger" data-spm-click="gostr=/alimama_bp.4.1;locaid=d_7bc093e8">内容挂链url以及商品解析</div>');
+        const trigger = branch.lastElementChild;
+        const triggerFiber = {return:summary,stateNode:trigger};
+        trigger.__reactFiber$fixture=triggerFiber;
+        summary.child=triggerFiber;
+        if (!open) return;
+        document.body.insertAdjacentHTML('beforeend',
+          '<aside class="fixture-star-drawer mux-drawer-wrapper-body"><div class="mux-drawer-header"><div class="mux-drawer-title"></div></div><div class="mux-drawer-body">解析结果</div></aside>');
+        const surface = document.querySelector('.fixture-star-drawer');
+        const heading = surface.querySelector('.mux-drawer-title');
+        heading.textContent=title;
+        const component = function ContentLinkList() {};
+        const child = {type:component,props:{eventId}};
+        const drawer = {return:summary,elementType:{displayName:'MuxDrawer'},
+          memoizedProps:{title,visible:true,onClose(){},children:child}};
+        const portal = {return:drawer,stateNode:{containerInfo:document.body},tag:4};
+        const body = {return:portal,stateNode:surface};
+        const headingFiber = {return:body,stateNode:heading};
+        const hooks = values => values.reduceRight((next,memoizedState) => ({memoizedState,next}), null);
+        const list = {return:body,memoizedProps:{eventId},elementType:component,memoizedState:hooks([download,pageNo,pageSize])};
+        list.child={return:list,stateNode:surface.lastElementChild};
+        drawer.child=portal; portal.child=body; body.child=headingFiber; headingFiber.sibling=list;
+        if (native) triggerFiber.sibling=drawer;
+      };
+      function mainBranch() { return document.querySelector('main > [data-spm="promoEffect"]').firstElementChild; }
+      showReport(null);
+      </script>`;
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'taobao-star-effect-fixture', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: `${profileDir}/taobao-star-effect` }, stderr: 'ignore',
+    });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const tool = () => client.callTool({ name: 'taobao_star_read_current_order_effect', arguments: { tab_id: target.id } });
+    const list = (args: Record<string, number> = {}) => client.callTool({ name: 'taobao_star_list_current_order_effect_details',
+      arguments: { tab_id: target.id, ...args } });
+    const listContent = (args: Record<string, number> = {}) => client.callTool({ name: 'taobao_star_list_current_order_content_links',
+      arguments: { tab_id: target.id, ...args } });
+    const listFeedProducts = (args: Record<string, number> = {}) => client.callTool({ name: 'taobao_star_list_current_order_feed_products',
+      arguments: { tab_id: target.id, ...args } });
+    const listTalents = (args: Record<string, number> = {}) => client.callTool({ name: 'taobao_star_list_current_order_talents',
+      arguments: { tab_id: target.id, ...args } });
+    const listCreatorInfo = (args: Record<string, number> = {}) => client.callTool({ name: 'taobao_star_list_current_order_creator_info',
+      arguments: { tab_id: target.id, ...args } });
+    const requests: { pathname: string; params: Record<string, string> }[] = [];
+    const paths = [detailPath, filtersPath, configPath, standardSummary, standardTrend, feedSummary, feedTrend,
+      promotionTabs, feedTabs, promotionRows, feedRows, contentLinksPath, feedProductsPath, talentFeePath, talentStatusPath, talentListPath,
+      creatorStatusPath];
+    let feed = false;
+    let tableMode: 'normal' | 'lost_tab' | 'short_page' | 'drift' | 'verification' | 'fallback_sort' |
+      'extra_dimension' | 'changed_dimension_type' = 'normal';
+    let extraDimension: string | number = 0;
+    let rowsWire = '';
+    let contentMode: 'normal' | 'string_paging' | 'page_mismatch' | 'omitted_result' | 'malformed' |
+      'closed' | 'switch_page' | 'verification' | 'wrong_event' | 'wrong_order_row' | 'wrong_envelope' = 'normal';
+    let contentRequestsWithCookie = 0;
+    let feedProductRequestsWithCookie = 0;
+    let feedProductMode: 'normal' | 'denied' | 'directory_change' | 'without_blank' | 'without_options' |
+      'scope_change' | 'wrong_order' | 'wrong_page' | 'verification' = 'normal';
+    let talentMode: 'normal' | 'denied' | 'other_sponsor' | 'directory_change' | 'no_statuses' | 'scope_change' |
+      'other_row' | 'verification' | 'without_fee' = 'normal';
+    let talentTotalCount = 21;
+    let talentRequestsWithCookie = 0;
+    let creatorMode: 'normal' | 'denied' | 'changed_config' | 'changed_definition' | 'wrong_status' | 'wrong_order' | 'wrong_product' |
+      'wrong_status_product' | 'wrong_config_product' | 'wrong_product_echo' | 'wrong_row_product' | 'without_product' |
+      'wrong_page' | 'filter_drift' | 'verification' = 'normal';
+    let creatorStatusTypes: string[] = [];
+    let creatorStatusWithCookie = false;
+    let mode: 'normal' | 'denied' | 'wrong_order' | 'page_change' | 'pending_filter' | 'verification' |
+      'empty' | 'wrong_day' | 'filterless' | 'search' | 'default_change' | 'default_zero' = 'normal';
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: '_tb_token_', value: secret, secure: true });
+      await page.Network.setCookie({ url: origin, path: standardSummary, name: 'star-report-session', value: cookie, secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: origin, path: contentLinksPath, name: 'star-content-session', value: contentCookie, secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: origin, path: feedProductsPath, name: 'star-feed-session', value: feedProductsCookie, secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: origin, path: talentListPath, name: 'star-talent-session', value: talentCookie, secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: origin, path: creatorStatusPath, name: 'star-creator-session', value: creatorCookie,
+        secure: true, httpOnly: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin !== origin || request.method !== 'GET') return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        if (resourceType === 'Document') return page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }], body: Buffer.from(html).toString('base64') });
+        if (![accountPath, rolePath, ...paths].includes(url.pathname)) return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        const params = Object.fromEntries(url.searchParams);
+        if (paths.includes(url.pathname)) requests.push({ pathname: url.pathname, params });
+        let model: unknown;
+        switch (url.pathname) {
+          case accountPath: model = identity; break;
+          case rolePath: model = { checkResult: true }; break;
+          case detailPath:
+            model = { ...details, deliveryMode: feed ? 88 : 77, deliveryModeCode: feed ? 88 : 77,
+              productUniqueKey: creatorMode === 'wrong_product' ? 'other-product' :
+                creatorMode === 'without_product' ? undefined : details.productUniqueKey,
+              serviceFee: { serviceFeeBudget: '1234.565' },
+              settleSeqId: mode === 'wrong_order' ? '81217' : displayed, buttonDetail: {
+                orderDataTab: { status: mode === 'denied' ? 0 : 1 }, orderFeedTab: { status: feedProductMode === 'denied' ? 0 : 1 },
+                orderSubEventTab: { status: talentMode === 'denied' ? 0 : 1 },
+                orderSeedTab: { status: creatorMode === 'denied' ? 0 : 1 },
+              } };
+            break;
+          case filtersPath:
+            if (params.bizType === 'selfOfficial_oneFeedPlan_list') {
+              const options = feedProductMode === 'directory_change' ? feedStatusOptions.slice(0, 2) :
+                feedProductMode === 'without_blank' ? feedStatusOptions.slice(1) : feedStatusOptions;
+              model = feedProductMode === 'without_options' ? {} : { filters: [{ dataKey: 'statusName', dataSource: options }] };
+              break;
+            }
+            if (params.bizType.endsWith('_detail')) {
+              if (tableMode === 'drift') await evaluate("showTable('promotion','content',{region:'west'}); void 0");
+              model = { filters: [{ dataKey: 'region', dataSource: [{ value: 'east', isDefault: true }] }] };
+              break;
+            }
+            model = { filters: mode === 'filterless' ? [] : [
+              { dataKey: 'cpsType', dataSource: mode === 'default_change' || mode === 'default_zero'
+                ? [{ value: 0, isDefault: mode === 'default_zero' }, { value: 1, isDefault: mode === 'default_change' }] :
+                [{ value: mode === 'search' && JSON.parse(params.ext).cpsQuery !== '定向' ? 'other' : 'ordered', isDefault: true }] },
+              { dataKey: 'tags', dataSource: [{ value: 'short' }] },
+            ] };
+            break;
+          case configPath:
+            if (/^selfOfficial_one(?:Seller|SP)KoxInfo_detail$/.test(params.bizType)) {
+              const columns = creatorMode === 'changed_definition' ? creatorColumns.map(column => column.dataIndex === 'koxStatusDesc'
+                ? { ...column, tips: '其他口径说明' } : column) : creatorColumns;
+              model = { columns: creatorMode === 'changed_config' ? columns.slice(1) : columns,
+                productUniqueKey: creatorMode === 'wrong_config_product' ? 'other-product' : undefined };
+              break;
+            }
+            if (params.bizType.endsWith('_detail')) {
+              model = { columns: [
+                { dataIndex: 'creativeName', title: '素材', children: null },
+                { title: '口径', children: [{ dataIndex: 'recordDate', title: '日期' },
+                  { title: '处理状态', children: [{ dataIndex: 'created', title: '完成' },
+                    { dataIndex: 'leafHidden', title: '子列', visible: false }] },
+                  ...(feed ? [{ dataIndex: 'campaignName', title: '计划' }] : [])] },
+                { dataIndex: 'clicks', title: '点击', sortKey: tableMode === 'fallback_sort' ? '' : 'clicksSort',
+                  dataType: 'toInteger', tips: '<p>有效点击</p>按日' },
+                { dataIndex: 'sourceUrl', title: '原链接', dataType: 'url' },
+                { dataIndex: 'uiHidden', title: '顶级隐藏列', hidden: true },
+                { title: '隐藏分组', visible: false, children: [{ title: '隐藏分组值', dataIndex: 'groupHidden' }] },
+                { dataIndex: 'sessionToken', title: '隐藏状态' },
+              ], sortItems: ['clicks'] };
+              break;
+            }
+            if (mode === 'page_change') await evaluate("showReport('promotion', {cpsType:'changed'}); void 0");
+            if (mode === 'pending_filter') await evaluate("showReport('promotion', undefined, undefined, {}, true, {cpsType:'changed'}); void 0");
+            model = { columns: [{ title: '站内', children: [{ title: '曝光', dataIndex: 'impressions', dataType: 'toInteger',
+              tips: '在 <b>本期</b> 展示<br>统计期内<script>不要输出</script>' },
+              { title: '转化率', dataIndex: 'rate', dataType: mode === 'filterless' ? 9 : 'toPercentage100', tips: cookie }] },
+            { title: cookie, children: [{ title: cookie, dataIndex: 'secretMetric', dataType: 'toInteger' }] }] };
+            break;
+          case standardSummary:
+          case feedSummary:
+            if (mode === 'verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            model = mode === 'empty' ? null : { impressions: 'raw-impressions', rate: '0.02150', secretMetric: 99,
+              undocumented: 123, lastUpdateTime: '2026-11-21 08:00:00' };
+            break;
+          case promotionTabs:
+          case feedTabs:
+            model = tableMode === 'lost_tab' ? [] : [
+              { value: 'content', label: '内容' }, { value: 'creative', label: '素材' },
+              ...(tableMode === 'extra_dimension' || tableMode === 'changed_dimension_type'
+                ? [{ value: tableMode === 'extra_dimension' ? extraDimension : String(extraDimension), label: '附加维度' }] : []),
+            ];
+            break;
+          case promotionRows:
+          case feedRows: {
+            if (/^selfOfficial_one(?:Seller|SP)KoxInfo_detail$/.test(params.bizType)) {
+              if (creatorMode === 'filter_drift') await evaluate(`document.querySelector('[data-spm="koxInfo"]')
+                .__reactFiber$fixture.child.child.memoizedState.next.memoizedState.nick='新的条件'; void 0`);
+              const pageNo = Number(params.pageNo), pageSize = Number(params.pageSize), totalCount = 51;
+              const length = Math.min(pageSize, Math.max(0, totalCount - (pageNo - 1) * pageSize));
+              const row = { orderId: creatorMode === 'wrong_order' ? '81217' : orderId, projectId: details.projectId,
+                productUniqueKey: creatorMode === 'wrong_row_product' ? 'other-product' :
+                  creatorMode === 'without_product' ? undefined : details.productUniqueKey,
+                koxId: 'raw-creator-id', koxNick: '达人 Alice', koxStatusDesc: '待提交', repeatFlag: 2,
+                contentLinks: ['https://example.com/notes?id=7', 'https://example.com/notes?token=invalid',
+                  `https://example.com/notes?redirect=${encodeURIComponent('https://example.com?query=' + creatorCookie)}`],
+                itemInfo: { itemId: 'raw-creator-item', itemName: '样品', repeatFlag: true, secret: creatorCookie },
+                distribution: '{"曝光":9007199254741261,"退订":false,' + JSON.stringify({
+                  pass_id: 'unregistered-private-pass', secret: creatorCookie,
+                  片段: 'https://example.com/notes#pass_id=unregistered-fragment',
+                  配置: '{"pass_id":"unregistered-json-pass"}',
+                  嵌套: '{"link":"https://example.com/notes#pass_id=unregistered-nested-fragment"}',
+                }).slice(1),
+                annex: [{ fileId: 'not-visible-in-output' }], sessionToken: creatorCookie, unpublishedPrice: 70, passId: 'hidden-pass-value' };
+              model = { orderId, totalCount, pageNo: creatorMode === 'wrong_page' ? pageNo + 1 : pageNo, pageSize,
+                productUniqueKey: creatorMode === 'wrong_product_echo' ? 'other-product' : undefined,
+                result: Array.from({ length }, (_, index) => index === 0 ? row :
+                  { ...row, itemInfo: { ...row.itemInfo, repeatFlag: [0, 2, false][index - 1] ?? true } }) };
+              break;
+            }
+            if (tableMode === 'verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            rowsWire = url.search;
+            const totalCount = feed ? 11 : 21;
+            const length = Math.min(Number(params.pageSize), Math.max(0, totalCount - (Number(params.pageNo) - 1) * Number(params.pageSize)));
+            model = { totalCount, result: Array.from({ length: Math.max(0, length - (tableMode === 'short_page' ? 1 : 0)) }, () => ({
+              creativeName: '素材一', creativeId: 'raw-creative', campaignName: '投放计划', campaignId: '9007199254741271',
+              recordDate: feed ? '2026-11-05' : '2026-11-03', created: false,
+              clicks: '0', sourceUrl: 'https://example.com/creative?token=private#anchor',
+              sessionToken: cookie, undisplayed: '不会返回', uiHidden: '顶级隐藏', groupHidden: '隐藏组', leafHidden: '隐藏子列',
+              lastUpdateTime: '2026-11-21 08:00:00',
+            })) };
+            break;
+          }
+          case contentLinksPath: {
+            if (Object.entries(request.headers).some(([name, value]) =>
+              name.toLowerCase() === 'cookie' && value.includes(`star-content-session=${contentCookie}`))) contentRequestsWithCookie++;
+            if (contentMode === 'closed') await evaluate("showContentLinks({open:false}); void 0");
+            if (contentMode === 'switch_page') await evaluate("showContentLinks({pageNo:3}); void 0");
+            if (contentMode === 'verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            const pageNo = Number(params.pageNo), pageSize = Number(params.pageSize);
+            const totalCount = 21;
+            const length = Math.min(pageSize, Math.max(0, totalCount - (pageNo - 1) * pageSize));
+            const redirect = (target: string) => 'https://example.com/redirect?target=' + encodeURIComponent(target);
+            const sampleRows = [{
+              subEventName: '推广任务', contentId: 'raw-content-id', pid: 'mm_111_222_333', itemId: 'raw-item-id',
+              title: '关联商品', itemUrl: '//item.taobao.com/item.htm?id=9007199254741241',
+              cpsUrl: 'https://s.click.taobao.com/t?e=fixture-route&destination=https%3A%2F%2Fexample.com%2Fitem%3Fid%3D70001#unused',
+              picUrl: 'https://img.alicdn.com/p.png',
+              zkPrice: '0.00', sellCountStr: '1.2万+', privateTracking: '未展示字段', sessionToken: contentCookie,
+            }, {
+              subEventName: '缺失商品', contentId: 'note-short', pid: secret,
+              cpsUrl: 'https://example.com/item?token=hidden-credential',
+              itemUrl: redirect(encodeURIComponent('https://example.com/item?_m_h5_tk=hidden-credential')),
+              picUrl: 'https://example.com/image?%73essionId=hidden-credential', zkPrice: 0,
+            }, {
+              subEventName: '高精度金额', contentId: 'note-precise', itemId: '70001', itemUrl: 'javascript:alert(1)',
+              picUrl: redirect('#open?_m_h5_tk_enc=hidden-credential'), zkPrice: 'raw-content-price',
+            }, {
+              subEventName: '层叠跳转', itemId: '70002', cpsUrl: redirect('?access_token=hidden-credential'),
+              itemUrl: redirect(Array.from({ length: 7 }).reduce<string>(value => encodeURIComponent(value), '?token=hidden-credential')),
+              picUrl: redirect('#product?id=70002'),
+            }, {
+              subEventName: '混合编码', itemId: '70003',
+              cpsUrl: redirect('https://example.com/item%3F_m_h5_tk=hidden-credential#section'),
+              itemUrl: redirect('/item%3F_m_h5_tk=hidden-credential#section'),
+              picUrl: redirect('/item%3Fproduct=123#section'),
+            }, {
+              subEventName: '路径参数', itemId: '70004',
+              cpsUrl: 'https://example.com/item;jsessionid=hidden-credential',
+              itemUrl: redirect('/item%3BJSESSIONID=hidden-credential'),
+              picUrl: 'https://example.com/image;variant=70004',
+            }, {
+              subEventName: '已登记凭据', itemId: '70005',
+              cpsUrl: redirect('https://example.com/item?ref=' + encodeURIComponent(encodeURIComponent(contentCookie))),
+              itemUrl: 'https://example.com/path/' + encodeURIComponent(encodeURIComponent(contentCookie)),
+              picUrl: redirect('https://example.com/item?ref=organic'),
+            }, {
+              subEventName: '跳转地址身份字段', itemId: '70006',
+              cpsUrl: redirect('https:' + String.fromCharCode(92, 92) + 'fixture-user:hidden-credential@example.com/item'),
+              itemUrl: redirect('https:fixture-user:hidden-credential@example.com/item'),
+              picUrl: redirect(String.fromCharCode(92, 92) + 'example.com/item'),
+            }, {
+              subEventName: '路径和查询的跳转地址', itemId: '70007',
+              cpsUrl: 'https://example.com/go;next=https://fixture-user:hidden-credential@example.com/item',
+              itemUrl: 'https://example.com/go?' + encodeURIComponent('https://example.com/item?sid=hidden-credential'),
+              picUrl: 'https://example.com/go;next=https://example.com/item',
+            }, {
+              subEventName: '路径里的完整跳转地址', itemId: '70008',
+              cpsUrl: 'https://example.com/go/' + encodeURIComponent('https://fixture-user:hidden-credential@example.com/item'),
+              itemUrl: 'https://example.com/go?context=' + encodeURIComponent(JSON.stringify({
+                target: 'https://fixture-user:hidden-credential@example.com/item',
+              })),
+              picUrl: 'https://example.com/go/' + encodeURIComponent('https://example.com/item'),
+            }];
+            model = { totalCount: contentMode === 'string_paging' ? String(totalCount) : totalCount,
+              pageNo: contentMode === 'page_mismatch' ? pageNo - 1 : contentMode === 'string_paging' ? String(pageNo) : pageNo,
+              pageSize: contentMode === 'string_paging' ? String(pageSize) : pageSize,
+              eventId: contentMode === 'wrong_event' ? '81217' : contentMode === 'string_paging' ? displayed : undefined,
+              result: contentMode === 'omitted_result' ? undefined :
+                Array.from({ length: contentMode === 'malformed' ? length - 1 : length }, (_, index) => ({
+                  ...sampleRows[index % sampleRows.length],
+                  orderId: contentMode === 'wrong_order_row' && index === 0 ? '81217' : undefined,
+                })) };
+            break;
+          }
+          case feedProductsPath: {
+            if (Object.entries(request.headers).some(([name, value]) =>
+              name.toLowerCase() === 'cookie' && value.includes(`star-feed-session=${feedProductsCookie}`))) feedProductRequestsWithCookie++;
+            if (feedProductMode === 'scope_change') await evaluate('setFeedProductStatus(0); void 0');
+            if (feedProductMode === 'verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            const pageNo = Number(params.pageNo), pageSize = Number(params.pageSize), totalCount = 21;
+            const length = Math.min(pageSize, Math.max(0, totalCount - (pageNo - 1) * pageSize));
+            const product = { orderId: feedProductMode === 'wrong_order' ? '81217' : orderId, feedProductName: '品牌投流',
+              feedProductPropertyName: '内容推广', statusDesc: '进行中', feedProductBudget: 'raw-feed-budget',
+              advertisingAmount: 0, privateCredential: feedProductsCookie };
+            model = { totalCount, pageNo: feedProductMode === 'wrong_page' ? pageNo + 1 : pageNo, pageSize,
+              result: length ? Array.from({ length }, () => product) : null };
+            break;
+          }
+          case talentFeePath:
+            model = { basicInfo: { eventId: displayed, sponsorRoleType: talentMode === 'other_sponsor' ? 5 : 6 },
+              eventFee: talentMode === 'without_fee' ? null : { totalFee: 'raw-talent-total', subEventUsedFee: 0, settledSubEventServiceFee: '1200' } };
+            break;
+          case talentStatusPath:
+            model = talentMode === 'no_statuses' ? null : talentMode === 'directory_change' ? talentStatuses.slice(1) : talentStatuses;
+            break;
+          case creatorStatusPath:
+            creatorStatusTypes = url.searchParams.getAll('statusTypeList');
+            creatorStatusWithCookie = Object.entries(request.headers).some(([name, value]) =>
+              name.toLowerCase() === 'cookie' && value.includes(`star-creator-session=${creatorCookie}`));
+            if (creatorMode === 'verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            model = { koxStatusList: creatorMode === 'wrong_status' ? [] : [{ statusCode: 0, statusName: '待提交' }],
+              productUniqueKey: creatorMode === 'wrong_status_product' ? 'other-product' : undefined };
+            break;
+          case talentListPath: {
+            if (Object.entries(request.headers).some(([name, value]) =>
+              name.toLowerCase() === 'cookie' && value.includes(`star-talent-session=${talentCookie}`))) talentRequestsWithCookie++;
+            if (talentMode === 'scope_change') await evaluate("setTalentMatch('新的查询'); void 0");
+            if (talentMode === 'verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            const pageNo = Number(params.pageNo), pageSize = Number(params.pageSize);
+            const length = Math.min(pageSize, Math.max(0, talentTotalCount - (pageNo - 1) * pageSize));
+            const row = { eventId: talentMode === 'other_row' ? '81217' : displayed, mediaEventId: 'raw-talent-media-id',
+              mediaEventName: '品牌内容', koxNickName: '公开昵称', mediaTypeDesc: '小红书', mediaTotalFee: 'raw-talent-amount',
+              statusMsg: '待处理', actualServiceFee: 0, serviceFeeDiscountDisabled: true, contentUrl: 'https://example.com/note?id=7',
+              privateCredential: talentCookie };
+            model = { totalCount: talentTotalCount, pageNo, pageSize, result: length ? Array.from({ length }, (_, index) => {
+              if (index === 2) return { ...row, actualServiceFee: 'raw-talent-rounded-amount' };
+              if (index === 3) return { ...row, actualServiceFee: 'raw-talent-whole-amount' };
+              return index % 2 === 0 ? row : { ...row, actualServiceFee: 'raw-talent-service-fee',
+                contentUrl: 'https://example.com/note?ref=' + encodeURIComponent(encodeURIComponent(talentCookie)) };
+            }) : null };
+            break;
+          }
+          default: model = mode === 'empty' ? [] : [
+            { ds: mode === 'wrong_day' ? 20261118 : 20261120, impressions: 17, rate: '0.01', undocumented: 777 },
+            { theDate: '2026-11-19', impressions: 0, secretMetric: 99 },
+          ];
+        }
+        const reply = JSON.stringify([contentLinksPath, talentStatusPath].includes(url.pathname)
+          ? { success: true, data: model, eventId: url.pathname === contentLinksPath && contentMode === 'wrong_envelope' ? '81217' : undefined }
+          : { success: true, model })
+          .replace('"raw-impressions"', '9007199254741217').replaceAll('"raw-creative"', '9007199254741237')
+          .replaceAll('"raw-content-id"', '9007199254741239').replaceAll('"raw-item-id"', '9007199254741241')
+          .replaceAll('"raw-content-price"', '90071992547409.82').replaceAll('"raw-feed-budget"', '9007199254740993.25')
+          .replaceAll('"raw-talent-total"', '9.007199254741234e15').replaceAll('"raw-talent-media-id"', '9007199254741261')
+          .replaceAll('"raw-talent-amount"', '90071992547409.88').replaceAll('"raw-talent-service-fee"', '1.2000000000000000e-1')
+          .replaceAll('"raw-talent-rounded-amount"', '9007199254740990.75').replaceAll('"raw-talent-whole-amount"', '1.00000000000000000e0')
+          .replaceAll('"raw-creator-id"', '9007199254741269').replaceAll('"raw-creator-item"', '9007199254741281');
+        return page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(reply).toString('base64') });
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}${path}?orderId=${orderId}` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await tool())).toBe('SESSION_REQUIRED');
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      expect((await tool()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      await evaluate("showDetails(false); void 0");
+      mode = 'denied';
+      expect(resultCode(await tool())).toBe('PERMISSION_DENIED');
+      expect(requests.map(request => request.pathname)).toEqual([detailPath]);
+      requests.length = 0;
+      await evaluate("showDetails(false, 'koxInfo'); void 0");
+      expect(resultCode(await tool())).toBe('PERMISSION_DENIED');
+      expect(requests.map(request => request.pathname)).toEqual([detailPath]);
+      requests.length = 0;
+      mode = 'normal';
+      await evaluate("showDetails(true); void 0");
+      expect((await tool()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.map(request => request.pathname)).toEqual([detailPath]);
+      requests.length = 0;
+      await evaluate("showReport(null); void 0");
+      mode = 'denied';
+      for (const permission of [false, 'omitted']) {
+        await evaluate(`showReport('promotion', undefined, undefined, undefined, ${JSON.stringify(permission)}); void 0`);
+        expect(resultCode(await tool())).toBe('PERMISSION_DENIED');
+        expect(requests.map(request => request.pathname)).toEqual([detailPath]);
+        requests.length = 0;
+      }
+      mode = 'normal';
+      await evaluate("showReport('promotion', {}); void 0");
+      expect((await tool()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.map(request => request.pathname)).toEqual([detailPath, filtersPath]);
+      requests.length = 0;
+      await evaluate("showReport('promotion', undefined, undefined, {}, true, {cpsType:'changed'}); void 0");
+      expect((await tool()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      await evaluate("showReport('promotion'); void 0");
+      const observed = await tool();
+      const filters = { cpsType: 'ordered', tags: 'short' };
+      expect(observed.structuredContent).toEqual({
+        platform: 'taobao_star', tab_id: target.id, account_id: identity.memberId, asset_member_id: identity.oaAssetAccountMemberId,
+        status: 'results', report: { order_id: orderId, display_order_id: displayed, variant: 'promotion', media,
+          start_date: start, end_date: end, filters, content_id: 'note-12', last_update_time: '2026-11-21 08:00:00',
+          metrics: [
+            { key: 'impressions', label: '曝光', group: '站内', display_type: 'toInteger',
+              definition: '在 本期 展示 统计期内', value: '9007199254741217' },
+            { key: 'rate', label: '转化率', group: '站内', display_type: 'toPercentage100', definition: null, value: '0.02150' },
+          ],
+          trend: [
+            { date: start, values: { impressions: '0', rate: null } },
+            { date: end, values: { impressions: '17', rate: '0.01' } },
+          ],
+        },
+      });
+      expect(JSON.stringify(observed)).not.toContain(cookie);
+      expect(JSON.stringify(observed)).not.toContain(secret);
+      const credentials = { bizCode: 'adstar', _tb_token_: secret };
+      const ext = { ...filters, settleSeqId: displayed, eventId: details.eventId, media, saleType: 1, businessMode: 'agent',
+        deliveryMode: 77, projectId: details.projectId, contentId: 'note-12' };
+      const date = { startTime: `${start} 00:00:00`, endTime: `${end} 23:59:59` };
+      const configExt = { settleSeqId: displayed, eventId: details.eventId, media, saleType: 1, businessMode: 'agent',
+        deliveryMode: 77, projectId: details.projectId, contentId: 'note-12', ...filters };
+      expect(requests).toEqual([
+        { pathname: detailPath, params: { ...credentials, orderId } },
+        { pathname: filtersPath, params: { ...credentials, bizType: modes.promotion[0], ext: JSON.stringify(configExt),
+          startTime: `${start} 08:30:00`, endTime: `${end} 18:00:00` } },
+        { pathname: configPath, params: { ...credentials, bizType: modes.promotion[0], ext: JSON.stringify(configExt) } },
+        { pathname: standardSummary, params: { ...credentials, ...date, bizType: modes.promotion[0], ext: JSON.stringify(ext) } },
+        { pathname: standardTrend, params: { ...credentials, ...date, bizType: modes.promotion[1], ext: JSON.stringify(ext) } },
+      ]);
+      for (const [failureMode, code, expectedPaths] of [
+        ['wrong_order', 'IDENTITY_MISMATCH', [detailPath]], ['denied', 'PERMISSION_DENIED', [detailPath]],
+        ['page_change', 'PAGE_CHANGED', [detailPath, filtersPath, configPath]],
+        ['pending_filter', 'PAGE_CHANGED', [detailPath, filtersPath, configPath]],
+        ['verification', 'PLATFORM_VERIFICATION', [detailPath, filtersPath, configPath, standardSummary]],
+        ['wrong_day', 'PAGE_READ_FAILED', [detailPath, filtersPath, configPath, standardSummary, standardTrend]],
+      ] as const) {
+        requests.length = 0;
+        mode = failureMode;
+        expect(resultCode(await tool())).toBe(code);
+        expect(requests.map(request => request.pathname)).toEqual(expectedPaths);
+        await evaluate("document.querySelector('[role=alertdialog]')?.remove(); showReport('promotion'); void 0");
+      }
+      feed = true;
+      for (const variant of ['feed_delivery', 'feed_effect'] as const) {
+        mode = variant === 'feed_delivery' ? 'empty' : 'normal';
+        requests.length = 0;
+        await evaluate(`showReport('${variant}'); void 0`);
+        expect((await tool()).structuredContent).toMatchObject({ status: mode === 'empty' ? 'empty' : 'results',
+          report: { order_id: orderId, display_order_id: displayed, variant, content_id: null, filters } });
+        expect(requests).toEqual([
+          { pathname: detailPath, params: { ...credentials, orderId } },
+          { pathname: filtersPath, params: { ...credentials, ...date, mediaType: media, eventId: displayed,
+            bizType: modes[variant][0], ext: JSON.stringify(filters) } },
+          { pathname: configPath, params: { ...credentials, ...date, mediaType: media, bizType: modes[variant][0], ext: JSON.stringify(filters) } },
+          { pathname: feedSummary, params: { ...credentials, ...date, mediaType: media, eventId: displayed, bizType: modes[variant][0], ext: JSON.stringify(filters) } },
+          { pathname: feedTrend, params: { ...credentials, ...date, mediaType: media, eventId: displayed, bizType: modes[variant][1], ext: JSON.stringify(filters) } },
+        ]);
+      }
+      requests.length = 0;
+      await evaluate("showReport('feed_effect',{settleSeqId:'81217'}); void 0");
+      expect((await tool()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      await evaluate("showReport('feed_effect',{}); void 0");
+      expect((await tool()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.map(request => request.pathname)).toEqual([detailPath, filtersPath]);
+      requests.length = 0;
+      mode = 'filterless';
+      expect((await tool()).structuredContent).toMatchObject({ status: 'results', report: { filters: {},
+        metrics: [expect.objectContaining({ key: 'impressions' }), expect.objectContaining({ key: 'rate', display_type: '9' })] } });
+      expect(requests.map(request => request.pathname)).toEqual([detailPath, filtersPath, configPath, feedSummary, feedTrend]);
+      mode = 'search';
+      for (const variant of ['feed_effect', 'promotion'] as const) {
+        requests.length = 0;
+        feed = variant === 'feed_effect';
+        await evaluate(`showReport('${variant}', undefined, undefined, {cpsQuery:'定向'}); void 0`);
+        expect((await tool()).structuredContent).toMatchObject({ status: 'results', report: { variant, filters } });
+        expect(JSON.parse(requests.find(request => request.pathname === filtersPath)!.params.ext)).toMatchObject({ cpsQuery: '定向' });
+        for (const request of requests.filter(request => request.pathname !== filtersPath && request.params.ext)) {
+          expect(JSON.parse(request.params.ext)).not.toHaveProperty('cpsQuery');
+        }
+      }
+      mode = 'default_change';
+      requests.length = 0;
+      await evaluate("showReport('promotion', {cpsType:0}); void 0");
+      expect((await tool()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.map(request => request.pathname)).toEqual([detailPath, filtersPath]);
+      requests.length = 0;
+      await evaluate("showReport('promotion', {cpsType:1}); void 0");
+      expect((await tool()).structuredContent).toMatchObject({ status: 'results', report: { filters: { cpsType: 1 } } });
+      expect(requests.map(request => request.pathname)).toEqual([detailPath, filtersPath, configPath, standardSummary, standardTrend]);
+      mode = 'default_zero';
+      await evaluate("showReport('promotion', {cpsType:0}); void 0");
+      expect((await tool()).structuredContent).toMatchObject({ status: 'results', report: { filters: { cpsType: 0 } } });
+
+      requests.length = 0;
+      expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized' });
+      expect(requests).toHaveLength(0);
+      mode = 'normal';
+      await evaluate("showTable('promotion','content'); void 0");
+      expect((await list()).structuredContent).toMatchObject({ status: 'results', report: { page: 1, page_size: 20, total_count: 21, has_more: true } });
+      expect(requests.at(-1)?.params.pageNo).toBe('1');
+      requests.length = 0;
+      const detail = await list({ page: 2 });
+      expect(detail.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: displayed, variant: 'promotion', dimension: { key: 'content', label: '内容' },
+        start_time: '2026-11-03 08:30:00', end_time: '2026-11-04 18:00:00', last_update_time: null,
+        filters: { region: 'east' }, content_search: { key: 'contentId', value: 'note-22' }, sort: { key: 'clicksSort', direction: 'desc' },
+        page: 2, page_size: 20, total_count: 21, has_more: false,
+        columns: [
+          { key: 'creativeName', label: '素材', group: null }, { key: 'recordDate', label: '日期', group: '口径' },
+          { key: 'created', label: '完成', group: '处理状态' }, { key: 'clicks', label: '点击', definition: '有效点击 按日' },
+          { key: 'sourceUrl', label: '原链接' },
+        ], rows: [{ values: { creativeName: '素材一', recordDate: '2026-11-03', created: false, clicks: '0',
+          sourceUrl: 'https://example.com/creative' }, identifiers: {} }],
+      } });
+      expect(JSON.stringify(detail)).not.toMatch(/sessionToken|不会返回|private|fixture-star-report-path-cookie|uiHidden|groupHidden|leafHidden/);
+      expect(requests.map(request => request.pathname)).toEqual([detailPath, promotionTabs, filtersPath, configPath, promotionRows]);
+      const promotionRequests = Object.fromEntries(requests.map(request => [request.pathname, request.params]));
+      expect(promotionRequests[promotionTabs]).toEqual({ ...credentials, bizType: 'selfOfficial_orderInfo_detail' });
+      expect(promotionRequests[filtersPath]).not.toHaveProperty('startTime');
+      expect(JSON.parse(promotionRequests[filtersPath].ext)).toMatchObject({ settleSeqId: displayed, contentId: 'note-22', regionQuery: '华' });
+      expect(JSON.parse(promotionRequests[configPath].ext)).toEqual({ region: 'east', dataBatch: 'content', projectId: details.projectId,
+        eventId: details.eventId, media, saleType: 1, businessMode: 'agent', deliveryMode: 77 });
+      expect(promotionRequests[promotionRows]).toMatchObject({ startTime: '2026-11-03 08:30:00', endTime: '2026-11-04 18:00:00',
+        pageNo: '2', pageSize: '20', orderByColumn: 'clicksSort', orderByDirection: 'desc' });
+      expect(JSON.parse(promotionRequests[promotionRows].ext)).not.toHaveProperty('regionQuery');
+
+      requests.length = 0;
+      expect((await list({ page: 3, page_size: 10 })).structuredContent)
+        .toMatchObject({ status: 'results', report: { page: 3, page_size: 10, total_count: 21, has_more: false } });
+      expect(requests.at(-1)?.params).toMatchObject({ pageNo: '3', pageSize: '10' });
+      expect((await list({ page: 4, page_size: 10 })).structuredContent)
+        .toMatchObject({ status: 'empty', report: { page: 4, page_size: 10, total_count: 21, rows: [] } });
+      tableMode = 'fallback_sort';
+      await evaluate("showTable('promotion','creative',undefined,{sortItem:'clicks',sortType:'asc'}); void 0");
+      expect((await list({ page: 2 })).structuredContent).toMatchObject({ status: 'results', report: { content_search: null,
+        dimension: { key: 'creative' }, sort: { key: 'clicks', direction: 'asc' } } });
+      expect(requests.at(-1)?.params).toMatchObject({ orderByColumn: 'clicks', orderByDirection: 'asc' });
+      await evaluate("showTable('promotion','content'); void 0");
+
+      for (const [caseMode, expected, expectedPaths] of [
+        ['lost_tab', 'unrecognized', [detailPath, promotionTabs]],
+        ['short_page', 'PAGE_READ_FAILED', [detailPath, promotionTabs, filtersPath, configPath, promotionRows]],
+        ['drift', 'PAGE_CHANGED', [detailPath, promotionTabs, filtersPath]],
+        ['verification', 'PLATFORM_VERIFICATION', [detailPath, promotionTabs, filtersPath, configPath, promotionRows]],
+      ] as const) {
+        requests.length = 0;
+        tableMode = caseMode;
+        const response = await list();
+        if (expected === 'unrecognized') expect(response.structuredContent).toMatchObject({ status: expected, report: null });
+        else expect(resultCode(response)).toBe(expected);
+        expect(requests.map(request => request.pathname)).toEqual(expectedPaths);
+        await evaluate("document.querySelector('[role=alertdialog]')?.remove(); showTable('promotion','content'); void 0");
+      }
+      tableMode = 'normal';
+      feed = true;
+      for (const [variant, bizType] of [
+        ['feed_delivery', 'feed_eventMediaData_detail'], ['feed_effect', 'feed_eventEffectData_detail'],
+      ] as const) {
+        requests.length = 0;
+        await evaluate(`showTable('${variant}','creative',undefined,{sortItem:'clicksSort',sortType:'default'}); void 0`);
+        const result = await list({ page: 2 });
+        expect(result.structuredContent).toMatchObject({ status: 'results', report: {
+          variant, dimension: { key: 'creative', label: '素材' }, sort: null, page: 2, page_size: 10, total_count: 11, has_more: false,
+          start_time: '2026-11-05 00:00:00', end_time: '2026-11-06 23:59:59', content_search: null,
+          last_update_time: '2026-11-21 08:00:00', rows: [{ values: { campaignName: '投放计划' }, identifiers: { creativeId: '9007199254741237' } }],
+        } });
+        expect(JSON.stringify(result.structuredContent)).not.toContain('campaignId');
+        expect(requests.map(request => request.pathname)).toEqual([detailPath, feedTabs, filtersPath, configPath, feedRows]);
+        expect(requests[1].params).toEqual({ ...credentials, eventId: displayed });
+        const shared = { bizType, dataBatch: 'creative', mediaType: media, startTime: '2026-11-05 00:00:00', endTime: '2026-11-06 23:59:59' };
+        expect(requests[2].params).toMatchObject({ ...shared, eventId: displayed, ext: JSON.stringify({ region: 'east', regionQuery: '华' }) });
+        expect(requests[3].params).toMatchObject({ ...shared, ext: JSON.stringify({ region: 'east' }) });
+        expect(requests[3].params).not.toHaveProperty('eventId');
+        expect(requests[4].params).toMatchObject({ ...shared, eventId: displayed, ext: JSON.stringify({ region: 'east' }), pageNo: '2', pageSize: '10' });
+        expect(rowsWire).toMatch(/&orderByColumn&orderByDirection$/);
+      }
+      for (const [variant, numericKey] of [
+        ['promotion', 0], ['feed_delivery', 0], ['feed_effect', 0], ['feed_delivery', 7],
+      ] as const) {
+        feed = variant !== 'promotion';
+        tableMode = 'extra_dimension';
+        extraDimension = numericKey;
+        requests.length = 0;
+        await evaluate(`showTable('${variant}',${numericKey}); void 0`);
+        const hasFilterControl = !feed || numericKey !== 0;
+        expect((await list({ page: 2 })).structuredContent).toMatchObject({
+          status: 'results', report: { variant, dimension: { key: String(numericKey), label: '附加维度' },
+            filters: hasFilterControl ? { region: 'east' } : {},
+            last_update_time: feed && hasFilterControl ? '2026-11-21 08:00:00' : null },
+        });
+        expect(requests.map(request => request.pathname)).toEqual([
+          detailPath, feed ? feedTabs : promotionTabs, ...(hasFilterControl ? [filtersPath] : []), configPath,
+          feed ? feedRows : promotionRows,
+        ]);
+        const rows = requests.at(-1);
+        expect(rows?.params.dataBatch).toBe(String(numericKey));
+        if (!hasFilterControl) expect(rows?.params.ext).toBe('{}');
+        if (!feed) {
+          for (const request of requests.filter(request => [filtersPath, configPath, promotionRows].includes(request.pathname))) {
+            expect(JSON.parse(request.params.ext)).toHaveProperty('dataBatch', 0);
+          }
+        }
+        tableMode = 'changed_dimension_type';
+        requests.length = 0;
+        expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+        expect(requests.map(request => request.pathname)).toEqual([detailPath, feed ? feedTabs : promotionTabs]);
+      }
+      tableMode = 'extra_dimension';
+      extraDimension = cookie;
+      await evaluate(`showTable('feed_delivery',${JSON.stringify(cookie)}); void 0`);
+      const credentialCollision = await list();
+      expect(credentialCollision.structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(JSON.stringify(credentialCollision)).not.toContain(cookie);
+
+      feed = false;
+      for (const params of [
+        '{open:false}', '{native:false}', "{eventId:'81217'}", "{title:'其他明细'}", '{feed:true}', '{download:true}',
+      ]) {
+        await evaluate(`showContentLinks(${params}); void 0`);
+        requests.length = 0;
+        expect((await listContent()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+        expect(requests).toHaveLength(0);
+      }
+      await evaluate('showContentLinks(); void 0');
+      requests.length = 0;
+      const parsedLinks = await listContent();
+      expect(parsedLinks.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: displayed, media, page: 2, page_size: 10, total_count: 21, has_more: true,
+        rows: expect.arrayContaining([
+          { task_name: '推广任务', content_id: '9007199254741239', creator_pid: 'mm_111_222_333',
+            content_url: 'https://s.click.taobao.com/t?e=fixture-route&destination=https%3A%2F%2Fexample.com%2Fitem%3Fid%3D70001', product: {
+              item_id: '9007199254741241', title: '关联商品', url: 'https://item.taobao.com/item.htm?id=9007199254741241',
+              image_url: 'https://img.alicdn.com/p.png', price_yuan: '0.00', sales_text: '1.2万+',
+            } },
+          { task_name: '缺失商品', content_id: 'note-short', creator_pid: null, content_url: null, product: null },
+          expect.objectContaining({ task_name: '高精度金额', product: expect.objectContaining({
+            price_yuan: '90071992547409.82', url: null, image_url: null,
+          }) }),
+          expect.objectContaining({ task_name: '层叠跳转', content_url: null, product: expect.objectContaining({
+            item_id: '70002', url: null, image_url: 'https://example.com/redirect?target=%23product%3Fid%3D70002',
+          }) }),
+          expect.objectContaining({ task_name: '混合编码', content_url: null, product: expect.objectContaining({
+            item_id: '70003', url: null, image_url: 'https://example.com/redirect?target=%2Fitem%253Fproduct%3D123%23section',
+          }) }),
+          expect.objectContaining({ task_name: '路径参数', content_url: null, product: expect.objectContaining({
+            item_id: '70004', url: null, image_url: 'https://example.com/image;variant=70004',
+          }) }),
+          expect.objectContaining({ task_name: '已登记凭据', content_url: null, product: expect.objectContaining({
+            item_id: '70005', url: null, image_url: 'https://example.com/redirect?target=https%3A%2F%2Fexample.com%2Fitem%3Fref%3Dorganic',
+          }) }),
+          expect.objectContaining({ task_name: '跳转地址身份字段', content_url: null, product: expect.objectContaining({
+            item_id: '70006', url: null, image_url: 'https://example.com/redirect?target=%5C%5Cexample.com%2Fitem',
+          }) }),
+          expect.objectContaining({ task_name: '路径和查询的跳转地址', content_url: null, product: expect.objectContaining({
+            item_id: '70007', url: null, image_url: 'https://example.com/go;next=https://example.com/item',
+          }) }),
+          expect.objectContaining({ task_name: '路径里的完整跳转地址', content_url: null, product: expect.objectContaining({
+            item_id: '70008', url: null, image_url: 'https://example.com/go/https%3A%2F%2Fexample.com%2Fitem',
+          }) }),
+        ]),
+      } });
+      expect(JSON.stringify(parsedLinks)).not.toMatch(/hidden-credential|fixture-star-content-cookie|未展示字段|fixture-star-effect-token|unused/);
+      expect(requests).toEqual([
+        { pathname: detailPath, params: { ...credentials, orderId } },
+        { pathname: contentLinksPath, params: { ...credentials, eventId: displayed, pageNo: '2', pageSize: '10' } },
+      ]);
+      expect(contentRequestsWithCookie).toBe(1);
+      await evaluate("showContentLinks({pageNo:'2', pageSize:'10'}); void 0");
+      contentMode = 'string_paging';
+      expect((await listContent()).structuredContent)
+        .toMatchObject({ status: 'results', report: { page: 2, page_size: 10, total_count: 21, has_more: true } });
+      contentMode = 'normal';
+      await evaluate('showContentLinks(); void 0');
+      expect((await listContent({ page: 2, page_size: 20 })).structuredContent)
+        .toMatchObject({ status: 'results', report: { page: 2, page_size: 20, has_more: false, rows: [expect.any(Object)] } });
+      expect((await listContent({ page: 4 })).structuredContent)
+        .toMatchObject({ status: 'empty', report: { page: 4, page_size: 10, total_count: 21, has_more: false, rows: [] } });
+      contentMode = 'omitted_result';
+      expect((await listContent({ page: 4 })).structuredContent)
+        .toMatchObject({ status: 'empty', report: { page: 4, total_count: 21, rows: [] } });
+      expect(resultCode(await listContent())).toBe('PAGE_READ_FAILED');
+      contentMode = 'normal';
+      for (const [caseMode, expected] of [['wrong_order', 'IDENTITY_MISMATCH'], ['denied', 'PERMISSION_DENIED']] as const) {
+        mode = caseMode;
+        requests.length = 0;
+        expect(resultCode(await listContent())).toBe(expected);
+        expect(requests.map(request => request.pathname)).toEqual([detailPath]);
+      }
+      mode = 'normal';
+      for (const [caseMode, expected] of [
+        ['page_mismatch', 'PAGE_READ_FAILED'], ['malformed', 'PAGE_READ_FAILED'], ['closed', 'PAGE_CHANGED'],
+        ['wrong_event', 'IDENTITY_MISMATCH'], ['wrong_order_row', 'IDENTITY_MISMATCH'], ['wrong_envelope', 'IDENTITY_MISMATCH'],
+        ['switch_page', 'PAGE_CHANGED'], ['verification', 'PLATFORM_VERIFICATION'],
+      ] as const) {
+        await evaluate('showContentLinks(); void 0');
+        contentMode = caseMode;
+        requests.length = 0;
+        expect(resultCode(await listContent())).toBe(expected);
+        expect(requests.map(request => request.pathname)).toEqual([detailPath, contentLinksPath]);
+      }
+      contentMode = 'normal';
+      requests.length = 0;
+      expect(resultCode(await listContent())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(0);
+      await evaluate("document.querySelector('[role=alertdialog]')?.remove(); showFeedProducts(); void 0");
+      const products = await listFeedProducts();
+      expect(products.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: displayed, media, status_filter: { value: 'RUNNING', label: '进行中' },
+        page: 2, page_size: 10, total_count: 21, has_more: true,
+        rows: expect.arrayContaining([{ name: '品牌投流', property_name: '内容推广', status_label: '进行中',
+          budget_amount_text: '9007199254740993.25', target_delivery_amount_text: '0' }]),
+      } });
+      expect(JSON.stringify(products)).not.toContain(feedProductsCookie);
+      expect(feedProductRequestsWithCookie).toBe(1);
+      expect(requests).toEqual([
+        { pathname: detailPath, params: { ...credentials, orderId } },
+        { pathname: filtersPath, params: { ...credentials, bizType: 'selfOfficial_oneFeedPlan_list' } },
+        { pathname: feedProductsPath, params: { ...credentials, orderId, statusName: 'RUNNING', pageNo: '2', pageSize: '10' } },
+      ]);
+      await evaluate("showFeedProducts({status:0}); void 0");
+      expect((await listFeedProducts({ page: 2, page_size: 20 })).structuredContent)
+        .toMatchObject({ status: 'results', report: { page: 2, page_size: 20, has_more: false, status_filter: { value: 0, label: '待提交' } } });
+      expect(requests.at(-1)?.params.statusName).toBe('0');
+      expect((await listFeedProducts({ page: 4 })).structuredContent)
+        .toMatchObject({ status: 'empty', report: { page: 4, total_count: 21, rows: [] } });
+      await evaluate("showFeedProducts({status:''}); void 0");
+      expect((await listFeedProducts()).structuredContent).toMatchObject({ status: 'results', report: { status_filter: { value: '', label: '全部' } } });
+      expect(requests.at(-1)?.params.statusName).toBe('');
+      feedProductMode = 'without_blank';
+      requests.length = 0;
+      await evaluate(`showFeedProducts({status:'',options:${JSON.stringify(feedStatusOptions.slice(1))}}); void 0`);
+      expect((await listFeedProducts()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.map(request => request.pathname)).toEqual([detailPath, filtersPath]);
+      feedProductMode = 'without_options';
+      await evaluate("showFeedProducts({status:'',options:[]}); void 0");
+      expect((await listFeedProducts()).structuredContent).toMatchObject({ status: 'results', report: { status_filter: null } });
+      feedProductMode = 'normal';
+      for (const props of ["{componentOrderId:'81217'}", "{controlStatus:'OTHER'}", '{loading:true}']) {
+        requests.length = 0;
+        await evaluate(`showFeedProducts(${props}); void 0`);
+        expect((await listFeedProducts()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+        expect(requests).toHaveLength(0);
+      }
+      await evaluate('showFeedProducts({permitted:false}); void 0');
+      feedProductMode = 'denied';
+      requests.length = 0;
+      expect(resultCode(await listFeedProducts())).toBe('PERMISSION_DENIED');
+      expect(requests.map(request => request.pathname)).toEqual([detailPath]);
+      for (const [caseMode, expected, expectedPaths] of [
+        ['denied', 'PERMISSION_DENIED', [detailPath]],
+        ['directory_change', 'unrecognized', [detailPath, filtersPath]],
+        ['wrong_order', 'IDENTITY_MISMATCH', [detailPath, filtersPath, feedProductsPath]],
+        ['wrong_page', 'PAGE_READ_FAILED', [detailPath, filtersPath, feedProductsPath]],
+        ['scope_change', 'PAGE_CHANGED', [detailPath, filtersPath, feedProductsPath]],
+        ['verification', 'PLATFORM_VERIFICATION', [detailPath, filtersPath, feedProductsPath]],
+      ] as const) {
+        await evaluate('showFeedProducts(); void 0');
+        feedProductMode = caseMode;
+        requests.length = 0;
+        const result = await listFeedProducts();
+        if (expected === 'unrecognized') expect(result.structuredContent).toMatchObject({ status: expected, report: null });
+        else expect(resultCode(result)).toBe(expected);
+        expect(requests.map(request => request.pathname)).toEqual(expectedPaths);
+      }
+      feedProductMode = 'normal';
+      requests.length = 0;
+      expect(resultCode(await listFeedProducts())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(0);
+      await evaluate("document.querySelector('[role=alertdialog]')?.remove(); showTalents(); void 0");
+      const talents = await listTalents();
+      expect(talents.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: displayed, media, status_filter: { value: 0, label: '待处理' },
+        media_order_search: 'job+A&1', page: 2, page_size: 10, total_count: 21, has_more: true,
+        fee_summary: { order_total_fen: '9007199254864691', content_budget_fen: '9007199254741234',
+          occupied_budget_fen: '0', service_fee_budget_fen: '123457', settled_service_fee_fen: '1200' },
+        rows: expect.arrayContaining([{ media_order_id: '9007199254741261', media_order_name: '品牌内容', nickname: '公开昵称',
+          media_name: '小红书', media_order_amount_yuan: '90071992547409.88', status_label: '待处理',
+          platform_service_fee_yuan: '0', service_fee_discount_disabled: true, content_url: 'https://example.com/note?id=7' },
+        expect.objectContaining({ content_url: null, platform_service_fee_yuan: '0.12' })]),
+      } });
+      expect(JSON.stringify(talents)).not.toMatch(/fixture-star-talent-cookie|未提交|privateCredential/);
+      expect(talents.structuredContent).toHaveProperty('report.rows.2.platform_service_fee_yuan', '9007199254740990.75');
+      expect(talents.structuredContent).toHaveProperty('report.rows.3.platform_service_fee_yuan', '1');
+      expect(talentRequestsWithCookie).toBe(1);
+      expect(requests).toEqual([
+        { pathname: detailPath, params: { ...credentials, orderId } },
+        { pathname: talentFeePath, params: { ...credentials, eventId: displayed, platformVersion: '1' } },
+        { pathname: talentStatusPath, params: credentials },
+        { pathname: talentListPath, params: { ...credentials, eventId: displayed, pageNo: '2', pageSize: '10', mediaType: media,
+          sceneCode: '1', platformVersion: '1', statusCode: '0', sponsorRoleType: '6', matchStr: 'job+A&1' } },
+      ]);
+      talentTotalCount = 41;
+      await evaluate('showTalents({pageNo:1,pageSize:40}); void 0');
+      const firstTalentPage = (await listTalents()).structuredContent;
+      expect(firstTalentPage).toMatchObject({ status: 'results', report: { page: 1, page_size: 40, total_count: 41, has_more: true } });
+      expect(firstTalentPage).toHaveProperty('report.rows.length', 40);
+      expect(requests.at(-1)?.params.pageSize).toBe('40');
+      await evaluate("showTalents({status:'all',match:''}); void 0");
+      const lastTalentPage = (await listTalents({ page: 2, page_size: 40 })).structuredContent;
+      expect(lastTalentPage).toMatchObject({ status: 'results', report: { page: 2, page_size: 40, total_count: 41, has_more: false } });
+      expect(lastTalentPage).toHaveProperty('report.rows.length', 1);
+      expect(requests.at(-1)?.params.pageSize).toBe('40');
+      talentTotalCount = 21;
+      await evaluate(`window.talentNativeParse = JSON.parse; JSON.parse = (text, reviver) => window.talentNativeParse(text,
+        typeof reviver === 'function' ? function (key, value) { return reviver.call(this, key, value); } : reviver); void 0`);
+      try {
+        const legacyTalentPage = (await listTalents()).structuredContent;
+        expect(legacyTalentPage).toMatchObject({ status: 'results', report: { fee_summary: {
+          content_budget_fen: null, order_total_fen: null, settled_service_fee_fen: '1200', service_fee_budget_fen: '123457',
+        } } });
+        expect(legacyTalentPage).toHaveProperty('report.rows.2.platform_service_fee_yuan', null);
+      } finally {
+        await evaluate('JSON.parse = window.talentNativeParse; delete window.talentNativeParse; void 0');
+      }
+      expect((await listTalents({ page: 4, page_size: 20 })).structuredContent).toMatchObject({
+        status: 'empty', report: { status_filter: null, media_order_search: null, page: 4, page_size: 20,
+          total_count: 21, rows: [], fee_summary: { content_budget_fen: '9007199254741234' } },
+      });
+      expect(requests.at(-1)?.params).not.toHaveProperty('statusCode');
+      expect(requests.at(-1)?.params).not.toHaveProperty('matchStr');
+      talentMode = 'no_statuses';
+      await evaluate("showTalents({status:'all',options:[]}); void 0");
+      expect((await listTalents()).structuredContent).toMatchObject({ status: 'results', report: { status_filter: null } });
+      expect(requests.at(-1)?.params).not.toHaveProperty('statusCode');
+      talentMode = 'without_fee';
+      await evaluate("showTalents({status:'all',match:''}); void 0");
+      expect((await listTalents()).structuredContent).toMatchObject({ status: 'results', report: {
+        fee_summary: { order_total_fen: null, content_budget_fen: null, settled_service_fee_fen: null, service_fee_budget_fen: '123457' },
+      } });
+      talentMode = 'normal';
+      for (const [caseMode, expected, expectedPaths] of [
+        ['denied', 'PERMISSION_DENIED', [detailPath]],
+        ['other_sponsor', 'IDENTITY_MISMATCH', [detailPath, talentFeePath]],
+        ['directory_change', 'unrecognized', [detailPath, talentFeePath, talentStatusPath]],
+        ['other_row', 'IDENTITY_MISMATCH', [detailPath, talentFeePath, talentStatusPath, talentListPath]],
+        ['scope_change', 'PAGE_CHANGED', [detailPath, talentFeePath, talentStatusPath, talentListPath]],
+        ['verification', 'PLATFORM_VERIFICATION', [detailPath, talentFeePath, talentStatusPath, talentListPath]],
+      ] as const) {
+        await evaluate('showTalents(); void 0');
+        talentMode = caseMode;
+        requests.length = 0;
+        const response = await listTalents();
+        if (expected === 'unrecognized') expect(response.structuredContent).toMatchObject({ status: expected, report: null });
+        else expect(resultCode(response)).toBe(expected);
+        expect(requests.map(request => request.pathname)).toEqual(expectedPaths);
+      }
+      talentMode = 'normal';
+      requests.length = 0;
+      expect(resultCode(await listTalents())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(0);
+      await evaluate("document.querySelector('[role=alertdialog]')?.remove(); showTalents({eventId:'81217'}); void 0");
+      expect((await listTalents()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      await evaluate("setTalentRole(6,'代理商'); void 0");
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      expect((await listTalents()).structuredContent).toMatchObject({ status: 'results' });
+      expect(requests.at(-1)?.params).not.toHaveProperty('sponsorRoleType');
+      await evaluate("setTalentRole(5,'品牌'); void 0");
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+
+      await evaluate('showCreatorInfo(); void 0');
+      requests.length = 0;
+      const creators = await listCreatorInfo();
+      expect(creators.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: displayed, media, page: 2, page_size: 50, total_count: 51, has_more: false,
+        filters: { nick: '已提交', koxId: 'id+7', koxStatusCode: 0, koxTypeEqual: 0,
+          fansGenderDistributionMin: 0, fansGenderDistributionEnum: '女' },
+        columns: expect.arrayContaining([{ key: 'koxId', label: '达人 ID', group: '达人', display_type: null, definition: null },
+          { key: 'koxStatusDesc', label: '达人状态', group: null, display_type: null, definition: '当前状态' }]),
+        rows: [{ koxId: '9007199254741269', koxNick: '达人 Alice', koxStatusDesc: '待提交', repeatFlag: '2',
+          contentLinks: ['https://example.com/notes?id=7'],
+          itemInfo: { item_id: '9007199254741281', item_name: '样品', expired: true },
+          distribution: expect.arrayContaining([{ label: '曝光', value: '9007199254741261' }, { label: '退订', value: false },
+            { label: '片段', value: 'https://example.com/notes' }]) }],
+      } });
+      expect(JSON.stringify(creators)).not.toMatch(/未提交|隐藏文字|fixture-star-creator-path-cookie|sessionToken|unpublishedPrice|not-visible-in-output|invalid/);
+      expect(JSON.stringify(creators)).not.toMatch(/passId|pass_id|unregistered-(?:private-pass|fragment|json-pass|nested-fragment)|hidden-pass-value/);
+      expect(creatorStatusWithCookie).toBe(true);
+      expect(creatorStatusTypes).toEqual(['0']);
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, creatorStatusPath, configPath, promotionRows]);
+      expect(requests.at(-2)?.params).toMatchObject({ bizType: 'selfOfficial_oneSellerKoxInfo_detail',
+        ext: JSON.stringify({ productUniqueKey: details.productUniqueKey }) });
+      expect(requests.at(-1)?.params).toMatchObject({ bizType: 'selfOfficial_oneSellerKoxInfo_detail', mediaType: 'SELF_OFFICIAL',
+        pageNo: '2', pageSize: '50', ext: JSON.stringify({ projectId: details.projectId, productUniqueKey: details.productUniqueKey,
+          nick: '已提交', koxStatusCode: 0,
+          koxTypeEqual: 0, fansGenderDistributionEnum: '女', fansGenderDistributionMin: 0, orderId, koxId: 'id+7' }) });
+      const fullCreatorPage = (await listCreatorInfo({ page: 1 })).structuredContent;
+      expect(fullCreatorPage).toHaveProperty('report.rows.length', 50);
+      expect(fullCreatorPage).toMatchObject({ status: 'results', report: { page: 1, has_more: true } });
+      for (const [index, expired] of [true, false, true, false].entries()) {
+        expect(fullCreatorPage).toHaveProperty(`report.rows.${index}.itemInfo.expired`, expired);
+      }
+      expect((await listCreatorInfo({ page: 3 })).structuredContent).toMatchObject({
+        status: 'empty', report: { page: 3, rows: [], total_count: 51, has_more: false },
+      });
+      for (const [testMode, expected, failurePaths] of [
+        ['denied', 'PERMISSION_DENIED', [detailPath]],
+        ['wrong_status', 'unrecognized', [detailPath, creatorStatusPath]],
+        ['wrong_status_product', 'IDENTITY_MISMATCH', [detailPath, creatorStatusPath]],
+        ['changed_config', 'unrecognized', [detailPath, creatorStatusPath, configPath]],
+        ['changed_definition', 'unrecognized', [detailPath, creatorStatusPath, configPath]],
+        ['wrong_config_product', 'IDENTITY_MISMATCH', [detailPath, creatorStatusPath, configPath]],
+        ['wrong_order', 'IDENTITY_MISMATCH', [detailPath, creatorStatusPath, configPath, promotionRows]],
+        ['wrong_product', 'IDENTITY_MISMATCH', [detailPath]],
+        ['wrong_product_echo', 'IDENTITY_MISMATCH', [detailPath, creatorStatusPath, configPath, promotionRows]],
+        ['wrong_row_product', 'IDENTITY_MISMATCH', [detailPath, creatorStatusPath, configPath, promotionRows]],
+        ['wrong_page', 'PAGE_READ_FAILED', [detailPath, creatorStatusPath, configPath, promotionRows]],
+        ['filter_drift', 'PAGE_CHANGED', [detailPath, creatorStatusPath, configPath, promotionRows]],
+        ['verification', 'PLATFORM_VERIFICATION', [detailPath, creatorStatusPath]],
+      ] as const) {
+        creatorMode = testMode;
+        await evaluate('showCreatorInfo(); void 0');
+        requests.length = 0;
+        const result = await listCreatorInfo();
+        if (expected === 'unrecognized') expect(result.structuredContent).toMatchObject({ status: expected, report: null });
+        else expect(resultCode(result)).toBe(expected);
+        expect(requests.map(entry => entry.pathname)).toEqual(failurePaths);
+      }
+      creatorMode = 'normal';
+      await evaluate(`document.querySelector('[role=alertdialog]')?.remove(); showCreatorInfo({componentOrderId:'81217'}); void 0`);
+      requests.length = 0;
+      expect((await listCreatorInfo()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      creatorMode = 'without_product';
+      await evaluate('showCreatorInfo({hasProduct:false,filters:{}}); void 0');
+      expect((await listCreatorInfo()).structuredContent).toMatchObject({ status: 'results' });
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, configPath, promotionRows]);
+      expect(requests.at(-2)?.params.ext).toBe('{}');
+      expect(JSON.parse(requests.at(-1)?.params.ext!)).not.toHaveProperty('productUniqueKey');
+      creatorMode = 'normal';
+      await evaluate("setTalentRole(7,'服务商'); showCreatorInfo({filters:{koxId:'A, B,',koxStatusCode:0}}); void 0");
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      expect((await listCreatorInfo()).structuredContent).toMatchObject({ status: 'results' });
+      expect(requests.at(-1)?.params).toMatchObject({ bizType: 'selfOfficial_oneSPKoxInfo_detail',
+        ext: JSON.stringify({ projectId: details.projectId, productUniqueKey: details.productUniqueKey,
+          koxStatusCode: 0, orderId, koxIds: ['A', 'B'] }) });
+      await evaluate("setTalentRole(9,'官方'); showCreatorInfo(); void 0");
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      expect((await listCreatorInfo()).structuredContent).toMatchObject({ status: 'results' });
+      expect(creatorStatusTypes).toEqual(['0', '1', '2']);
+      await evaluate("setTalentRole(5,'品牌'); void 0");
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      requests.length = 0;
+      await evaluate("document.querySelector('[role=alertdialog]')?.remove(); showContentLinks(); void 0");
+      await page.Network.setCookie({ url: origin, path: contentLinksPath, name: 'star-content-session',
+        value: 'changed-content-path-cookie', secure: true, httpOnly: true });
+      expect(resultCode(await listContent())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(0);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

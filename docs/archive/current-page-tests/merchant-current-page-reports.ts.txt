@@ -1,0 +1,1296 @@
+  it('多平台当前报表使用共享商家快照，保留可见表格并屏蔽凭据列', async () => {
+    const dataDir = path.join(profileDir, 'merchant-mcp-data');
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const mcp = new Client({ name: 'merchant-report-integration', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore',
+    });
+    const sycm = 'https://sycm.taobao.com';
+    const douyin = 'https://compass.jinritemai.com';
+    const lingxi = 'https://idea.xiaohongshu.com';
+    const affiliate = 'https://ad.alimama.com';
+    const affiliatePartner = 'https://pub.alimama.com';
+    const taobaoLive = 'https://liveplatform.taobao.com';
+    const liveReportUrl = `${taobaoLive}/restful/index/live/data/`;
+    const secret = 'fixture-merchant-cookie';
+    const sycmCookie = 'sycm-only-fixture-cookie';
+    const metricSecret = '76632';
+    const wideMetricSecret = '99999999999999';
+    const liveCookie = 'fixture-live-session-cookie';
+    const periodSecret = '1999-01-01';
+    let account = 'sycm-123';
+    let store = 'shop-42';
+    let alert = '';
+    let empty = false;
+    let showOverview = false;
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: args });
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      const sycmCookieScope = { url: `${sycm}/report`, path: '/report', name: 'merchant-session', secure: true, httpOnly: true };
+      await page.Network.setCookie({ ...sycmCookieScope, value: sycmCookie });
+      await page.Network.setCookie({ ...sycmCookieScope, name: 'report-metric-session', value: metricSecret });
+      await page.Network.setCookie({ ...sycmCookieScope, name: 'wide-metric-session', value: wideMetricSecret });
+      await page.Network.setCookie({ url: sycm, name: 'tracking', value: 'fixture-tracking-cookie', secure: true });
+      await page.Network.setCookie({ url: douyin, name: 'merchant-session', value: 'douyin-only-fixture-cookie', secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: affiliate, name: 'merchant-session', value: 'affiliate-only-fixture-cookie', secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: affiliatePartner, name: 'merchant-session', value: 'affiliate-partner-fixture-cookie', secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: affiliate, name: 'fixture-period-credential', value: periodSecret, secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: affiliate, name: 'affiliate-numeric-token', value: '24681', secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: liveReportUrl, path: '/restful/index/live/data', name: 'live-session',
+        value: liveCookie, secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: liveReportUrl, path: '/restful/index/live/data', name: 'live-numeric-session',
+        value: '7', secure: true, httpOnly: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(({ requestId, resourceType, request }) => {
+        if (request.url === `${douyin}/ecomauth/loginv1/get_account_info?login_source=compass`) {
+          return void page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify({ st: 0, code: 10000, data: {} })).toString('base64') });
+        }
+        if (resourceType !== 'Document') return void page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        const reports = empty ? '<table aria-label="流量来源"><tr><th>访客数</th></tr><tr><td></td></tr><tr><td>暂无数据</td></tr></table>' : `
+          <section><h2>流量来源</h2><table id="traffic-table">
+            <thead><tr><th>来源</th><th>访客数</th><th>Cookie</th><th style="display:none">备注</th></tr></thead>
+            <tbody><tr><td></td><td></td><td></td><td></td></tr>
+              <tr><td>搜索<span style="opacity:0">${secret}</span><span style="color:transparent">${secret}</span></td><td>1,234</td><td>${secret}</td><td></td></tr>
+              <tr><td>推荐</td><td style="display:none">45</td><td>${secret}</td><td>附注</td></tr>
+              <tr><td><table aria-label="API 密钥"><tr><td>${secret}</td></tr></table></td><td>100</td><td></td><td></td></tr></tbody>
+          </table><div id="other-widget">其他内容</div><nav id="report-pagination" aria-label="分页" aria-controls="traffic-table">
+            <button aria-current="page">2</button><button aria-label="下一页" disabled>›</button>
+          </nav><aside><nav aria-label="分页"><button aria-current="page">8</button></nav></aside>
+          <table aria-label="商品排行"><tr><th>商品</th></tr><tr><td>示例</td></tr></table></section>
+          <table aria-label="API 密钥"><tr><th>商品</th></tr><tr><td>${secret}</td></tr></table>
+          <section style="opacity: 0"><table aria-label="隐藏报表"><tr><th>隐藏列</th></tr></table></section>`;
+        const overview = showOverview ? `
+          <section id="realtime-fixture"><h2>实时概况</h2><dl>
+            <dt>统计周期</dt><dd>今天</dd>
+            <dt>支付金额</dt><dd>￥2,510.25<span style="opacity:0">${secret}</span></dd>
+            <dt>访客数</dt><dd>1.2万</dd>
+            <dt>浏览量</dt><dd>--</dd>
+            <dt>支付订单数</dt><dd>0笔</dd>
+            <dt>支付买家数</dt><dd>${secret}</dd>
+            <dt>支付转化率</dt><dd>3.20%</dd>
+          </dl><table><tr><td><span role="status">暂无数据</span></td></tr></table>
+            <aside><dl><dt>访客数</dt><dd>999</dd></dl></aside></section>
+          <section><aside><h2>实时概况</h2></aside><dl><dt>支付金额</dt><dd>999</dd></dl></section>
+          <section><h2>整体看板</h2><dl>
+            <dt>数据日期</dt><dd>2026-10-01 至 2026-10-07</dd>
+            <dt>访客数</dt><dd>1,234人</dd>
+            <dt>支付金额</dt><dd style="width:1ch;overflow:hidden;white-space:nowrap">1234</dd>
+            <dt>支付订单数</dt><dd style="width:2ch;overflow:hidden;white-space:nowrap;font-family:monospace"><span>12</span><span>34</span></dd>
+            <dt>支付买家数</dt><dd><span>12</span><br><span>34</span></dd>
+            <dt>浏览量</dt><dd style="width:2ch;overflow:auto;white-space:nowrap;font-family:monospace">1234</dd>
+            <dt>客单价</dt><dd>12<span style="clip-path:inset(0 50% 0 0)">34</span></dd>
+            <dt>成功退款金额</dt><dd>￥0.00</dd>
+          </dl></section>` : `<section><h2>经营概况</h2>
+            <section><p role="status">暂无数据</p></section><aside><p role="status">暂无数据</p></aside>
+            <div role="status"><aside>暂无数据</aside></div></section>`;
+        const html = `<!doctype html><title>经营页</title>
+          <header><span data-account-id="${account}">操作者</span><span data-shop-id="${store}" data-current="true">示例店</span></header>
+          <main>${alert ? `<div role="alert">${alert}</div>` : ''}${reports}${overview}</main>
+          <script>
+            window.fixtureSessionActive = true;
+            window.lib = { mtop: { request: async () => window.fixtureSessionActive
+              ? { ret: ['SUCCESS::ok'], data: { nick: ${JSON.stringify(account)} } }
+              : { ret: ['FAIL_SYS_SESSION_EXPIRED::expired'] } } };
+          </script>`;
+        void page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+          body: Buffer.from(html).toString('base64'),
+        });
+      });
+      async function visit(url: string) {
+        const loaded = page.Page.loadEventFired();
+        await page.Page.navigate({ url });
+        await loaded;
+      }
+      await visit(`${sycm}/report?auth=${secret}`);
+      await mcp.connect(transport);
+      expect(resultCode(await call('sycm_read_current_report'))).toBe('SESSION_REQUIRED');
+      expect(resultCode(await call('sycm_read_current_traffic_sources'))).toBe('SESSION_REQUIRED');
+      const capture = await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id }));
+      expect(jsonContent(capture)).toMatchObject({ success: true, accountId: 'sycm-123' });
+      expect(resultCode(await call('sycm_read_current_report'))).toBe('REPORT_REQUIRED');
+      expect(JSON.stringify(capture)).not.toContain(secret);
+      const saved = await fs.readFile(path.join(dataDir, 'cookies', 'sycm', 'sycm-123.json'), 'utf-8');
+      expect(JSON.parse(saved)).toMatchObject({ accountId: 'sycm-123', storeId: 'shop-42', authSource: 'merchant_platform_login',
+        pageOrigin: sycm, cookies: expect.arrayContaining([{ name: 'merchant-session', value: sycmCookie, path: '/report',
+          domain: 'sycm.taobao.com', expires: -1 }]),
+      });
+      const first = await call('sycm_read_current_report', { report_title: '流量来源', max_rows: 1 });
+      expect(first.structuredContent).toEqual({ platform: 'sycm', tab_id: target.id,
+        account_id: 'sycm-123', store_id: 'shop-42', status: 'results', report_title: '流量来源',
+        columns: ['来源', '访客数'], rows: [['搜索', '1,234']], truncated: true, pagination: { page: 2, has_next: false },
+      });
+      expect(JSON.stringify(first)).not.toContain(secret);
+      expect(JSON.stringify(first)).not.toContain(sycmCookie);
+      const full = await call('sycm_read_current_report', { report_title: '流量来源' });
+      expect(full.structuredContent).toMatchObject({ rows: [['搜索', '1,234'], ['推荐', '']] });
+      expect(JSON.stringify(full)).not.toContain(secret);
+      const editable = "document.querySelector('#traffic-table tbody tr:nth-child(3) td')";
+      await page.Runtime.evaluate({ expression: `${editable}.textContent = ${JSON.stringify(`推荐 ${sycmCookie}`)}` });
+      const redactedTable = await call('sycm_read_current_report', { report_title: '流量来源' });
+      expect(redactedTable.structuredContent).toMatchObject({ rows: [['搜索', '1,234'], ['推荐 [redacted]', '']] });
+      expect(JSON.stringify(redactedTable)).not.toContain(sycmCookie);
+      await page.Runtime.evaluate({ expression: `${editable}.textContent = ${JSON.stringify(`${'a'.repeat(232)} ${sycmCookie}`)}` });
+      expect((await call('sycm_read_current_report', { report_title: '流量来源' })).structuredContent)
+        .toMatchObject({ rows: [['搜索', '1,234'], ['', '']], truncated: true });
+      await page.Runtime.evaluate({ expression: `${editable}.innerHTML = ${JSON.stringify(
+        `<span>推荐${' '.repeat(500)}</span><span>${'a'.repeat(239)}${sycmCookie}</span>`,
+      )}` });
+      expect((await call('sycm_read_current_report', { report_title: '流量来源' })).structuredContent)
+        .toMatchObject({ rows: [['搜索', '1,234'], ['', '']], truncated: true });
+      await page.Runtime.evaluate({ expression: `${editable}.textContent = '推荐'` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const control = document.getElementById('report-pagination');
+        control.insertAdjacentHTML('beforeend',
+          '<div role="navigation"><button aria-current="page">7</button></div>' +
+          '<button aria-label="下一页" aria-controls="other-widget">›</button>' +
+          '<div role="group" aria-controls="other-widget"><button aria-current="page">8</button><button aria-label="下一页">›</button></div>');
+        control.insertAdjacentHTML('afterend',
+          '<nav aria-label="分页" aria-controls="other-widget"><button aria-current="page">9</button></nav>' +
+          '<nav aria-label="分页"><button aria-current="page">3</button><button aria-label="下一页">›</button></nav>');
+      })()` });
+      expect((await call('sycm_read_current_report', { report_title: '流量来源' })).structuredContent)
+        .toMatchObject({ pagination: { page: 2, has_next: false } });
+      await page.Runtime.evaluate({ expression: `document.querySelector('table[aria-label="商品排行"]').id = 'traffic-table'` });
+      expect((await call('sycm_read_current_report', { report_title: '流量来源' })).structuredContent)
+        .toMatchObject({ pagination: null });
+      await page.Runtime.evaluate({ expression: `document.querySelector('table[aria-label="商品排行"]').removeAttribute('id')` });
+      await page.Runtime.evaluate({ expression: `document.getElementById('report-pagination').insertAdjacentHTML(
+        'afterend','<nav aria-label="分页" aria-controls="traffic-table"><button aria-current="page">3</button><button aria-label="下一页">›</button></nav>')` });
+      expect((await call('sycm_read_current_report', { report_title: '流量来源' })).structuredContent)
+        .toMatchObject({ rows: [['搜索', '1,234'], ['推荐', '']], pagination: null });
+      expect((await call('sycm_read_current_report', { report_title: 'API 密钥' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', report_title: null, rows: [] });
+      expect((await call('sycm_read_current_report', { report_title: '经营概况' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      expect((await call('sycm_read_current_shop_overview')).structuredContent).toMatchObject({
+        status: 'unrecognized', report_title: '经营概况', metrics: [],
+      });
+      showOverview = true;
+      await visit(`${sycm}/report?overview=1`);
+      expect(resultCode(await call('sycm_read_current_shop_overview'))).toBe('REPORT_REQUIRED');
+      const realtime = await call('sycm_read_current_shop_overview', { view: 'realtime', tab_id: target.id });
+      expect(realtime.structuredContent).toEqual({
+        tab_id: target.id, account_id: 'sycm-123', store_id: 'shop-42',
+        view: 'realtime', report_title: '实时概况', status: 'results',
+        period_text: '今天', start_date: null, end_date: null,
+        metrics: [
+          { metric: 'paid_amount', unit: 'CNY', display: '￥2,510.25', value: 2510.25 },
+          { metric: 'visitor_count', unit: 'people', display: '1.2万', value: null },
+          { metric: 'page_views', unit: 'views', display: '--', value: null },
+          { metric: 'paid_orders', unit: 'orders', display: '0笔', value: 0 },
+          { metric: 'payment_conversion_rate', unit: 'ratio', display: '3.20%', value: 0.032 },
+        ],
+      });
+      expect(JSON.stringify(realtime)).not.toContain(secret);
+      expect((await call('sycm_read_current_shop_overview', { view: 'overview' })).structuredContent).toMatchObject({
+        status: 'results', start_date: '2026-10-01', end_date: '2026-10-07',
+        metrics: [{ metric: 'visitor_count', unit: 'people', value: 1234, display: '1,234人' },
+          { metric: 'successful_refund_amount', unit: 'CNY', value: 0, display: '￥0.00' }],
+      });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').insertAdjacentHTML('beforeend',
+        '<section id="transactions-fixture"><h2>交易总览</h2><dl><dt>数据日期</dt><dd>2026-10-08 至 2026-10-14</dd>' +
+        '<dt>支付金额</dt><dd id="transaction-amount">￥736.20</dd><dt>退款金额</dt><dd>￥11.00</dd>' +
+        '<dt>成功退款金额</dt><dd>￥33.00</dd></dl></section>')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent).toEqual({
+        tab_id: target.id, account_id: 'sycm-123', store_id: 'shop-42', view: 'transactions', report_title: '交易总览', status: 'results',
+        period_text: '2026-10-08 至 2026-10-14', start_date: '2026-10-08', end_date: '2026-10-14',
+        metrics: [{ metric: 'paid_amount', unit: 'CNY', value: 736.2, display: '￥736.20' }],
+      });
+      await page.Runtime.evaluate({ expression: `document.getElementById('transaction-amount').textContent = '￥76,632.00'` });
+      const hiddenMetric = await call('sycm_read_current_shop_overview', { view: 'transactions' });
+      expect(hiddenMetric.structuredContent).toMatchObject({ status: 'unrecognized', metrics: [] });
+      expect(JSON.stringify(hiddenMetric)).not.toContain(metricSecret);
+      await page.Runtime.evaluate({ expression: `document.getElementById('transaction-amount').textContent = '￥99,999,999,999,999.00'` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#transactions-fixture dl').insertAdjacentHTML('beforeend',
+        '<dt>支付订单数</dt><dd>￥76,632.00</dd>')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#transactions-fixture h2').insertAdjacentHTML('afterend', '<h5>整体看板</h5>')` });
+      expect(resultCode(await call('sycm_read_current_shop_overview', { view: 'transactions' }))).toBe('REPORT_REQUIRED');
+      expect(resultCode(await call('sycm_read_current_shop_overview', { view: 'overview' }))).toBe('REPORT_REQUIRED');
+      await page.Runtime.evaluate({ expression: `document.querySelector('#transactions-fixture h5').outerHTML = '<h6>整体看板</h6>'` });
+      expect(resultCode(await call('sycm_read_current_shop_overview', { view: 'transactions' }))).toBe('REPORT_REQUIRED');
+      await page.Runtime.evaluate({ expression: `(() => {
+        const report = document.getElementById('transactions-fixture');
+        report.querySelector('h6').remove();
+        report.querySelector('dl').insertAdjacentHTML('afterend', '<p id="transaction-empty" role="status">暂无数据</p>' +
+          '<h6>商品排行</h6><dl><dt>支付金额</dt><dd>￥888.80</dd></dl><p role="status">暂无数据</p>');
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'empty', metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const cards = document.querySelector('#transactions-fixture dl');
+        [...cards.querySelectorAll('dt')].find(node => node.textContent === '支付订单数').nextElementSibling.textContent = '1.2笔';
+        cards.insertAdjacentHTML('beforeend', '<dt>支付转化率</dt><dd>100.000000000000000001%</dd>');
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'empty', metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `document.getElementById('transaction-empty').remove()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#transactions-fixture h6').insertAdjacentHTML('beforeend',
+        '<span style="clip-path:inset(0 50% 0 0)">说明</span>')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `document.getElementById('transactions-fixture').innerHTML =
+        '<h2><button aria-expanded="false" aria-controls="actual-transactions">交易总览</button></h2>' +
+        '<div id="actual-transactions" hidden></div><dl><dt>支付金额</dt><dd>￥888.80</dd></dl>'` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', report_title: null, metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#transactions-fixture button').setAttribute('aria-expanded', 'true')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', report_title: null, metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `document.getElementById('transactions-fixture').innerHTML =
+        '<header><h2 id="transactions-title">交易总览</h2><button aria-labelledby="transactions-title" ' +
+        'aria-expanded="false" aria-controls="actual-transactions"></button></header><div id="actual-transactions" hidden></div>' +
+        '<dl><dt>支付金额</dt><dd>￥888.80</dd></dl><p role="status">暂无数据</p>'` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', report_title: null, metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `document.getElementById('transactions-fixture').insertAdjacentHTML('afterend',
+        '<section id="open-transactions" aria-labelledby="open-transactions-title"><h2 id="open-transactions-title">交易总览</h2>' +
+        '<dl><dt>支付金额</dt><dd>￥12.30</dd></dl></section>')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'results', metrics: [{ metric: 'paid_amount', value: 12.3 }] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('open-transactions').setAttribute('aria-labelledby', 'transactions-title')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('open-transactions').setAttribute('aria-labelledby',
+        'open-transactions-title transactions-title')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('open-transactions').setAttribute('aria-labelledby', 'open-transactions-title')` });
+      await page.Runtime.evaluate({ expression: `document.getElementById('open-transactions').insertAdjacentHTML('afterend',
+        '<div id="report-tab-fixture"><nav role="tablist"><button role="tab" id="switch-transactions" ' +
+        'aria-selected="false" aria-controls="panel-transactions">交易总览</button><button role="tab" aria-selected="true" ' +
+        'aria-controls="panel-ranking">商品排行</button></nav><div role="tabpanel" id="panel-transactions" ' +
+        'aria-labelledby="switch-transactions"><h2>交易总览</h2><dl><dt>支付金额</dt><dd>￥199.99</dd></dl></div>' +
+        '<div role="tabpanel" id="panel-ranking">商品排行</div></div>')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'results', metrics: [{ metric: 'paid_amount', value: 12.3 }] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('open-transactions').remove()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const tab = document.getElementById('switch-transactions');
+        tab.setAttribute('aria-selected', 'true');
+        tab.nextElementSibling.setAttribute('aria-selected', 'false');
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'results', metrics: [{ metric: 'paid_amount', value: 199.99 }] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('switch-transactions').textContent = '商品排行'` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('switch-transactions').textContent = '交易概况';
+        document.getElementById('panel-transactions').setAttribute('aria-label', '商品排行')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').removeAttribute('aria-label')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'results', metrics: [{ metric: 'paid_amount', value: 199.99 }] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').setAttribute('data-shop-id', 'shop-99')` });
+      expect(resultCode(await call('sycm_read_current_shop_overview', { view: 'transactions' }))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').setAttribute('data-shop-id', 'shop-42')` });
+      for (const ownerAttribute of ['data-report-shop-id', 'data-owner-shop-id']) {
+        await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').setAttribute('${ownerAttribute}', 'shop-99')` });
+        expect(resultCode(await call('sycm_read_current_shop_overview', { view: 'transactions' }))).toBe('IDENTITY_MISMATCH');
+        await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').removeAttribute('${ownerAttribute}')` });
+      }
+      await page.Runtime.evaluate({ expression: `document.querySelector('#panel-transactions dl').insertAdjacentHTML('afterbegin', '<dt id="fixture-store-key">店铺 ID</dt>' +
+          '<dd id="fixture-store-label">shop-99</dd>');` });
+      expect(resultCode(await call('sycm_read_current_shop_overview', { view: 'transactions' }))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `document.getElementById('fixture-store-label').textContent = 'shop-42'` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'results', metrics: [{ metric: 'paid_amount', value: 199.99 }] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const panel = document.getElementById('panel-transactions');
+        const dialog = document.createElement('div');
+        dialog.setAttribute('role', 'dialog');
+        dialog.setAttribute('data-shop-id', 'shop-99');
+        dialog.id = 'compared-shop';
+        dialog.innerHTML = '<h3>其他店铺</h3><p role="status">暂无数据</p>';
+        dialog.append(panel.querySelector('dl'));
+        panel.append(dialog);
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const dialog = document.getElementById('compared-shop');
+        dialog.replaceWith(dialog.querySelector('dl'));
+      })()` });
+      await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').setAttribute('aria-busy','true')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').removeAttribute('aria-busy');
+        document.body.insertAdjacentHTML('beforeend','<p id="external-metrics-loading" style="position:fixed;top:10px;left:10px" role="status" aria-controls="panel-transactions">加载中</p>')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('external-metrics-loading').remove()` });
+      await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').setAttribute('aria-labelledby', 'stale-tab')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('panel-transactions').setAttribute('aria-labelledby', 'switch-transactions')` });
+      await page.Runtime.evaluate({ expression: `document.getElementById('switch-transactions').hidden = true` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const tab = document.getElementById('switch-transactions');
+        tab.hidden = false;
+        tab.nextElementSibling.setAttribute('aria-selected', 'true');
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.getElementById('switch-transactions').removeAttribute('aria-controls');
+        document.getElementById('panel-transactions').setAttribute('aria-labelledby', 'stale-tab');
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('report-tab-fixture').remove()` });
+      await page.Runtime.evaluate({ expression: `document.getElementById('transactions-fixture').innerHTML =
+        '<h2>交易总览</h2><div role="tabpanel" aria-labelledby="ranking-title"><h3 id="ranking-title">商品排行</h3>' +
+        '<dl><dt>支付金额</dt><dd>￥888.80</dd><dt>数据日期</dt><dd>2026-10-08</dd></dl>' +
+        '<p role="status">暂无数据</p></div>'` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `document.getElementById('transactions-fixture').insertAdjacentHTML('afterend',
+        '<section id="ranking-other"><h2>商品排行</h2><h5>交易总览</h5><h6>整体看板</h6></section>');
+        document.getElementById('transactions-fixture').insertAdjacentHTML('beforeend',
+          '<dl><dt>支付金额</dt><dd id="gapped-amount"><span>12</span><span>34</span></dd></dl>')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'results', metrics: [{ metric: 'paid_amount', value: 1234 }] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('gapped-amount').style.cssText = 'display:flex;gap:24px'` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'transactions' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', metrics: [], period_text: null });
+      await page.Runtime.evaluate({ expression: `document.getElementById('ranking-other').remove()` });
+      await page.Runtime.evaluate({ expression: `document.getElementById('transactions-fixture').remove()` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const report = document.querySelector('#realtime-fixture');
+        report.nextElementSibling.id = 'other-card-region';
+        report.querySelector('dd').setAttribute('aria-controls', 'other-card-region');
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'results', period_text: null, start_date: null, end_date: null,
+        metrics: expect.arrayContaining([expect.objectContaining({ metric: 'paid_amount', value: 2510.25 })]),
+      });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#realtime-fixture dd').setAttribute('aria-controls', 'realtime-fixture')" });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent)
+        .toMatchObject({ status: 'results', period_text: '今天' });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#realtime-fixture dd').removeAttribute('aria-controls')" });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const region = document.querySelector('#realtime-fixture');
+        region.querySelector('dt').hidden = true;
+        region.insertAdjacentHTML('beforeend',
+          '<h6 data-other-heading>另一报表</h6><dl data-other-heading><dt>数据日期</dt><dd>2026-10-02</dd></dl>');
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'results', period_text: null, start_date: null, end_date: null,
+        metrics: expect.arrayContaining([expect.objectContaining({ metric: 'paid_amount', value: 2510.25 })]),
+      });
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.querySelector('#realtime-fixture dt').hidden = false;
+        document.querySelectorAll('[data-other-heading]').forEach(node => node.remove());
+      })()` });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#realtime-fixture dd').innerHTML =
+        '<span role="region" aria-label="其他报表">2026-10-09</span>'` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'results', period_text: null, start_date: null, end_date: null,
+        metrics: expect.arrayContaining([expect.objectContaining({ metric: 'paid_amount', value: 2510.25 })]),
+      });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#realtime-fixture dd').textContent = '今天'" });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#realtime-fixture dl').insertAdjacentHTML('beforeend',
+        ${JSON.stringify(`<dt data-period-test>数据日期</dt><dd data-period-test>2026-10-02 ${'甲'.repeat(55)}</dd>`)})` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'results', period_text: null, start_date: null, end_date: null,
+        metrics: expect.arrayContaining([expect.objectContaining({ metric: 'paid_amount', value: 2510.25 })]),
+      });
+      await page.Runtime.evaluate({ expression: "document.querySelectorAll('[data-period-test]').forEach(node => node.remove())" });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#realtime-fixture dl').insertAdjacentHTML('beforeend',
+        '<dt data-period-test>统计周期</dt><dd data-period-test>昨天</dd>' +
+        '<dt data-period-test>数据日期</dt><dd data-period-test>2026-10-02</dd>')` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'results', period_text: null, start_date: null, end_date: null,
+        metrics: expect.arrayContaining([expect.objectContaining({ metric: 'paid_amount', value: 2510.25 })]),
+      });
+      await page.Runtime.evaluate({ expression: `document.querySelectorAll('[data-period-test]').forEach(node => node.remove())` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const terms = [...document.querySelectorAll('#realtime-fixture dt')];
+        terms.find(node => node.textContent === '统计周期').nextElementSibling.textContent = '2026-10-02?access_token=fixture';
+        terms.find(node => node.textContent === '访客数').nextElementSibling.textContent = '42?access_token=fixture';
+      })()` });
+      const malformedOverview = (await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent;
+      expect(malformedOverview).toMatchObject({ status: 'results', period_text: null, start_date: null, end_date: null });
+      expect(malformedOverview?.metrics).not.toEqual(expect.arrayContaining([expect.objectContaining({ metric: 'visitor_count' })]));
+      await page.Runtime.evaluate({
+        expression: `document.querySelector('#realtime-fixture dl').outerHTML =
+          '<dl><dt>统计周期</dt><dd>今天</dd><dt>成功退款金额</dt><dd>￥11</dd></dl><p role="status">暂无数据</p>'`,
+      });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'empty', period_text: '今天', metrics: [],
+      });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#realtime-fixture dd').setAttribute('aria-controls', 'other-card-region')" });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'empty', period_text: null, start_date: null, end_date: null, metrics: [],
+      });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#realtime-fixture [role=status]').setAttribute('aria-controls', 'other-card-region')" });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'unrecognized', period_text: null, metrics: [],
+      });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const period = document.querySelector('#realtime-fixture dl');
+        document.querySelector('#realtime-fixture [role=status]').removeAttribute('aria-controls');
+        period.querySelector('dd').removeAttribute('aria-controls');
+        period.insertAdjacentHTML('beforebegin', '<h4>另一报表</h4>');
+      })()` });
+      expect((await call('sycm_read_current_shop_overview', { view: 'realtime' })).structuredContent).toMatchObject({
+        status: 'unrecognized', period_text: null, start_date: null, end_date: null, metrics: [],
+      });
+
+      const view = `
+        <aside><dl><dt>数据日期</dt><dd>2099-01-01</dd></dl></aside>
+        <section id="shop-traffic"><h2>店铺来源</h2>
+          <dl><dt>统计周期</dt><dd>2026-10-01 至 2026-10-07</dd></dl>
+          <section><dl><dt>数据日期</dt><dd>2098-01-01</dd></dl></section>
+          <table id="shop-data"><tr><th>来源</th><th>渠道</th><th>访客数</th><th>浏览量</th><th>商品浏览量</th>
+            <th>支付金额</th><th>支付买家数</th><th>支付转化率</th><th>Cookie</th></tr>
+            <tr><td>搜索</td><td>站内</td><td>1,234人</td><td>2,345次</td><td>200</td><td>￥2,510.25</td><td>40人</td><td>3.20%</td><td>${sycmCookie}</td></tr>
+            <tr><td>推荐 ${sycmCookie}</td><td>站内</td><td>1.2万人</td><td>--</td><td>0次</td><td>0元</td><td></td><td>0%</td><td></td></tr>
+            <tr><td>合计</td><td></td><td>1.3万人</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+            <tr><td></td><td>站外</td><td>100</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+          </table><nav aria-label="分页" aria-controls="shop-data"><button aria-current="page">3</button><button aria-label="下一页">›</button></nav>
+        </section>
+        <section id="item-traffic"><h2>商品来源</h2>
+          <dl><dt>数据日期</dt><dd>2026-10-02</dd><dt>商品 ID</dt><dd>9007199254740993</dd></dl>
+          <table><tr><th>渠道</th><th>访客数</th></tr><tr><td>推荐</td><td>21</td></tr></table>
+        </section>
+        <section id="ranking"><h2>商品排行</h2><dl><dt>统计周期</dt><dd>近 7 天</dd></dl>
+          <table id="ranking-data"><tr><th>排名</th><th>商品 ID</th><th>商品名称</th><th>访客数</th><th>支付件数</th><th>商品加购人数</th><th>支付金额</th></tr>
+          <tr><td>第 5 名</td><td>9007199254740993</td><td>商品甲</td><td>42</td><td>3件</td><td>11人</td><td>120元</td></tr>
+          <tr><td>--</td><td></td><td>商品乙</td><td></td><td>0件</td><td>--</td><td>1.5万元</td></tr>
+          <tr><td></td><td></td><td>合计</td><td>50</td><td>3</td><td>20</td><td></td></tr></table>
+          <nav aria-label="分页" aria-controls="ranking-data"><button aria-current="page">2</button><button disabled aria-label="下一页">›</button></nav>
+        </section><table aria-label="商品排行" style="clip-path:circle(0)"><tr><th>商品</th></tr><tr><td>已裁剪</td></tr></table>`;
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML = ${JSON.stringify(view)}` });
+      const trafficTool = 'sycm_read_current_traffic_sources';
+      const rankingTool = 'sycm_read_current_product_ranking';
+      const reportIdentity = { tab_id: target.id, account_id: 'sycm-123', store_id: 'shop-42' };
+      expect(resultCode(await call(trafficTool))).toBe('REPORT_REQUIRED');
+      const traffic = await call(trafficTool, { report_title: '店铺来源' });
+      expect(traffic.structuredContent).toMatchObject({ ...reportIdentity, report_title: '店铺来源', scope: 'store', item_id: null,
+        status: 'results', period_text: '2026-10-01 至 2026-10-07', start_date: '2026-10-01', end_date: '2026-10-07',
+        pagination: { page: 3, has_next: true }, rows: [
+          { row_type: 'source', source: '搜索', visitor_count: 1234, page_views: 2345, product_views: 200,
+            paid_amount: 2510.25, paid_buyers: 40, payment_conversion_rate: 0.032 },
+          { row_type: 'source', source: '推荐 [redacted]', visitor_count: '1.2万人', page_views: null, product_views: 0,
+            paid_amount: 0, paid_buyers: null, payment_conversion_rate: 0 },
+          { row_type: 'total', source: null, visitor_count: '1.3万人' },
+        ] });
+      expect(JSON.stringify(traffic)).not.toContain(sycmCookie);
+      expect((await call(trafficTool, { report_title: '商品来源' })).structuredContent)
+        .toMatchObject({ ...reportIdentity, scope: 'item', item_id: '9007199254740993',
+          start_date: '2026-10-02', end_date: '2026-10-02', pagination: null, rows: [{ source: '推荐', visitor_count: 21 }] });
+      expect((await call(trafficTool, { report_title: '店铺来源', max_rows: 1 })).structuredContent)
+        .toMatchObject({ truncated: true, rows: [{ source: '搜索' }] });
+      const ranking = await call(rankingTool, { tab_id: target.id });
+      expect(ranking.structuredContent).toMatchObject({ ...reportIdentity, report_title: '商品排行', status: 'results',
+        period_text: '近 7 天', start_date: null, end_date: null, pagination: { page: 2, has_next: false }, truncated: true, rows: [
+          { rank: 5, item_id: '9007199254740993', item_name: '商品甲', visitor_count: 42, paid_amount: 120, paid_items: 3, cart_people: 11 },
+          { rank: null, item_id: null, item_name: '商品乙', visitor_count: null, paid_amount: '1.5万元', paid_items: 0, cart_people: null },
+        ] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('ranking-data').setAttribute('data-shop-id', 'shop-99')` });
+      expect(resultCode(await call(rankingTool))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('sycm_read_current_report', { report_title: '商品排行' }))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `document.getElementById('ranking-data').removeAttribute('data-shop-id');
+        document.getElementById('ranking').insertAdjacentHTML('beforeend', '<p id="ranking-store-claim">店铺 ID：shop-99</p>')` });
+      expect(resultCode(await call(rankingTool))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `document.getElementById('ranking-store-claim').remove()` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const rows = [...document.getElementById('ranking-data').rows];
+        rows[0].insertAdjacentHTML('beforeend', '<th>店铺 id</th>');
+        for (const [index,row] of rows.slice(1).entries()) row.insertCell().textContent = index === 0 ? 'shop-99' : 'shop-42';
+      })()` });
+      expect(resultCode(await call(rankingTool))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('sycm_read_current_report', { report_title: '商品排行' }))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `for (const row of document.getElementById('ranking-data').rows) row.deleteCell(-1)` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const table = document.getElementById('ranking-data');
+        const main = document.querySelector('main');
+        table.setAttribute('aria-label', '商品排行');
+        main.append(table);
+        main.insertAdjacentHTML('beforeend','<p id="root-shop-claim">店铺 ID：shop-99</p>');
+      })()` });
+      expect(resultCode(await call('sycm_read_current_report', { report_title: '商品排行' }))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.getElementById('root-shop-claim').remove();
+        const table = document.getElementById('ranking-data');
+        document.getElementById('ranking').append(table);
+        table.removeAttribute('aria-label');
+        document.getElementById('ranking').insertAdjacentHTML('beforeend','<div role="alertdialog" id="stale-ranking">' +
+          '<h2 id="stale-ranking-title">商品排行</h2><nav aria-label="分页" aria-controls="ranking-data">' +
+          '<button aria-current="page">9</button><button aria-label="下一页">›</button></nav></div>');
+      })()` });
+      expect((await call('sycm_read_current_report', { report_title: '商品排行' })).structuredContent)
+        .toMatchObject({ status: 'results', pagination: { page: 2, has_next: false } });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#ranking > h2').textContent = '其他报表';
+        document.getElementById('ranking-data').setAttribute('aria-labelledby', 'stale-ranking-title')` });
+      expect((await call('sycm_read_current_report', { report_title: '商品排行' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#ranking > h2').textContent = '商品排行';
+        document.getElementById('ranking-data').removeAttribute('aria-labelledby'); document.getElementById('stale-ranking').remove()` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const cells = document.getElementById('ranking-data').rows[1].cells;
+        document.querySelector('#ranking [aria-current="page"]').textContent = '${metricSecret}';
+        cells[0].textContent = '第 ${metricSecret} 名';
+        cells[6].textContent = '￥76,632';
+      })()` });
+      const safeRanking = await call(rankingTool);
+      expect(safeRanking.structuredContent).toMatchObject({ pagination: { page: null, has_next: false },
+        rows: [{ item_name: '商品甲', rank: null, paid_amount: null }, { item_name: '商品乙' }] });
+      expect(JSON.stringify(safeRanking)).not.toContain(metricSecret);
+      await page.Runtime.evaluate({ expression: `(() => {
+        const ranking = document.getElementById('ranking');
+        const cells = document.getElementById('ranking-data').rows[1].cells;
+        ranking.querySelector('[aria-current="page"]').textContent = '2';
+        cells[0].textContent = '第 5 名'; cells[6].textContent = '120元';
+        ranking.insertAdjacentHTML('afterend', '<div id="scoped-rank-tabs"><div role="tablist">' +
+          '<button role="tab" aria-selected="false" aria-controls="inactive-rank">商品排行</button>' +
+          '<button role="tab" aria-selected="true" aria-controls="other-ranking">推广</button></div>' +
+          '<div role="tabpanel" id="inactive-rank"></div><div role="tabpanel" id="other-ranking">当前推广</div></div>');
+        document.getElementById('inactive-rank').append(ranking);
+      })()` });
+      expect((await call(rankingTool)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const tabs = document.querySelectorAll('#scoped-rank-tabs [role="tab"]');
+        tabs[0].setAttribute('aria-selected', 'true'); tabs[1].setAttribute('aria-selected', 'false');
+        document.getElementById('inactive-rank').setAttribute('aria-busy', 'true');
+      })()` });
+      expect((await call('sycm_read_current_report', { report_title: '商品排行' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('inactive-rank').removeAttribute('aria-busy');
+        document.querySelector('#scoped-rank-tabs [aria-selected="true"]').setAttribute('data-owner-shop-id','shop-99')` });
+      expect(resultCode(await call(rankingTool))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('sycm_read_current_report', { report_title: '商品排行' }))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `document.getElementById('scoped-rank-tabs').replaceWith(document.getElementById('ranking'));` });
+      await page.Runtime.evaluate({ expression: `document.body.insertAdjacentHTML('beforeend',
+        '<p id="external-ranking-loading" style="position:fixed;top:10px;left:10px" role="status" aria-controls="ranking-data">加载中</p>')` });
+      expect((await call('sycm_read_current_report', { report_title: '商品排行' })).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      expect((await call(rankingTool)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.getElementById('external-ranking-loading').remove()` });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').insertAdjacentHTML('beforeend','<section id="sycm-market-view">' +
+        '<h2>价格带</h2><table><tr><th>价格带</th><th>支付买家数</th><th>象限</th></tr>' +
+        '<tr><td>120 元起</td><td>7500 ~ 1万</td><td>增长快、成交多</td></tr></table></section>')` });
+      expect((await call('sycm_read_current_report', { report_title: '价格带' })).structuredContent).toMatchObject({
+        status: 'results', report_title: '价格带', columns: ['价格带', '支付买家数', '象限'], rows: [['120 元起', '7500 ~ 1万', '增长快、成交多']],
+      });
+      await page.Runtime.evaluate({ expression: `document.getElementById('sycm-market-view').remove()` });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').insertAdjacentHTML('beforeend','<section id="sycm-peer-table" data-shop-id="shop-42">' +
+        '<h2>市场店铺排行</h2><table><tr><th>店铺 ID</th><th>店铺名称</th><th>支付买家数</th></tr>' +
+        '<tr data-shop-id="rival-99"><td>rival-99</td><td>同行案例店</td><td>900 ~ 950</td></tr></table></section>')` });
+      expect((await call('sycm_read_current_report', { report_title: '市场店铺排行' })).structuredContent).toMatchObject({
+        status: 'results', report_title: '市场店铺排行', columns: ['店铺名称', '支付买家数'], rows: [['同行案例店', '900 ~ 950']],
+      });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#sycm-peer-table tr[data-shop-id]').setAttribute('data-report-shop-id', 'shop-99')` });
+      expect(resultCode(await call('sycm_read_current_report', { report_title: '市场店铺排行' }))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: `document.getElementById('sycm-peer-table').remove()` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const rows = document.querySelector('#ranking-data').rows;
+        rows[0].after(rows[3]);
+      })()` });
+      expect((await call(rankingTool, { max_rows: 1 })).structuredContent).toMatchObject({
+        status: 'results', rows: [{ item_name: '商品甲', rank: 5 }], truncated: true,
+      });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const rows = document.querySelector('#shop-data').rows;
+        rows[1].cells[2].textContent = '1.00000000000000001人';
+        rows[1].cells[5].textContent = '90071992547409.91元';
+        rows[1].cells[7].textContent = '100.00000000000000001%';
+        rows[2].cells[7].textContent = '1.1%';
+        rows[4].cells[0].textContent = '--';
+        document.querySelector('#shop-traffic nav').style.clipPath = 'circle(0)';
+      })()` });
+      expect((await call(trafficTool, { report_title: '店铺来源' })).structuredContent)
+        .toMatchObject({ pagination: null, rows: [
+          { source: '搜索', visitor_count: null, paid_amount: null, payment_conversion_rate: null },
+          { source: '推荐 [redacted]', payment_conversion_rate: 0.011 }, { row_type: 'total' },
+        ] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.querySelector('#ranking-data tbody').insertAdjacentHTML('beforeend',
+          '<tr><td>7?access_token=fixture</td><td>123?access_token=fixture</td><td>字段校验</td><td>42?access_token=fixture</td><td>0件</td><td></td><td></td></tr>' +
+          '<tr><td></td><td>0</td><td>--</td><td>1</td><td>1件</td><td></td><td></td></tr>');
+        document.querySelector('#item-traffic dd').textContent = '2026-10-02?access_token=fixture';
+      })()` });
+      expect((await call(rankingTool)).structuredContent).toMatchObject({ rows: [
+        { item_name: '商品甲' }, { item_name: '商品乙' },
+        { item_name: '字段校验', rank: null, item_id: null, visitor_count: null, paid_items: 0 },
+      ] });
+      expect((await call(trafficTool, { report_title: '商品来源' })).structuredContent)
+        .toMatchObject({ scope: 'item', start_date: null, period_text: null, item_id: null });
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.querySelector('#item-traffic dd').textContent = '2026-10-02';
+        document.querySelector('#item-traffic h2').textContent = '经营概况';
+        document.querySelector('#item-traffic table').setAttribute('aria-label', '商品来源');
+      })()` });
+      expect((await call(trafficTool, { report_title: '商品来源' })).structuredContent)
+        .toMatchObject({ status: 'results', scope: 'item', start_date: null, period_text: null, item_id: null });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#item-traffic h2').textContent = '商品来源'` });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#item-traffic').insertAdjacentHTML('beforeend',
+        '<h3 id="unrelated-heading">经营概况</h3>')` });
+      expect((await call(trafficTool, { report_title: '商品来源' })).structuredContent)
+        .toMatchObject({ status: 'results', scope: 'item', start_date: null, period_text: null, item_id: null });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#unrelated-heading').remove()` });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#item-traffic dd:last-child').textContent = '000'` });
+      expect((await call(trafficTool, { report_title: '商品来源' })).structuredContent)
+        .toMatchObject({ status: 'results', scope: 'item', start_date: '2026-10-02', item_id: null });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#item-traffic dd:last-child').textContent = '9007199254740993'` });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#item-traffic dl').insertAdjacentHTML('afterbegin',
+        ${JSON.stringify(`<dt data-period-test>数据日期</dt><dd data-period-test>2026-11-09 ${'x'.repeat(60)}</dd>`)})` });
+      expect((await call(trafficTool, { report_title: '商品来源' })).structuredContent)
+        .toMatchObject({ status: 'results', scope: 'item', period_text: null, start_date: null, end_date: null });
+      await page.Runtime.evaluate({ expression: `document.querySelectorAll('[data-period-test]').forEach(node => node.remove())` });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#shop-traffic').insertAdjacentHTML('afterbegin',
+        '<dl id="conflicting-date"><dt>数据日期</dt><dd>2026-11-01</dd></dl>')` });
+      expect((await call(trafficTool, { report_title: '店铺来源' })).structuredContent)
+        .toMatchObject({ period_text: null, start_date: null, end_date: null, rows: [{ source: '搜索' }, {}, {}] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#ranking').insertAdjacentHTML('beforeend',
+        '<table aria-label="另一张表"><tr><td>其他数据</td></tr></table>')` });
+      expect((await call(rankingTool)).structuredContent).toMatchObject({ status: 'results', period_text: null,
+        pagination: { page: 2, has_next: false } });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#item-traffic table tbody').innerHTML =
+        '<tr><th>渠道</th><th>访客数</th></tr><tr><td></td><td></td></tr><tr><td colspan="2"></td></tr>'` });
+      expect((await call(trafficTool, { report_title: '商品来源' })).structuredContent).toMatchObject({
+        status: 'empty', rows: [], truncated: false,
+      });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#item-traffic table').outerHTML = '<p role="status">暂无数据</p>'` });
+      expect((await call(trafficTool, { report_title: '商品来源' })).structuredContent).toMatchObject({
+        status: 'empty', scope: 'item', item_id: '9007199254740993', start_date: '2026-10-02', rows: [],
+      });
+      expect(resultCode(await call(trafficTool))).toBe('REPORT_REQUIRED');
+      for (const placeholder of ['null', 'undefined', '0']) {
+        await page.Runtime.evaluate({ expression: `document.querySelector('header [data-shop-id]').setAttribute('data-shop-id', ${JSON.stringify(placeholder)})` });
+        expect(resultCode(await call(rankingTool))).toBe('AUTH_UNVERIFIED');
+      }
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id })))).toBe('AUTH_UNVERIFIED');
+      await page.Runtime.evaluate({ expression: `document.querySelector('header [data-shop-id]').setAttribute('data-shop-id', 'shop-42')` });
+
+      await page.Runtime.evaluate({
+        expression: `(() => {
+          document.querySelector('header [data-shop-id]').setAttribute('data-current', 'false');
+          document.querySelector('header').insertAdjacentHTML('beforeend',
+            '<aside id="shop-switch-fixture"><span data-shop-id="shop-42" data-current="true">旁栏店铺</span></aside>');
+        })()`,
+      });
+      expect(resultCode(await call('sycm_read_current_shop_overview', { view: 'realtime' }))).toBe('AUTH_UNVERIFIED');
+      await page.Runtime.evaluate({
+        expression: `(() => {
+          document.querySelector('header [data-shop-id]').setAttribute('data-current', 'true');
+          document.querySelector('#shop-switch-fixture').remove();
+        })()`,
+      });
+      await page.Network.deleteCookies({ name: 'merchant-session', domain: 'sycm.taobao.com', path: '/report' });
+      expect(resultCode(await call('sycm_read_current_report', { report_title: '流量来源' }))).toBe('AUTH_EXPIRED');
+      await page.Runtime.evaluate({ expression: 'window.fixtureSessionActive = false' });
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id })))).toBe('AUTH_EXPIRED');
+      await page.Runtime.evaluate({ expression: 'window.fixtureSessionActive = true' });
+      await page.Network.setCookie({ ...sycmCookieScope, value: 'changed-cookie' });
+      expect(resultCode(await call('sycm_read_current_report', { report_title: '流量来源' }))).toBe('AUTH_EXPIRED');
+      await page.Network.setCookie({ ...sycmCookieScope, value: sycmCookie });
+      empty = true;
+      await visit(`${sycm}/report?empty=1`);
+      expect((await call('sycm_read_current_report')).structuredContent).toMatchObject({ status: 'empty', rows: [] });
+      account = 'sycm-other';
+      await visit(`${sycm}/report?changed=1`);
+      expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('IDENTITY_MISMATCH');
+      account = 'sycm-123';
+      store = 'shop-other';
+      await visit(`${sycm}/report?store=other`);
+      expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call(rankingTool, { tab_id: target.id }))).toBe('IDENTITY_MISMATCH');
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'sycm' }))))
+        .toMatchObject([{ platform: 'sycm', status: 'UNVERIFIED', code: 'IDENTITY_MISMATCH' }]);
+      store = 'shop-42';
+      account = '';
+      await visit(`${sycm}/report?account=unknown`);
+      expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('AUTH_UNVERIFIED');
+      account = 'sycm-123';
+      alert = '权限不足，请联系管理员';
+      await visit(`${sycm}/report?access=denied`);
+      expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('PERMISSION_DENIED');
+      alert = '请完成安全验证';
+      await visit(`${sycm}/report?state=verify`);
+      expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('PLATFORM_VERIFICATION');
+      alert = '';
+      await visit(`${sycm}/login`);
+      expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('AUTH_EXPIRED');
+      account = 'sycm-second';
+      await page.Network.setCookie({ ...sycmCookieScope, value: 'second-sycm-cookie' });
+      await visit(`${sycm}/report?account=second`);
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id }))))
+        .toMatchObject({ success: true, accountId: 'sycm-second' });
+      account = 'sycm-123';
+      await page.Network.setCookie({ ...sycmCookieScope, value: sycmCookie });
+      await visit(`${sycm}/report?account=first`);
+      expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'sycm' }))))
+        .toMatchObject([{ platform: 'sycm', status: 'VALID', accountId: 'sycm-123' }]);
+      expect((await call('sycm_read_current_report', { tab_id: target.id })).structuredContent)
+        .toMatchObject({ account_id: 'sycm-123', status: 'empty' });
+
+      const sycmSnapshot = path.join(dataDir, 'cookies', 'sycm', 'sycm-123.json');
+      const originalSnapshot = await fs.readFile(sycmSnapshot, 'utf8');
+      store = sycmCookie;
+      await visit(`${sycm}/report?case=store-identifier`);
+      const credentialStoreLogin = await call("login", fixtureLoginArgs({ platform: 'sycm', tab_id: target.id }));
+      expect(resultCode(credentialStoreLogin)).toBe('AUTH_UNVERIFIED');
+      expect(JSON.stringify(credentialStoreLogin)).not.toContain(sycmCookie);
+      expect(await fs.readFile(sycmSnapshot, 'utf8')).toBe(originalSnapshot);
+      await fs.writeFile(sycmSnapshot, JSON.stringify({ ...JSON.parse(originalSnapshot), storeId: sycmCookie }));
+      try {
+        for (const tool of ['sycm_read_current_report', trafficTool, rankingTool, 'sycm_read_current_shop_overview']) {
+          const result = await call(tool, { tab_id: target.id });
+          expect(resultCode(result)).toBe('AUTH_UNVERIFIED');
+          expect(JSON.stringify(result)).not.toContain(sycmCookie);
+        }
+        const status = await call("check_login_status", fixtureCheckArgs({ platform: 'sycm' }));
+        expect(jsonContent(status)).toMatchObject([{ platform: 'sycm', status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED' }]);
+        expect(JSON.stringify(status)).not.toContain(sycmCookie);
+      } finally {
+        await fs.writeFile(sycmSnapshot, originalSnapshot);
+        store = 'shop-42';
+      }
+
+      account = 'compass-101';
+      empty = false;
+      await visit(`${douyin}/shop`);
+      expect(resultCode(await call('sycm_read_current_report', { tab_id: target.id }))).toBe('PAGE_UNSUPPORTED');
+      expect(resultCode(await call('douyin_compass_read_current_report'))).toBe('SESSION_REQUIRED');
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'douyin_compass', tab_id: target.id }))))
+        .toBe('AUTH_UNVERIFIED');
+      account = 'lingxi-account';
+      await visit(`${lingxi}/?query=${secret}`);
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'xhs_pgy', tab_id: target.id }))))
+        .toBe('PAGE_UNSUPPORTED');
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'xhs_lingxi', tab_id: target.id }))))
+        .toBe('AUTH_UNVERIFIED');
+      expect(resultCode(await call('xhs_lingxi_read_current_report', { tab_id: target.id }))).toBe('SESSION_REQUIRED');
+      await expect(fs.stat(path.join(dataDir, 'cookies', 'xhs_lingxi'))).rejects.toMatchObject({ code: 'ENOENT' });
+      account = 'affiliate-account';
+      await visit(`${affiliate}/report`);
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'taobao_affiliate_partner', tab_id: target.id }))))
+        .toBe('PAGE_UNSUPPORTED');
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform: 'taobao_affiliate_merchant', tab_id: target.id }))))
+        .toMatchObject({ success: true, accountId: 'affiliate-account' });
+      expect((await call('taobao_affiliate_merchant_read_current_report', { report_title: '流量来源' })).structuredContent)
+        .toMatchObject({ platform: 'taobao_affiliate_merchant', account_id: 'affiliate-account', rows: [['搜索', '1,234'], ['推荐', '']] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.querySelector('#traffic-table thead tr').insertAdjacentHTML('beforeend', '<th>佣金支出</th>');
+        for (const row of document.querySelectorAll('#traffic-table > tbody > tr')) {
+          row.insertAdjacentHTML('beforeend', '<td>￥777.00</td>');
+        }
+      })()` });
+      const trafficWithSettlementColumns = await call('taobao_affiliate_merchant_read_current_report', { report_title: '流量来源' });
+      expect(trafficWithSettlementColumns.structuredContent).toMatchObject({ columns: ['来源', '访客数'], rows: [['搜索', '1,234'], ['推荐', '']] });
+      expect(JSON.stringify(trafficWithSettlementColumns)).not.toContain('777.00');
+
+      const settlement = `
+        <section aria-label="账户明细"><h2>账户明细</h2>
+          <dl id="settlement-period"><dt>开始日期</dt><dd>2026-10-01</dd><dt>结束日期</dt><dd>2026-10-07</dd></dl>
+          <table id="settlement-table"><tr><th>日期</th><th>支出金额</th><th>佣金支出</th><th>手机号</th></tr>
+            <tr><td>2026-10-01</td><td>￥0.00</td><td>0元</td><td>13000000000</td></tr></table>
+          <nav aria-label="分页" aria-controls="settlement-table"><button aria-current="page">1</button>
+            <button aria-label="下一页">›</button></nav></section>
+        <aside><dl><dt>统计周期</dt><dd>2024-10-09</dd></dl></aside>`;
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML = ${JSON.stringify(settlement)}` });
+      const readSettlement = () => call('taobao_affiliate_merchant_read_current_report', { report_title: '账户明细' });
+      const conflictingReportIdentity = async (selector: string, read: () => ReturnType<typeof call>) => {
+        for (const attribute of ['data-report-account-id', 'data-report-shop-id']) {
+          const table = `document.querySelector(${JSON.stringify(selector)})`;
+          await page.Runtime.evaluate({ expression: `${table}.setAttribute('${attribute}', 'another-merchant')` });
+          expect(resultCode(await read())).toBe('IDENTITY_MISMATCH');
+          await page.Runtime.evaluate({ expression: `${table}.removeAttribute('${attribute}')` });
+        }
+      };
+      await conflictingReportIdentity('#settlement-table', readSettlement);
+      const settlementPage1 = await readSettlement();
+      const firstPeriod = { period_text: '2026-10-01 至 2026-10-07', start_date: '2026-10-01', end_date: '2026-10-07' };
+      expect(settlementPage1.structuredContent).toMatchObject({ platform: 'taobao_affiliate_merchant', account_id: 'affiliate-account',
+        report_title: '账户明细', status: 'results', ...firstPeriod, pagination: { page: 1, has_next: true },
+        columns: ['日期', '支出金额', '佣金支出'], rows: [['2026-10-01', '￥0.00', '0元']], truncated: true });
+      expect(JSON.stringify(settlementPage1)).not.toContain('13000000000');
+      expect(JSON.stringify(settlementPage1)).not.toContain('2024-10-09');
+      expect(settlementPage1.structuredContent).not.toHaveProperty('context');
+      const typedAccountDetail = 'taobao_affiliate_merchant_read_current_account_detail';
+      const typedSettledOrders = 'taobao_affiliate_merchant_read_current_settled_orders';
+      const typedRefundOrders = 'taobao_affiliate_merchant_read_current_refund_orders';
+      expect((await call(typedAccountDetail)).structuredContent).toMatchObject({ ...firstPeriod, status: 'results',
+        account_id: 'affiliate-account', skipped_rows: 0, pagination: { page: 1, has_next: true },
+        rows: [{ settled_date: '2026-10-01', expense_fen: 0, commission_expense_fen: 0 }],
+      });
+      expect((await call(typedSettledOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.querySelector('#settlement-table tr:nth-child(2) td').textContent = '2026-10-02';
+        document.querySelector('[aria-current="page"]').textContent = '2';
+        document.querySelector('[aria-label="下一页"]').disabled = true;
+      })()` });
+      expect((await readSettlement()).structuredContent).toMatchObject({ ...firstPeriod,
+        pagination: { page: 2, has_next: false }, rows: [['2026-10-02', '￥0.00', '0元']] });
+
+      const periodHtml = (value: string) => page.Runtime.evaluate({
+        expression: `document.querySelector('#settlement-period').innerHTML = ${JSON.stringify(value)}`,
+      });
+      await periodHtml('<dt>统计周期</dt><dd>昨日</dd>');
+      expect((await readSettlement()).structuredContent).toMatchObject({ period_text: '昨日', start_date: null, end_date: null });
+      for (const invalidPeriod of [
+        '<dt>统计周期</dt><dd>2026-10-01</dd><dt>数据日期</dt><dd>2026-10-02</dd>',
+        `<dt>统计周期</dt><dd>2026-10-01</dd><dt>数据日期</dt><dd>2026-10-02 ${'甲'.repeat(55)}</dd>`,
+        '<dt>统计周期</dt><dd>2026-10-01</dd><dt>数据日期</dt><dd>2026-10-02<br>其他</dd>',
+        '<dt>统计周期</dt><dd>2026-02-29</dd>',
+        '<dt>开始日期</dt><dd>2026-10-01</dd>',
+        '<dt>统计周期</dt><dd>2026-10-01 至 2026-10-07</dd><dt>开始日期</dt><dd>2026-10-02</dd><dt>结束日期</dt><dd>2026-10-07</dd>',
+        '<dt>统计周期</dt><dd>2026-10-01</dd><dt>统计周期</dt><dd>2026-10-01</dd>',
+        '<dt>数据日期</dt><dd><span role="region" aria-label="其他报表">2026-10-09</span></dd>',
+        '<dt><span role="region" aria-label="其他报表">数据日期</span></dt><dd>2026-10-09</dd>',
+        `<dt>数据日期</dt><dd>${periodSecret}</dd>`,
+      ]) {
+        await periodHtml(invalidPeriod);
+        const result = await readSettlement();
+        expect(result.structuredContent).toMatchObject({ status: 'results' });
+        expect(result.structuredContent).not.toHaveProperty('period_text');
+        expect(JSON.stringify(result)).not.toContain(periodSecret);
+      }
+      await periodHtml('<dt>日期范围</dt><dd>2026-10-01 至 2026-10-07</dd>');
+      expect((await readSettlement()).structuredContent).toMatchObject(firstPeriod);
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.querySelector('main > section').insertAdjacentHTML('afterend',
+          '<section><h2>其他报表</h2><table id="different-report"><tr><th>日期</th></tr><tr><td>2026-10-09</td></tr></table></section>');
+        document.querySelector('#settlement-period').setAttribute('aria-controls', 'different-report');
+      })()` });
+      const otherPeriod = await readSettlement();
+      expect(otherPeriod.structuredContent).toMatchObject({ status: 'results', pagination: { page: 2, has_next: false } });
+      expect(otherPeriod.structuredContent).not.toHaveProperty('period_text');
+      await page.Runtime.evaluate({ expression: `(() => {
+        const region = document.querySelector('section[aria-label="账户明细"]');
+        const wrapper = document.createElement('div');
+        wrapper.id = 'settlement-wrapper';
+        wrapper.setAttribute('aria-controls', 'different-report');
+        region.replaceWith(wrapper);
+        wrapper.append(region);
+        document.querySelector('#settlement-period').setAttribute('aria-controls', 'settlement-table');
+      })()` });
+      const otherAncestor = await readSettlement();
+      expect(otherAncestor.structuredContent).toMatchObject({ status: 'results', rows: [['2026-10-02', '￥0.00', '0元']],
+        pagination: { page: 2, has_next: false } });
+      expect(otherAncestor.structuredContent).not.toHaveProperty('period_text');
+      await page.Runtime.evaluate({ expression: "document.querySelector('#settlement-wrapper').removeAttribute('aria-controls')" });
+      expect((await readSettlement()).structuredContent).toMatchObject(firstPeriod);
+      await page.Runtime.evaluate({ expression: `(() => {
+        const main = document.querySelector('main');
+        const wrapper = document.createElement('div');
+        wrapper.id = 'main-wrapper';
+        wrapper.setAttribute('aria-controls', 'different-report');
+        main.replaceWith(wrapper);
+        wrapper.append(main);
+      })()` });
+      const otherMainAncestor = await readSettlement();
+      expect(otherMainAncestor.structuredContent).toMatchObject({ status: 'results', rows: [['2026-10-02', '￥0.00', '0元']] });
+      expect(otherMainAncestor.structuredContent).not.toHaveProperty('period_text');
+      await page.Runtime.evaluate({ expression: "document.querySelector('#main-wrapper').removeAttribute('aria-controls')" });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#settlement-table').insertAdjacentHTML('afterend',
+        '<table id="second-table" aria-label="其他表"><tr><th>日期</th></tr><tr><td>2026-10-05</td></tr></table>')` });
+      const ambiguousPeriod = await readSettlement();
+      expect(ambiguousPeriod.structuredContent).toMatchObject({ status: 'results', rows: [['2026-10-02', '￥0.00', '0元']] });
+      expect(ambiguousPeriod.structuredContent).not.toHaveProperty('period_text');
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.querySelector('#second-table').remove();
+        document.querySelector('#settlement-table').outerHTML = '<p role="status">暂无数据</p>';
+        document.querySelector('#settlement-period').setAttribute('aria-controls', 'different-report');
+      })()` });
+      const emptyWithOtherPeriod = await readSettlement();
+      expect(emptyWithOtherPeriod.structuredContent).toMatchObject({ status: 'empty', rows: [], pagination: null });
+      expect(emptyWithOtherPeriod.structuredContent).not.toHaveProperty('period_text');
+      await page.Runtime.evaluate({ expression: `(() => {
+        document.querySelector('#settlement-period').removeAttribute('aria-controls');
+        document.querySelector('#settlement-wrapper').setAttribute('aria-controls', 'different-report');
+      })()` });
+      const emptyWithOtherAncestor = await readSettlement();
+      expect(emptyWithOtherAncestor.structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      expect(emptyWithOtherAncestor.structuredContent).not.toHaveProperty('period_text');
+      await page.Runtime.evaluate({ expression: "document.querySelector('#settlement-wrapper').removeAttribute('aria-controls')" });
+      expect((await readSettlement()).structuredContent).toMatchObject({ ...firstPeriod, status: 'empty', rows: [], pagination: null });
+      await periodHtml('<dt>数据日期</dt><dd><span role="region" aria-label="其他报表">2026-10-09</span></dd>');
+      const emptyWithNestedPeriod = await readSettlement();
+      expect(emptyWithNestedPeriod.structuredContent).toMatchObject({ status: 'empty', rows: [] });
+      expect(emptyWithNestedPeriod.structuredContent).not.toHaveProperty('period_text');
+      await page.Runtime.evaluate({ expression: "document.querySelector('#settlement-wrapper [role=status]').setAttribute('aria-controls', 'different-report')" });
+      const otherEmpty = await readSettlement();
+      expect(otherEmpty.structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      expect(otherEmpty.structuredContent).not.toHaveProperty('period_text');
+
+      const typedAffiliate = `<section aria-label="账户明细"><h2>账户明细</h2>
+        <dl><dt>日期范围</dt><dd>2026-10-01 至 2026-10-07</dd></dl>
+        <table><tr><th>日期</th><th>支出金额</th><th>佣金支出</th></tr>
+          <tr><td>2026-10-01</td><td>￥1,234.50</td><td>￥-1.25</td></tr>
+          <tr><td>2026-10-02</td><td>￥246.81</td><td>0元</td></tr>
+          <tr><td>2026-10-03</td><td>￥0.001</td><td>￥90,071,992,547,409.92</td></tr>
+          <tr><td>2026-10-06</td><td>￥90,071,992,547,409.91</td><td>--</td></tr>
+          <tr><td>2026-10-08</td><td>30元</td><td>3元</td></tr></table></section>
+        <section aria-label="结算订单明细"><h2>结算订单明细</h2>
+        <dl><dt>日期范围</dt><dd>2026-10-01 至 2026-10-07</dd></dl>
+        <table id="affiliate-orders"><tr><th>结算时间</th><th>创建时间</th><th>计划名称</th><th>商品名称</th>
+          <th>实际成交价格</th><th>实际成交金额</th><th>成交笔数</th><th>佣金比例</th><th>佣金金额</th><th>淘宝订单编号</th><th>淘客昵称</th></tr>
+          <tr><td>2026-10-04</td><td>2026-09-24</td><td>通用</td><td>雨伞</td><td>26.83</td><td>26.83</td>
+            <td>1</td><td>2.01%</td><td>0.52</td><td>9007199254741001</td><td>affiliate-hidden-promoter</td></tr>
+          <tr><td>2026-10-05</td><td>2026-09-24</td><td>通用</td><td>伞套</td><td>12.50</td><td>13.50</td>
+            <td>0</td><td>0%</td><td>0</td><td>9007199254741001</td><td>affiliate-hidden-promoter</td></tr>
+          <tr><td>2026-10-09</td><td>2026-09-25</td><td>通用</td><td>过期样本</td><td>99</td><td>99</td>
+            <td>1</td><td>3%</td><td>2.97</td><td>9007199254742001</td><td>affiliate-hidden-promoter</td></tr></table>
+        <nav aria-label="分页" aria-controls="affiliate-orders"><button aria-current="page">3</button>
+          <button aria-label="下一页" disabled>›</button></nav></section>`;
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML = ${JSON.stringify(typedAffiliate)}` });
+      await conflictingReportIdentity('section[aria-label="账户明细"] table', () => call(typedAccountDetail));
+      await conflictingReportIdentity('#affiliate-orders', () => call(typedSettledOrders));
+      const dailyAffiliate = await call(typedAccountDetail, { tab_id: target.id });
+      expect(dailyAffiliate.structuredContent).toMatchObject({ status: 'results', ...firstPeriod, skipped_rows: 2, truncated: false,
+        rows: [{ settled_date: '2026-10-01', expense_fen: 123450, commission_expense_fen: -125 },
+          { settled_date: '2026-10-02', expense_fen: null, commission_expense_fen: 0 },
+          { settled_date: '2026-10-06', expense_fen: Number.MAX_SAFE_INTEGER, commission_expense_fen: null }],
+      });
+      expect(JSON.stringify(dailyAffiliate)).not.toContain('24681');
+      expect((await call(typedAccountDetail, { max_rows: 1 })).structuredContent).toMatchObject({ truncated: true, skipped_rows: 2,
+        rows: [{ settled_date: '2026-10-01' }],
+      });
+      const settledOrders = await call(typedSettledOrders);
+      expect(settledOrders.structuredContent).toMatchObject({ status: 'results', ...firstPeriod, skipped_rows: 1,
+        pagination: { page: 3, has_next: false }, rows: [
+          { settled_date: '2026-10-04', order_created_date: '2026-09-24', order_id: '9007199254741001', plan_name: '通用',
+            item_name: '雨伞', trade_fen: 2683, commission_fen: 52, transaction_count: 1, commission_rate: 0.0201 },
+          { settled_date: '2026-10-05', order_id: '9007199254741001', trade_fen: null,
+            commission_fen: 0, transaction_count: 0, commission_rate: 0 },
+        ],
+      });
+      expect(JSON.stringify(settledOrders)).not.toContain('affiliate-hidden-promoter');
+      const protectedItemCell = "document.querySelector('#affiliate-orders tr:nth-child(2) td:nth-child(4)')";
+      const encodedAffiliateCookie = '\\u0061ffiliate-only-fixture-cookie';
+      await page.Runtime.evaluate({ expression: `${protectedItemCell}.textContent = ${JSON.stringify(encodedAffiliateCookie)}` });
+      const protectedOrders = await call(typedSettledOrders);
+      expect(protectedOrders.structuredContent).toMatchObject({ status: 'results', rows: [
+        { item_name: null, commission_fen: 52 }, { item_name: '伞套' },
+      ] });
+      expect(JSON.stringify(protectedOrders)).not.toContain('ffiliate-only-fixture-cookie');
+      await page.Runtime.evaluate({ expression: `${protectedItemCell}.textContent = '雨伞'` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const orders = document.querySelector('#affiliate-orders');
+        orders.closest('section').querySelector('h2').id = 'affiliate-order-heading';
+        orders.setAttribute('aria-labelledby', 'affiliate-order-heading');
+        orders.querySelector('tr:nth-child(2) td:nth-child(6)').textContent = '';
+        orders.closest('section').insertAdjacentHTML('afterend',
+          '<section id="foreign-orders"><h2>其他报表</h2><table aria-labelledby="affiliate-order-heading">' +
+          '<tr><th>结算时间</th><th>商品名称</th></tr><tr><td>2026-10-04</td><td>foreign-order-record</td></tr></table></section>');
+      })()` });
+      const localReportLabel = await call(typedSettledOrders);
+      expect(localReportLabel.structuredContent).toMatchObject({ status: 'results', pagination: { page: 3, has_next: false },
+        rows: [{ trade_fen: 2683 }, { trade_fen: null }],
+      });
+      expect(JSON.stringify(localReportLabel)).not.toContain('foreign-order-record');
+      await page.Runtime.evaluate({ expression: `document.querySelector('#affiliate-orders').insertAdjacentHTML('afterend',
+        '<table id="second-affiliate-table" aria-label="其他表"><tr><th>日期</th></tr></table>' +
+        '<p id="affiliate-loading" role="status" aria-controls="affiliate-orders">加载中</p>')` });
+      expect((await call(typedSettledOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#affiliate-loading').setAttribute('aria-controls', 'second-affiliate-table')` });
+      expect((await call(typedSettledOrders)).structuredContent).toMatchObject({ status: 'results' });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#affiliate-loading').remove();
+        document.querySelector('#second-affiliate-table').remove()` });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const section = document.querySelector('#affiliate-orders').closest('section');
+        section.setAttribute('aria-controls', 'unrelated-report');
+      })()` });
+      expect((await call(typedSettledOrders)).structuredContent).toMatchObject({ status: 'results', pagination: null, period_text: null });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const orders = document.querySelector('#affiliate-orders');
+        orders.closest('section').removeAttribute('aria-controls');
+        orders.removeAttribute('aria-labelledby');
+        orders.setAttribute('aria-label', '结算订单明细');
+        document.querySelector('#affiliate-order-heading').textContent = '其他报表';
+      })()` });
+      expect((await call(typedSettledOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [], pagination: null });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML =
+        '<section><h2>结算订单明细</h2><p role="status">暂无数据</p></section>'` });
+      expect((await call(typedSettledOrders)).structuredContent).toMatchObject({ status: 'empty', rows: [], pagination: null });
+
+      const refunds = `<section aria-label="维权退款订单明细"><h2 id="affiliate-refund-heading">维权退款订单明细</h2>
+        <dl><dt>日期范围</dt><dd>2026-10-01 至 2026-10-07</dd></dl>
+        <table id="affiliate-refunds" aria-labelledby="affiliate-refund-heading">
+          <tr><th>结算时间</th><th>淘宝订单编号</th><th>成交金额</th><th>退回佣金</th><th>退款状态</th><th>退款金额</th><th>手机号</th></tr>
+          <tr><td>2026-10-05</td><td>9007199254741001</td><td>￥1,098.20</td><td>10.81元</td><td>佣金已退</td><td>199.32</td><td>13000000000</td></tr>
+          <tr><td>2026-10-06</td><td>9007199254741001</td><td>￥246.81</td><td>0</td><td>等待退款</td><td>299.32</td><td>13000000000</td></tr>
+          <tr><td>2026-10-07</td><td>—</td><td>--</td><td>￥-0.52</td><td>${periodSecret}</td><td>399.32</td><td>13000000000</td></tr>
+          <tr><td>2026-10-08</td><td>9007199254742001</td><td>20.00</td><td>0.10</td><td>佣金已退</td><td>499.32</td><td>13000000000</td></tr>
+          <tr><td>2026-02-29</td><td>9007199254743001</td><td>20.00</td><td>0.10</td><td>佣金已退</td><td>599.32</td><td>13000000000</td></tr>
+        </table><nav aria-label="分页" aria-controls="affiliate-refunds"><button aria-current="page">4</button>
+          <button aria-label="下一页" disabled>›</button></nav></section>
+        <section aria-label="结算订单明细"><h2>结算订单明细</h2><p role="status">暂无数据</p></section>`;
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML = ${JSON.stringify(refunds)}` });
+      await conflictingReportIdentity('#affiliate-refunds', () => call(typedRefundOrders));
+      const refundsResult = await call(typedRefundOrders);
+      expect(refundsResult.structuredContent).toMatchObject({ platform: 'taobao_affiliate_merchant', account_id: 'affiliate-account',
+        report_title: '维权退款订单明细', ...firstPeriod, status: 'results', skipped_rows: 2, truncated: true,
+        pagination: { page: 4, has_next: false }, rows: [
+          { settled_date: '2026-10-05', order_id: '9007199254741001', trade_fen: 109820, returned_commission_fen: 1081, refund_status: '佣金已退' },
+          { settled_date: '2026-10-06', order_id: '9007199254741001', trade_fen: null, returned_commission_fen: 0, refund_status: '等待退款' },
+          { settled_date: '2026-10-07', order_id: null, trade_fen: null, returned_commission_fen: -52, refund_status: null },
+        ],
+      });
+      for (const secret of [periodSecret, '24681', '199.32', '13000000000']) expect(JSON.stringify(refundsResult)).not.toContain(secret);
+      expect((await call(typedRefundOrders, { tab_id: target.id, max_rows: 1 })).structuredContent)
+        .toMatchObject({ skipped_rows: 2, truncated: true, rows: [{ order_id: '9007199254741001' }] });
+      expect((await call(typedSettledOrders)).structuredContent).toMatchObject({ status: 'empty', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#affiliate-refunds').closest('section')
+        .setAttribute('aria-label', '结算订单明细')` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const region = document.querySelector('#affiliate-refunds').closest('section');
+        region.removeAttribute('aria-label');
+        region.setAttribute('aria-labelledby', 'conflicting-affiliate-section');
+        region.insertAdjacentHTML('afterbegin', '<p id="conflicting-affiliate-section">结算订单明细</p>');
+      })()` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const table = document.querySelector('#affiliate-refunds');
+        const region = table.closest('section');
+        region.removeAttribute('aria-labelledby');
+        document.querySelector('#conflicting-affiliate-section').remove();
+        document.querySelector('#affiliate-refund-heading').hidden = true;
+        region.setAttribute('aria-label', '结算订单明细');
+        table.removeAttribute('aria-labelledby');
+        table.setAttribute('aria-label', '维权退款订单明细');
+      })()` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#affiliate-refunds').closest('section')
+        .setAttribute('aria-label', '效果报表')` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const table = document.querySelector('#affiliate-refunds');
+        const owner = table.closest('section');
+        owner.setAttribute('aria-label', '结算订单明细');
+        const inner = document.createElement('section');
+        inner.id = 'affiliate-inner';
+        table.replaceWith(inner);
+        inner.append(table);
+      })()` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#affiliate-inner').replaceWith(
+        document.querySelector('#affiliate-refunds'))` });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#affiliate-refunds').closest('section')
+        .setAttribute('aria-label', '结算中心')` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'results', rows: [{ trade_fen: 109820 },
+        { trade_fen: null }, { returned_commission_fen: -52 }, { trade_fen: 2000 }] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const table = document.querySelector('#affiliate-refunds');
+        document.querySelector('#affiliate-refund-heading').hidden = false;
+        table.closest('section').setAttribute('aria-label', '维权退款订单明细');
+        const caption = table.createCaption();
+        caption.id = 'owned-refund-caption';
+        caption.textContent = '维权退款订单明细';
+        table.removeAttribute('aria-label');
+        table.setAttribute('aria-labelledby', caption.id);
+      })()` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'results', ...firstPeriod,
+        rows: [{ trade_fen: 109820 }, { trade_fen: null }, { returned_commission_fen: -52 }] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#affiliate-refunds').insertAdjacentHTML('afterend',
+        '<p role="status" aria-controls="affiliate-refunds">加载中</p>')` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML =
+        '<section id="refund-outer" aria-label="流量来源"><section><h2>维权退款订单明细</h2>' +
+        '<p role="status">暂无数据</p></section></section>'` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `(() => {
+        const region = document.querySelector('#refund-outer');
+        region.removeAttribute('aria-label');
+        region.insertAdjacentHTML('afterbegin', '<h4 id="refund-outer-heading">效果报表</h4>');
+      })()` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#refund-outer-heading').textContent = '结算中心'` });
+      expect((await call(typedRefundOrders)).structuredContent).toMatchObject({ status: 'empty', rows: [], pagination: null });
+
+      account = 'affiliate-partner-account';
+      await visit(`${affiliatePartner}/report`);
+      const partnerTool = 'taobao_affiliate_partner_read_current_report';
+      expect(resultCode(await call(partnerTool))).toBe('SESSION_REQUIRED');
+      expect(jsonContent(await call("login", fixtureLoginArgs({ platform: 'taobao_affiliate_partner', tab_id: target.id }))))
+        .toMatchObject({ success: true, accountId: account });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML =
+        '<section><table id="partner-report" aria-label="效果报表" data-report-account-id="${account}">' +
+        '<tr><th>日期</th><th>点击量</th><th>成交金额</th></tr><tr><td>2026-10-02</td><td>0</td><td>￥128.00</td></tr></table></section>'` });
+      expect((await call(partnerTool)).structuredContent).toMatchObject({ platform: 'taobao_affiliate_partner', account_id: account,
+        status: 'results', report_title: '效果报表', rows: [['2026-10-02', '0', '￥128.00']] });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#partner-report').dataset.reportAccountId = 'old-partner'" });
+      expect(resultCode(await call(partnerTool))).toBe('IDENTITY_MISMATCH');
+      await page.Runtime.evaluate({ expression: "document.querySelector('#partner-report').removeAttribute('data-report-account-id')" });
+      expect((await call(partnerTool)).structuredContent).toMatchObject({ status: 'unrecognized', rows: [] });
+      await visit(`https://login.taobao.com/member/login.jhtml?redirectURL=${encodeURIComponent(`${affiliatePartner}/myunion.htm`)}`);
+      expect(resultCode(await call(partnerTool, { tab_id: target.id }))).toBe('AUTH_EXPIRED');
+      await visit(`https://login.taobao.com/member/login.jhtml?redirectURL=${encodeURIComponent(`${affiliate}/myunion.htm`)}`);
+      expect(resultCode(await call(partnerTool, { tab_id: target.id }))).toBe('PAGE_UNSUPPORTED');
+
+      account = 'live-fixture-account';
+      store = 'live-fixture-shop';
+      await visit(`${liveReportUrl}?trace=${secret}`);
+      const liveArgs = { tab_id: target.id, report_title: '直播概览' };
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('SESSION_REQUIRED');
+      expect(resultCode(await call(typedSettledOrders, { tab_id: target.id }))).toBe('PAGE_UNSUPPORTED');
+      expect(resultCode(await call(typedRefundOrders, { tab_id: target.id }))).toBe('PAGE_UNSUPPORTED');
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'taobao_affiliate_merchant', tab_id: target.id }))))
+        .toBe('PAGE_UNSUPPORTED');
+      await page.Runtime.evaluate({ expression: 'delete window.lib' });
+      expect(resultCode(await call("login", fixtureLoginArgs({ platform: 'taobao_live', tab_id: target.id }))))
+        .toBe('AUTH_UNVERIFIED');
+      await expect(fs.stat(path.join(dataDir, 'cookies', 'taobao_live'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await visit(liveReportUrl);
+      const liveCapture = await call("login", fixtureLoginArgs({ platform: 'taobao_live', tab_id: target.id }));
+      expect(jsonContent(liveCapture)).toMatchObject({ success: true, accountId: account });
+      expect(JSON.stringify(liveCapture)).not.toContain(liveCookie);
+      const liveSnapshot = await fs.readFile(path.join(dataDir, 'cookies', 'taobao_live', `${account}.json`), 'utf8');
+      expect(JSON.parse(liveSnapshot)).toMatchObject({ accountId: account, storeId: store, pageOrigin: taobaoLive,
+        cookies: expect.arrayContaining([expect.objectContaining({ name: 'live-session', value: liveCookie, path: '/restful/index/live/data' })]),
+      });
+      const liveReport = `<section><h2>直播概览</h2><dl><dt>统计周期</dt><dd>2026-10-02</dd></dl>
+        <table id="live-data"><tr><th>商品名称</th><th>访客数</th><th>成交金额</th><th>Cookie</th></tr>
+        <tr><td>直播商品</td><td>42</td><td>￥128.00</td><td>${liveCookie}</td></tr></table>
+        <nav aria-label="分页" aria-controls="live-data"><button aria-current="page">1</button>
+        <button aria-label="下一页" disabled>›</button></nav></section>`;
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').innerHTML = ${JSON.stringify(liveReport)}` });
+      await conflictingReportIdentity('#live-data', () => call('taobao_live_read_current_report', liveArgs));
+      const liveResult = await call('taobao_live_read_current_report', liveArgs);
+      expect(liveResult.structuredContent).toEqual({ platform: 'taobao_live', tab_id: target.id, account_id: account,
+        store_id: store, report_title: '直播概览', status: 'results', columns: ['商品名称', '访客数', '成交金额'],
+        rows: [['直播商品', '42', '￥128.00']], truncated: true, pagination: { page: 1, has_next: false },
+        period_text: '2026-10-02', start_date: '2026-10-02', end_date: '2026-10-02',
+      });
+      expect(JSON.stringify(liveResult)).not.toContain(liveCookie);
+      const encodedLiveCookie = '["\\u0066' + liveCookie.slice(1) + '"]';
+      await page.Runtime.evaluate({ expression: `document.querySelector('#live-data td').textContent = ${JSON.stringify(encodedLiveCookie)}` });
+      const protectedLive = await call('taobao_live_read_current_report', liveArgs);
+      expect(protectedLive.structuredContent).toMatchObject({ status: 'results', rows: [['["[redacted]"]', '42', '￥128.00']] });
+      expect(JSON.stringify(protectedLive)).not.toContain(liveCookie.slice(1));
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-data td').textContent = '直播商品'" });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').insertAdjacentHTML('afterend',
+        '<p id="live-linked-progress" role="status" aria-controls="live-data">加载中…</p>');` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-linked-progress').setAttribute('aria-controls', 'other-table')" });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'results', rows: [['直播商品', '42', '￥128.00']] });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-linked-progress').remove()" });
+      await page.Runtime.evaluate({ expression: "document.querySelector('main [aria-current=page]').textContent = '7'" });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'results', pagination: { page: null, has_next: false } });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#live-data').insertAdjacentHTML(
+        'beforebegin', '<h2 id="live-other">其他报表</h2>')` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [], pagination: null });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-data').setAttribute('aria-label', '直播概览')" });
+      const explicitlyTitledLive = await call('taobao_live_read_current_report', liveArgs);
+      expect(explicitlyTitledLive.structuredContent).toMatchObject({ status: 'results', rows: [['直播商品', '42', '￥128.00']] });
+      expect(explicitlyTitledLive.structuredContent).not.toHaveProperty('period_text');
+      await page.Runtime.evaluate({ expression: `for (const heading of document.querySelectorAll('main h2')) heading.id = 'live-label';
+        document.querySelector('#live-data').setAttribute('aria-labelledby', 'live-label')` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: "document.querySelector('main h2:last-of-type').id = 'live-other'" });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'results', rows: [['直播商品', '42', '￥128.00']] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#live-other').remove();
+        document.querySelector('#live-data').innerHTML =
+          '<tr><th>访客数</th><th>其他指标</th></tr><tr><td></td><td>42</td></tr>'` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#live-data').innerHTML =
+        '<tr><th>商品名称</th></tr><tr><td>无数据</td></tr>'` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'results', rows: [['无数据']] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#live-data td').innerHTML =
+        '<span role="status" aria-controls="other-table">无数据</span>'` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-data [role=status]').setAttribute('aria-controls', 'live-data')" });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'empty', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#live-data').innerHTML =
+        '<tr><th>商品名称</th><th>访客数</th></tr><tr><td>暂无数据</td></tr>'` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-data td').colSpan = 2" });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'empty', rows: [] });
+      await page.Runtime.evaluate({ expression: `(() => { const table = document.querySelector('#live-data');
+        table.querySelector('tr:last-child').remove(); table.setAttribute('aria-busy', 'true'); })()` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `(() => { const table = document.querySelector('#live-data');
+        table.removeAttribute('aria-busy'); table.insertAdjacentHTML('afterend', '<p id="live-load" role="status">加载中…</p>'); })()` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-load').remove()" });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'empty', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#live-data').innerHTML =
+        '<thead><tr><th>访客数</th></tr></thead><tbody aria-busy="true"></tbody>'` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: `document.querySelector('#live-data').outerHTML = '<p role="status">暂无数据</p>'` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent).toMatchObject({ status: 'empty',
+        rows: [], period_text: '2026-10-02', pagination: null });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main [role=status]').insertAdjacentHTML('afterend',
+        '<div id="live-grid" role="grid" aria-label="直播概览"><div role="row"><span role="columnheader">访客数</span></div><div role="row"><span>42</span></div></div>')` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [] });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-grid').remove()" });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main [role=status]').insertAdjacentHTML(
+        'beforebegin', '<h2 id="live-other">其他报表</h2>')` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [], pagination: null });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-other').remove()" });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main section').setAttribute('aria-label', '直播概览');
+        document.querySelector('main [role=status]').insertAdjacentHTML('beforebegin', '<h4 id="live-other">其他报表</h4>')` });
+      expect((await call('taobao_live_read_current_report', liveArgs)).structuredContent)
+        .toMatchObject({ status: 'unrecognized', rows: [], pagination: null });
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-other').remove()" });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main').insertAdjacentHTML(
+        'afterbegin', '<div id="live-denied" role="alert">权限不足，请联系管理员</div>')` });
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('PERMISSION_DENIED');
+      await page.Runtime.evaluate({ expression: "document.querySelector('#live-denied').remove()" });
+      await page.Runtime.evaluate({ expression: 'window.fixtureSessionActive = false' });
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('AUTH_EXPIRED');
+      account = 'other-live-fixture-account';
+      await visit(liveReportUrl);
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('IDENTITY_MISMATCH');
+      await visit(`${taobaoLive}/restful/index/live/manage/`);
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('PAGE_UNSUPPORTED');
+      await visit(`${taobaoLive}/verify`);
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('PLATFORM_VERIFICATION');
+      const liveLogin = new URL('https://login.taobao.com/member/login.jhtml');
+      liveLogin.searchParams.set('redirectURL', liveReportUrl);
+      await visit(liveLogin.href);
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('AUTH_EXPIRED');
+      liveLogin.pathname = '/member/other.jhtml';
+      await visit(liveLogin.href);
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('PAGE_UNSUPPORTED');
+      liveLogin.pathname = '/member/login.jhtml';
+      liveLogin.searchParams.set('redirectURL', `${affiliate}/report`);
+      await visit(liveLogin.href);
+      expect(resultCode(await call('taobao_live_read_current_report', liveArgs))).toBe('PAGE_UNSUPPORTED');
+    } finally {
+      await mcp.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 35_000);

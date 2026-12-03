@@ -1,0 +1,217 @@
+  it('数据银行价值预测弹窗核对独立统计日、行业和可见提示', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-forecast-merchant';
+    const brandId = '9007199254740101';
+    const selectedId = '9007199254740123';
+    const csrf = 'fixture-forecast%2Fcsrf';
+    const endpoint = `${origin}/api/paasapi`;
+    const date = '2026-11-18';
+    const directory = [
+      { id: selectedId, name: '办公用品', internal: 'fixture-dimension-secret' },
+      { id: 72, name: '文具' },
+      { id: '73', name: decodeURIComponent(csrf) },
+    ];
+    const warnings = [{ custumerHb: -0.0213379, custumerClvHb: -0.0424467, unrelated: 'fixture-value-secret' }];
+    const requests: Array<{ path: string; ds: string | number; industryLv2Id?: string | number }> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-forecast-modal-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-forecast-mcp') }, stderr: 'ignore',
+    });
+    const read = (pagination: { page?: number; page_size?: number } = {}) => client.callTool({
+      name: 'taobao_databank_read_current_value_forecast_context', arguments: { tab_id: target.id, ...pagination },
+    });
+    const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brandId };
+    const html = `<!doctype html><meta charset="utf-8"><meta name="_csrf" token="${csrf}">
+      <main id="assert-overview-container"><label data-glog-id="main-date"><input readonly value="2026-11-15"></label>
+        <button data-glog-id="consumer-asset-predict-rank-btn">查看消费者资产价值预测与排名</button>
+      </main>
+      <div role="dialog"><section class="consumer-asset-predict-container" data-glog-id="consumer-asset-predict-rank-modal">
+        <header><span>消费者资产价值预测</span><span class="title-select">
+          <span class="title-select">时间：<input id="fixtureForecastDate" readonly value="${date}"></span>
+          <span class="title-select">行业：<select id="fixtureForecastIndustry"></select></span>
+        </span></header>
+        <div><span class="sub-title">消费者近30天价值预测</span>
+          <aside hidden>与当前报表无关</aside>
+          <div class="intelligence-tips"><div class="content">
+            <div><span class="reason">消费者资产数量较前日下降</span></div>
+            <div><span class="reason">消费者资产预测价值较前日下降</span></div>
+          </div></div>
+          <div class="insight-engine-container"><iframe title="21842"
+            src="https://forecast-bi.fixture.invalid/report.htm?appId=6&amp;sheetId=21842&amp;echartsTheme=newDataBank&amp;uuid=17"></iframe>
+          </div>
+        </div>
+      </section></div>
+      <script>
+        const account = ${JSON.stringify(account)};
+        window.baseConfig = { nick: account, currentBrandId: ${JSON.stringify(brandId)},
+          nextBi: { url: 'https://forecast-bi.fixture.invalid' } };
+        window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: account } }) } };
+        const container = document.querySelector('.insight-engine-container');
+        const select = document.querySelector('#fixtureForecastIndustry');
+        window.setForecastChoices = rows => select.replaceChildren(...rows.map(row => new Option(row.name, String(row.id))));
+        window.setForecastChoices(${JSON.stringify(directory)});
+        window.fixtureForecast = { render() {}, inited: true, uuid: 17, frame: container.querySelector('iframe'),
+          props: { appId: 6, sheetId: 21842, domain: window.baseConfig.nextBi.url } };
+        Object.defineProperty(container, '__reactInternalInstance$fixture', {
+          value: { stateNode: container, return: { stateNode: window.fixtureForecast } },
+        });
+        window.setForecastControls = (industry, index, date = ${JSON.stringify(date)}, brand = window.baseConfig.currentBrandId) => {
+          window.fixtureForecast.props.selections = [
+            ['ds', date], ['brandId', brand], ['industryLv2Id', industry], ['env', '//' + location.host],
+          ].map(([dimensionName, value]) => ({ dimensionName, restrictList: [{ hide: 1, oper: 'eq', value }] }));
+          select.selectedIndex = index;
+          document.querySelector('#fixtureForecastDate').value = String(date).replace(/^(\\d{4})(\\d{2})(\\d{2})$/, '$1-$2-$3');
+        };
+        window.setForecastControls(${JSON.stringify(selectedId)}, 0);
+      </script>`;
+    let directoryData: unknown = directory;
+    let warningsData: unknown = warnings;
+    let directoryHttpStatus = 200;
+    let warningHttpStatus = 200;
+    let warningFailure: { errCode: string; errMsg: string } | string | undefined;
+    let warningTransport: 'non_json' | 'network' | 'pending' | null = null;
+    let scopeChange = '';
+    let warningChange = '';
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'fixture-forecast-session', value: 'fixture-forecast-cookie', secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.href === endpoint && request.method === 'POST' && request.headers['x-csrf-token'] === csrf &&
+                   request.headers['x-custom-router'] === 'databank-assetOverview') {
+          const body = JSON.parse(request.postData ?? '{}') as typeof requests[number];
+          requests.push(body);
+          const dimension = body.path === '/ranking/clv/dim/query';
+          if (scopeChange) await evaluate(scopeChange);
+          if (!dimension && warningChange) await evaluate(warningChange);
+          if (!dimension && warningTransport === 'pending') return;
+          if (!dimension && warningTransport === 'network') {
+            await page.Fetch.failRequest({ requestId, errorReason: 'ConnectionFailed' });
+            return;
+          }
+          const payload = !dimension && typeof warningFailure === 'string' ? warningFailure
+            : !dimension && warningTransport === 'non_json' ? 'service temporarily unavailable'
+              : JSON.stringify((!dimension && warningFailure) || { errCode: 0, data: dimension ? directoryData : warningsData });
+          await page.Fetch.fulfillRequest({ requestId, responseCode: dimension ? directoryHttpStatus : warningHttpStatus,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+            body: Buffer.from(payload).toString('base64'),
+          });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/assetOverview` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
+      }))).toMatchObject({ success: true, accountId: account });
+      const expected = { ...scope, status: 'results', report_date: date, page: 1, page_size: 2, total_count: 3, has_more: true,
+        selected_industry: { industry_id: selectedId, name: '办公用品' }, report_frame_status: 'bridge_ready',
+        warnings: { status: 'verified', items: ['consumer_assets_down', 'predicted_asset_value_down'] },
+      };
+      const result = await read({ page_size: 2 });
+      expect(result.structuredContent).toEqual({ ...expected, industries: [
+        { industry_id: selectedId, name: '办公用品' }, { industry_id: '72', name: '文具' },
+      ] });
+      expect(requests).toEqual([
+        { path: '/ranking/clv/dim/query', contentType: 'application/json', ds: date },
+        { path: '/ranking/clv/data/query', contentType: 'application/json', ds: date, industryLv2Id: selectedId },
+      ]);
+      const second = await read({ page: 2, page_size: 2 });
+      expect(second.structuredContent).toEqual({ ...expected, page: 2, has_more: false,
+        industries: [{ industry_id: '73', name: null }] });
+      for (const secret of ['fixture-value-secret', '0.0213379', 'fixture-dimension-secret', decodeURIComponent(csrf), csrf]) {
+        expect(JSON.stringify([result, second])).not.toContain(secret);
+      }
+      warningsData = [{ custumerHb: 1, custumerClvHb: -0.2 }];
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', warnings: { status: 'unrecognized', items: [] } });
+      for (const mode of ['non_json', 'network'] as const) {
+        warningTransport = mode;
+        expect((await read()).structuredContent).toMatchObject({ status: 'results', total_count: 3,
+          selected_industry: { industry_id: selectedId, name: '办公用品' }, warnings: { status: 'unrecognized', items: [] } });
+      }
+      warningTransport = 'pending';
+      await evaluate(`window.nativeAbortTimeout = AbortSignal.timeout;
+        let warningsCalls = 0;
+        AbortSignal.timeout = ms => window.nativeAbortTimeout.call(AbortSignal, ++warningsCalls === 2 ? 30 : ms);
+        void 0`);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', total_count: 3,
+        selected_industry: { industry_id: selectedId, name: '办公用品' }, warnings: { status: 'unrecognized', items: [] } });
+      await evaluate('AbortSignal.timeout = window.nativeAbortTimeout; void 0');
+      warningTransport = null;
+      warningsData = warnings;
+      warningChange = 'document.querySelector(".intelligence-tips").hidden = true; void 0';
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', total_count: 3,
+        selected_industry: { industry_id: selectedId, name: '办公用品' }, warnings: { status: 'not_shown', items: [] } });
+      await evaluate('document.querySelector(".intelligence-tips").hidden = false; void 0');
+      warningChange = 'document.querySelector(".intelligence-tips .reason").hidden = true; void 0';
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', total_count: 3,
+        selected_industry: { industry_id: selectedId, name: '办公用品' }, warnings: { status: 'unrecognized', items: [] } });
+      await evaluate('document.querySelector(".intelligence-tips .reason").hidden = false; void 0');
+      warningChange = '';
+      warningsData = [{ custumerHb: 1, custumerClvHb: -0.2 }];
+      directoryData = [...directory, { id: '74', name: '新授权但尚未在弹窗加载的行业' }];
+      const beforeStaleDirectory = requests.length;
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', industries: [], warnings: null });
+      expect(requests).toHaveLength(beforeStaleDirectory + 1);
+      directoryData = directory;
+      await evaluate('window.setForecastControls(72, 1)');
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', report_date: date,
+        selected_industry: { industry_id: '72', name: '文具' }, warnings: { status: 'unrecognized', items: [] } });
+      expect(requests.at(-1)).toMatchObject({ path: '/ranking/clv/data/query', ds: date, industryLv2Id: 72 });
+      await evaluate(`window.setForecastControls(${JSON.stringify(selectedId)}, 0)`);
+      directoryHttpStatus = 403;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      directoryHttpStatus = 200;
+      warningHttpStatus = 403;
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', warnings: { status: 'permission_denied', items: [] } });
+      warningFailure = { errCode: 'FAIL_SYS_USER_VALIDATE', errMsg: '请完成安全验证' };
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      warningFailure = '<body>请完成验证</body>';
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      warningFailure = undefined;
+      warningHttpStatus = 401;
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      warningHttpStatus = 200;
+      scopeChange = 'window.setForecastControls(72, 1, 20261117)';
+      const beforeChange = requests.length;
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', report_date: null, industries: [], warnings: null });
+      expect(requests).toHaveLength(beforeChange + 1);
+      scopeChange = '';
+      await evaluate('document.querySelector(".intelligence-tips").hidden = true; window.fixtureForecast.inited = false; void 0');
+      const beforeNoWarning = requests.length;
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', report_date: '2026-11-17',
+        selected_industry: { industry_id: '72', name: '文具' }, report_frame_status: 'initializing',
+        warnings: { status: 'not_shown', items: [] } });
+      expect(requests.slice(beforeNoWarning)).toEqual([{ path: '/ranking/clv/dim/query', contentType: 'application/json', ds: 20261117 }]);
+      await evaluate('window.setForecastControls(72, 1, 20261117, "9007199254740999")');
+      const beforeWrongBrand = requests.length;
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', report_date: null, industries: [] });
+      expect(requests).toHaveLength(beforeWrongBrand);
+      directoryData = [];
+      await evaluate('window.setForecastChoices([]); window.setForecastControls(null, -1)');
+      expect((await read()).structuredContent).toMatchObject({ status: 'empty', report_date: date, total_count: 0,
+        selected_industry: null, industries: [], warnings: { status: 'not_shown', items: [] } });
+      const beforeClosed = requests.length;
+      await evaluate('document.querySelector(".consumer-asset-predict-container").hidden = true');
+      expect((await read()).structuredContent).toMatchObject({ status: 'unrecognized', industries: [] });
+      expect(requests).toHaveLength(beforeClosed);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);
