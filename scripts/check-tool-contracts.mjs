@@ -6,8 +6,10 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { z } from 'zod';
 import { merchantPlatformIds, merchantPlatforms } from '../dist/cdp/merchant-platforms.js';
 import { textOutputSchemas } from './text-tool-contracts.mjs';
+import { projectOutput } from '../dist/business-server.js';
 
 const root = new URL('../', import.meta.url);
+const removedCurrentPageTools = new Set(JSON.parse(await readFile(new URL('scripts/removed-current-page-tools.json', root), 'utf8')));
 const contracts = [
   [/^(?:login|check_login_status|tb_search|xhs_read_current_note(?:_comments)?)$/, 'cdp-first-batch.md'],
   [/^tb_/, 'taobao-consumer.md'],
@@ -168,7 +170,7 @@ const structuredTools = new Set([
 ]);
 // These implementations are retained for acceptance but must not be publicly registered.
 const hiddenTool = /^(?:jd_|pdd_|xhs_)/;
-for (const name of structuredTools) if (hiddenTool.test(name)) structuredTools.delete(name);
+for (const name of structuredTools) if (hiddenTool.test(name) || removedCurrentPageTools.has(name)) structuredTools.delete(name);
 const sessionTools = ['login', 'check_login_status'];
 // Report tool names from the CDP migration baseline (0cbc3e5).
 // Authentication names were deliberately replaced by login/check_login_status.
@@ -225,6 +227,17 @@ function checkObjectSchema(schema, label, issues) {
   }
 }
 
+function checkBrowserHandles(schema, label, issues) {
+  if (!schema || typeof schema !== 'object') return;
+  for (const name of Object.keys(schema.properties ?? {})) {
+    if (name === 'tab_id' || name === 'tab_ids') issues.push(`${label} exposes browser handle ${name}`);
+  }
+  for (const child of Object.values(schema)) {
+    if (Array.isArray(child)) child.forEach(value => checkBrowserHandles(value, label, issues));
+    else checkBrowserHandles(child, label, issues);
+  }
+}
+
 const requiredFieldExamples = {
   attribute_ids: ['8'], category_codes: ['101'], channel_id: 'offsite-video',
   code: 'print("sample")', comp_item_id: '456', end_date: '2026-10-02',
@@ -274,7 +287,7 @@ const [tools, docs] = await Promise.all([
 const issues = [];
 if (!tools.length) issues.push('MCP tool registry is empty');
 const registeredNames = new Set(tools.map(tool => tool.name));
-for (const removed of ['browser_list_tabs', 'browser_read_page', 'alimama_login', 'tb_login', 'merchant_platform_login', 'merchant_group_login', 'check_cookie_status']) {
+for (const removed of [...removedCurrentPageTools, 'browser_list_tabs', 'browser_read_page', 'alimama_login', 'tb_login', 'merchant_platform_login', 'merchant_group_login', 'check_cookie_status']) {
   if (registeredNames.has(removed)) issues.push(`Removed tool is still registered: ${removed}`);
 }
 for (const tool of tools) {
@@ -306,6 +319,8 @@ for (const name of new Set([...structuredTools, ...sessionTools, ...legacyTools,
 const catalog = tools.map(tool => {
   const { name, inputSchema, outputSchema } = tool;
   checkObjectSchema(inputSchema, `${name} input`, issues);
+  checkBrowserHandles(inputSchema, `${name} input`, issues);
+  checkBrowserHandles(outputSchema, `${name} output`, issues);
   const request = minimalRequest(inputSchema);
   const checked = validator.getValidator(inputSchema)(request);
   if (!checked.valid) issues.push(`${name} has no valid minimum input example: ${checked.errorMessage}`);
@@ -320,7 +335,8 @@ const catalog = tools.map(tool => {
   if (!documentation && name !== 'run_python_on_data') issues.push(`${name} has no assigned contract document`);
   const namedExamples = document?.examples.filter(example => example.name === name) ?? [];
   const textOutput = Object.hasOwn(textOutputSchemas, name) ? textOutputSchemas[name] : undefined;
-  const textOutputSchema = textOutput && !outputSchema ? z.toJSONSchema(textOutput) : undefined;
+  const textOutputSchema = textOutput && !outputSchema ? z.toJSONSchema(projectOutput(textOutput)) : undefined;
+  checkBrowserHandles(textOutputSchema, `${name} JSON text output`, issues);
   if (outputSchema && document) {
     const validate = validator.getValidator(outputSchema);
     const reportPlatform = name.match(/^(.*)_read_current_report$/)?.[1];

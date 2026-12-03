@@ -1,0 +1,240 @@
+  it('数据银行活动人群列表核对已提交搜索、分页和可见计算状态', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-campaign-merchant';
+    const brand = '9007199254740141';
+    const cookie = 'fixture-campaign-cookie-private';
+    const keyword = '双11 & 演示';
+    const reportId = '9007199254740342';
+    const reports = [
+      { reportType: 'LIVE_VIDEO_REPORT', reportStatus: 'RUNNING', reportId: '40' },
+      { reportType: 'LIVE_VIDEO_REPORT', reportStatus: 'SUCCESS', reportId, reportCreateTime: '2026-11-20T17:30:00Z' },
+      { reportType: 'LIVE_VIDEO_REPORT', reportStatus: 'SUCCESS', reportId: '41' },
+    ];
+    const rows = [
+      { crowdId: '9007199254740241', crowdName: '大促人群', category2: 'MARKETING', status: 2, count: 1234.8,
+        createTime: Date.UTC(2026, 10, 18, 23, 30), privateReport: 'fixture-campaign-private-field' },
+      { crowdId: '9007199254740242', crowdName: '直播人群', category2: 'LIVE', status: 0, count: 987654,
+        crowdMarketingReports: reports },
+      { crowdId: '9007199254740243', crowdName: '短视频样本不足', category2: 'SHORT_VIDEO', status: 1, crowdErrCode: 10001,
+        count: 654321, crowdErrMsg: 'fixture-private-message', category3: 'LIVE_SHORT_VIDEO_QUICK_TARGETING',
+        crowdMarketingReports: reports },
+      { crowdId: '9007199254740244', crowdName: '已完成零人数', category2: 'MARKETING_PLATFORM', status: 5, count: 0 },
+      { crowdId: cookie, crowdName: `计算失败 ${cookie}`, category2: 'LIVE', status: 1, crowdErrCode: 3 },
+    ];
+    const firstPage = Array.from({ length: 10 }, (_, index) => ({ ...rows[0], crowdId: String(100 + index), crowdName: `活动 ${index}` }));
+    const requests: Array<Record<string, string>> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-campaign-crowd-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-campaign-crowds') }, stderr: 'ignore',
+    });
+    const read = (args: { tab_id?: string } = { tab_id: target.id }) =>
+      client.callTool({ name: 'taobao_databank_read_current_campaign_crowds', arguments: args });
+    const html = `<!doctype html><meta charset="utf-8"><main class="box-container crowd-precipitation">
+      <div class="search-container___1iAXQ"><input data-glog-id="main-search" value="未提交的草稿"></div>
+      <div class="crowdPrecipitation-table___2SQk3"><section class="tablelist-container">
+        <table class="dt-oui-table"><thead><tr><th></th><th>人群名称</th><th>活动类型</th><th>活动覆盖消费者</th>
+          <th>状态</th><th>创建时间</th><th>人群分析和应用</th><th>操作</th></tr></thead><tbody></tbody></table>
+        <ul class="dt-oui-pagination"><li class="dt-oui-pagination-item-active"></li></ul>
+      </section></div></main>
+      <script>
+        const account = ${JSON.stringify(account)};
+        window.baseConfig = { nick: account, currentBrandId: ${JSON.stringify(brand)} };
+        window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: account } }) } };
+        const root = document.querySelector('.crowd-precipitation');
+        const host = root.querySelector('.tablelist-container');
+        const table = root.querySelector('table');
+        const owner = window.campaignOwner = { render() {}, props: {}, state: {} };
+        const component = window.campaignTable = { render() {}, props: {} };
+        for (const [node, instance] of [[root, owner], [host, component]]) {
+          Object.defineProperty(node, '__reactInternalInstance$campaign', { value: { stateNode: node, return: { stateNode: instance } } });
+        }
+        const renderDate = value => {
+          if (!value) return '';
+          const date = new Date(value);
+          return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(v => String(v).padStart(2, '0')).join('-');
+        };
+        window.setCampaignPage = (page, total, keyword, crowds, loading = false) => {
+          owner.state.keyword = keyword;
+          owner.props.tableInfo = { currentPage: page, totalCount: total, loading, crowds };
+          component.props = { rowKey: 'crowdId', loading, dataSource: crowds, pagination: { current: page, total, pageSize: 10 } };
+          const pager = root.querySelector('.dt-oui-pagination');
+          pager.hidden = !total;
+          pager.firstElementChild.textContent = String(page);
+          const body = table.tBodies[0];
+          body.replaceChildren();
+          if (!crowds.length) {
+            const empty = body.insertRow();
+            empty.className = 'dt-oui-table-placeholder';
+            const cell = empty.insertCell();
+            cell.colSpan = 8;
+            cell.textContent = '暂无数据';
+          }
+          for (const model of crowds) {
+            const row = body.insertRow();
+            row.setAttribute('data-row-key', model.crowdId);
+            row.insertCell();
+            const name = row.insertCell().appendChild(document.createElement('div'));
+            name.title = name.textContent = model.crowdName;
+            row.insertCell().textContent = { MARKETING: '营销平台', MARKETING_PLATFORM: '营销平台', LIVE: '直播活动',
+              SHORT_VIDEO: '短视频' }[model.category2] ?? '';
+            row.insertCell().textContent = [0,1].includes(model.status) ? '-' : typeof model.count === 'number'
+              ? Math.round(model.count).toLocaleString('en-US') : model.count ?? '';
+            const status = row.insertCell().appendChild(document.createElement('span'));
+            status.textContent = { 0: '计算中', 2: '计算完成', 5: '计算完成' }[model.status] ?? String(model.status);
+            if (model.status === 1) {
+              status.className = 'fail___7Xicg';
+              status.textContent = [10001,10000002].includes(model.crowdErrCode) ? '人数不足' : '失败';
+              status.parentElement.append('重试');
+            }
+            row.insertCell().textContent = renderDate(model.createTime);
+            const reportCell = row.insertCell();
+            if (Array.isArray(model.crowdMarketingReports) && model.category3 !== 'LIVE_SHORT_VIDEO_QUICK_TARGETING') {
+              const action = reportCell.appendChild(document.createElement('span'));
+              action.className = 'oprBtn___2HOae enable___2skDP';
+              action.textContent = ' 查看报告';
+              Object.defineProperty(action, '__reactInternalInstance$campaign', { value: {
+                stateNode: action, memoizedProps: { onClick: () => { window.reportClicked = true; } },
+              } });
+            } else {
+              reportCell.textContent = '不需要导出的操作';
+            }
+            row.insertCell().textContent = '删除';
+          }
+        };
+        window.setCampaignPage(2, 15, ${JSON.stringify(keyword)}, ${JSON.stringify(rows)});
+      </script>`;
+    let reply: unknown = { errCode: 0, data: { page: 2, total: 15, list: rows } };
+    let status = 200;
+    let onRequest = '';
+    let holdCampaign = false;
+    let heldNetworkId: string | undefined;
+    const canceled = new Set<string>();
+    const notice = "document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0";
+    const clearNotice = "document.querySelector('[role=alertdialog]').remove(); void 0";
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    try {
+      await page.Page.enable();
+      await page.Emulation.setTimezoneOverride({ timezoneId: 'Asia/Shanghai' });
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'campaign-session', value: 'fixture-campaign-session', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api', name: 'campaign-api', value: cookie, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Network.loadingFailed(({ requestId, canceled: didCancel }) => {
+        if (didCancel) canceled.add(requestId);
+      });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType, networkId }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && url.pathname === '/api/ecapi' && request.method === 'GET' &&
+            ['databank-campaignDeposit', 'databank-customAnalysis'].includes(request.headers['x-custom-router'])) {
+          requests.push(Object.fromEntries(url.searchParams));
+          if (holdCampaign) {
+            heldNetworkId = networkId;
+            await evaluate(notice);
+            return;
+          }
+          if (onRequest) await evaluate(onRequest);
+          await page.Fetch.fulfillRequest({ requestId, responseCode: status,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+            body: Buffer.from(JSON.stringify(reply)).toString('base64') });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/campaignDeposit?spm=fixture` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
+      }))).toMatchObject({ success: true, accountId: account });
+      const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand, page_size: 10 };
+      const second = await read({});
+      expect(second.structuredContent).toEqual({ ...scope, status: 'results', verified_keyword: keyword,
+        page: 2, total_count: 15, has_more: false, rows: [
+          { crowd_id: rows[0].crowdId, crowd_name: rows[0].crowdName, activity_type: 'marketing_platform',
+            calculation_status: 'ready', platform_status_code: 2, covered_consumer_count: 1235, created_date: '2026-11-19' },
+          { crowd_id: rows[1].crowdId, crowd_name: rows[1].crowdName, activity_type: 'live',
+            calculation_status: 'calculating', platform_status_code: 0, covered_consumer_count: null, created_date: null,
+            live_video_report: { report_id: reportId, created_date: '2026-11-21' } },
+          { crowd_id: rows[2].crowdId, crowd_name: rows[2].crowdName, activity_type: 'short_video',
+            calculation_status: 'insufficient_sample', platform_status_code: 1, covered_consumer_count: null, created_date: null },
+          { crowd_id: rows[3].crowdId, crowd_name: rows[3].crowdName, activity_type: 'marketing_platform',
+            calculation_status: 'ready', platform_status_code: 5, covered_consumer_count: 0, created_date: null },
+          { crowd_id: null, crowd_name: null, activity_type: 'live', calculation_status: 'failed',
+            platform_status_code: 1, covered_consumer_count: null, created_date: null },
+        ] });
+      const query = { path: '/crowd/marketing/list', page: '2', pageSize: '10', keyword };
+      expect(requests).toEqual([query]);
+      for (const hidden of [cookie, '987654', '654321', 'fixture-campaign-private-field', 'fixture-private-message', '未提交的草稿']) {
+        expect(JSON.stringify(second)).not.toContain(hidden);
+      }
+      const unrecognized = { ...scope, status: 'unrecognized', verified_keyword: null,
+        page: null, total_count: null, has_more: null, rows: [] };
+      expect((await evaluate('Boolean(window.reportClicked)')).result.value).toBe(false);
+      await evaluate(`document.querySelector('.oprBtn___2HOae').classList.replace('enable___2skDP', 'disable___1faeK'); void 0`);
+      const disabledReport = (await read()).structuredContent as { rows: Array<{ live_video_report?: unknown }> };
+      expect(disabledReport.rows[1]).not.toHaveProperty('live_video_report');
+      await evaluate(`document.querySelector('.oprBtn___2HOae').classList.replace('disable___1faeK', 'enable___2skDP'); void 0`);
+      await evaluate(`location.hash = '#/customAnalysis?tabKey=CampaignDeposit'; void 0`);
+      expect((await read()).structuredContent).toEqual(second.structuredContent);
+      await evaluate(`location.hash = '#/campaignDeposit?spm=fixture'; void 0`);
+      const wrongReport = { ...rows[1], crowdMarketingReports: [{ ...reports[1], reportId: '55' }] };
+      reply = { errCode: 0, data: { page: 2, total: 15, list: [rows[0], wrongReport, ...rows.slice(2)] } };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      reply = { errCode: 0, data: { page: 2, total: 15, list: [{ ...rows[0], count: 80 }, ...rows.slice(1)] } };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      await evaluate(`window.setCampaignPage(1, 15, '', ${JSON.stringify(firstPage)}); void 0`);
+      reply = { errCode: 0, data: { page: 1, total: 15, list: firstPage } };
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', verified_keyword: '', page: 1, has_more: true });
+      expect(requests.at(-1)).toEqual({ ...query, page: '1', keyword: '' });
+      onRequest = "window.campaignOwner.state.keyword = '新搜索'; void 0";
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      onRequest = '';
+      await evaluate(`window.setCampaignPage(1, 0, '无匹配', []); void 0`);
+      reply = { errCode: 0, data: { page: 1, total: 0, list: [] } };
+      expect((await read()).structuredContent).toEqual({ ...scope, status: 'empty', verified_keyword: '无匹配',
+        page: 1, total_count: 0, has_more: false, rows: [] });
+      status = 403;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      status = 200;
+      for (const errCode of [477021001003, '577021004003']) {
+        reply = { errCode };
+        expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      }
+      await evaluate(`window.setCampaignPage(undefined, 0, '', []); void 0`);
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      expect(requests.at(-1)).toEqual({ ...query, page: '1', keyword: '' });
+      await evaluate(`window.setCampaignPage(2, 0, ${JSON.stringify(keyword)}, []); void 0`);
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      expect(requests.at(-1)).toEqual({ ...query, page: '1' });
+      reply = { errCode: 0, data: { page: 1, total: 0, list: [] } };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      const beforeHeldCampaign = requests.length;
+      holdCampaign = true;
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      expect(heldNetworkId).toBeDefined();
+      await vi.waitFor(() => expect(canceled.has(heldNetworkId ?? '')).toBe(true));
+      await evaluate(clearNotice);
+      expect(requests).toHaveLength(beforeHeldCampaign + 1);
+      holdCampaign = false;
+      const beforeLoading = requests.length;
+      await evaluate(`window.setCampaignPage(1, 0, '无匹配', [], true); void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeLoading);
+      await page.Network.setCookie({ url: origin, path: '/api', name: 'campaign-api', value: 'new-campaign-cookie', secure: true });
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeLoading);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

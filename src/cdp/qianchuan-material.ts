@@ -1,15 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { visibleFunctions } from './merchant-page.js';
 import { browserHasVerificationNotice, browserHasVerificationPayload, CdpPageError,
   isBrowserOpaqueRedirect, isBrowserVerificationResult } from './page-errors.js';
 import type { PageDefinition, PageProbe } from './page-session.js';
 import { isReportCredentialField } from './report-sanitizer.js';
 
 export const qianchuanOrigin = 'https://qianchuan.jinritemai.com';
-const materialPaths = ['/data/material-analysis', '/data/material-analysis/'];
+const materialPaths = ['/dataV2/material-analysis', '/dataV2/material-analysis/', '/data/material-analysis', '/data/material-analysis/'];
 const roi2MaterialPaths = ['/dataV3/roi2-material-analysis', '/dataV3/roi2-material-analysis/'];
 const roi2LegacyMaterialPaths = ['/dataV2/roi2-material-analysis', '/dataV2/roi2-material-analysis/'];
-const promotionPaths = ['/dataV3/overall-promotion', '/dataV3/overall-promotion/'];
+const promotionPaths = ['/dataV3/overall-promotion', '/dataV3/overall-promotion/', '/dataV2/overall-promotion', '/dataV2/overall-promotion/'];
 const productPaths = ['/dataV3/roi2-product-analysis', '/dataV3/roi2-product-analysis/'];
 const livePaths = ['/dataV3/roi2-live-analysis', '/dataV3/roi2-live-analysis/'];
 export const isQianchuanMaterialPage = (url: URL) => url.origin === qianchuanOrigin && materialPaths.includes(url.pathname);
@@ -20,10 +19,10 @@ export const isQianchuanProductPage = (url: URL) => url.origin === qianchuanOrig
 export const isQianchuanLivePage = (url: URL) => url.origin === qianchuanOrigin && livePaths.includes(url.pathname);
 const surfacePaths = { material: materialPaths, roi2: roi2MaterialPaths, roi2Legacy: roi2LegacyMaterialPaths,
   promotion: promotionPaths, product: productPaths, live: livePaths };
+export const qianchuanMaterialEntryUrl = qianchuanOrigin + materialPaths[0] + '?mar-goal=2';
+export const qianchuanApiEntryUrls = Object.entries(surfacePaths).map(([surface, paths]) =>
+  surface === 'material' ? qianchuanMaterialEntryUrl : qianchuanOrigin + paths[0] + (surface === 'roi2Legacy' ? '?mar-goal=2' : ''));
 type Surface = keyof typeof surfacePaths;
-const surfaceMarkers = { material: '[e2e="G3a1cX_QHM"].table-container', roi2: '.mainReportTableWrapper-w0yZxy',
-  roi2Legacy: '[e2e="a9kzgrczCN"].roi2-material-analysis-table-wrapper',
-  promotion: 'main.page-aSXeJ3', product: 'main.page-PwVPvJ', live: 'main.page-z4QNWA' };
 function surfaceForUrl(url: URL) {
   return url.origin === qianchuanOrigin ? (Object.keys(surfacePaths) as Surface[])
     .find(surface => surfacePaths[surface].includes(url.pathname)) : undefined;
@@ -39,12 +38,32 @@ const materialReports = {
 const relatedPlans = { dataset: 'material_related_ads', module: '17010' } as const;
 const routes = {
   account: '/ad/api/v1/account/user/info',
+  whitelist: '/ad/api/v1/account/user/get-whitelist',
   latest: '/ad/api/data/agw/getReportRecentDate',
   config: '/ad/api/data/v1/common/getUserConfAndDataSet',
   stat: '/ad/api/data/v1/common/statQuery',
 } as const;
 export const qianchuanMaterialCookieUrls = Object.values(routes).map(path => qianchuanOrigin + path);
 export const qianchuanIdentityCookieUrls = [qianchuanOrigin + routes.account];
+
+/** A home route may omit the advertiser query. Discover only an account already
+ * requested by the native client, then independently verify its identity endpoint.
+ */
+export const qianchuanObservedAdvertiserExpression = `(() => {
+  const origin = ${JSON.stringify(qianchuanOrigin)};
+  if (location.origin !== origin) return null;
+  const entries = performance.getEntriesByType('resource').slice().sort((a, b) => b.startTime - a.startTime);
+  for (const entry of entries) {
+    try {
+      const url = new URL(entry.name);
+      if (url.origin !== origin || url.pathname !== ${JSON.stringify(routes.account)}) continue;
+      const values = url.searchParams.getAll('aavid');
+      if (values.length !== 1 || !/^[1-9]\\d{0,31}$/.test(values[0])) continue;
+      return values[0];
+    } catch {}
+  }
+  return null;
+})()`;
 
 export type RecordValue = Record<string, unknown>;
 export type Clean = (text: string) => string;
@@ -84,7 +103,8 @@ async function request(page: PageProbe, route: keyof typeof routes, advertiserId
   const url = new URL(routes[route], qianchuanOrigin);
   url.search = new URLSearchParams({ ...query, ...(advertiserId ? { aavid: advertiserId } : {}) }).toString();
   const method = body === undefined ? 'GET' : 'POST';
-  const payload = body === undefined ? null : JSON.stringify(surface === 'material' ? { ...body, aavid: advertiserId } : body);
+  const legacyPromotion = surface === 'promotion' && String(await page.evaluate('location.pathname')).startsWith('/dataV2/');
+  const payload = body === undefined ? null : JSON.stringify(surface === 'material' || legacyPromotion ? { ...body, aavid: advertiserId } : body);
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (payload !== null) {
     const nonce = randomBytes(4).toString('hex');
@@ -161,8 +181,8 @@ async function request(page: PageProbe, route: keyof typeof routes, advertiserId
   if (response?.outsidePage) throw new CdpPageError('PAGE_UNSUPPORTED');
   if (response?.tooLarge) throw new CdpPageError('PAGE_RESULT_TOO_LARGE');
   const code = numeric(response?.code);
-  if (response?.httpStatus === 401 || response?.httpStatus === 403 || code === 401 || code === 997) throw new CdpPageError('AUTH_EXPIRED');
-  if (code === 403 || code === 40002 || code === 998) throw new CdpPageError('PERMISSION_DENIED');
+  if (response?.httpStatus === 401 || code === 401 || code === 997) throw new CdpPageError('AUTH_EXPIRED');
+  if (response?.httpStatus === 403 || code === 403 || code === 40002 || code === 998) throw new CdpPageError('PERMISSION_DENIED');
   if (code === 996 || code === 999) throw new CdpPageError('PAGE_CHANGED');
   if (!response || (code !== 0 && (surface === 'material' || (code !== 200 && response.code !== 'success')))) {
     throw new CdpPageError('PAGE_READ_FAILED');
@@ -173,34 +193,29 @@ async function request(page: PageProbe, route: keyof typeof routes, advertiserId
 export function qianchuanMaterialPageDefinition(definition: PageDefinition): PageDefinition {
   return {
     ...definition,
+    ignoreEmptyFragment: true,
+    classify(url) {
+      const state = definition.classify(url);
+      if (state !== 'supported') return state;
+      return surfaceForUrl(url) || (url.origin === qianchuanOrigin && ['/uni-prom', '/uni-prom/'].includes(url.pathname))
+        ? 'supported' : undefined;
+    },
     acceptsImplicitTab(url) {
       const state = definition.classify(url);
       return !!surfaceForUrl(url) || (url.origin === qianchuanOrigin && ['/uni-prom', '/uni-prom/'].includes(url.pathname)) || state === 'login' || state === 'verification';
     },
     async identify(page) {
       const href = await page.evaluate('location.href');
-      if (typeof href !== 'string') return definition.identify(page);
+      if (typeof href !== 'string') throw new CdpPageError('PAGE_UNSUPPORTED');
       const url = new URL(href);
       const surface = surfaceForUrl(url);
       const homepage = url.origin === qianchuanOrigin && ['/uni-prom', '/uni-prom/'].includes(url.pathname);
-      if (!surface && !homepage) return definition.identify(page);
+      if (!surface && !homepage) throw new CdpPageError('PAGE_UNSUPPORTED');
       const requested = url.searchParams.getAll('aavid');
       if (requested.length > 1 || (requested.length === 1 && !identifier(requested[0]))) throw new CdpPageError('AUTH_UNVERIFIED');
-      // The home URL omits aavid; require the visible account switcher's ID
-      // and verify it against the official account endpoint before registering.
-      let selected = requested[0];
-      if (homepage) {
-        const candidates = await page.evaluate(`(() => {
-          ${visibleFunctions}
-          return [...document.querySelectorAll('.account-info-container .account-info-box .shop-name.gray')]
-            .filter(visible).map(node => node.textContent.trim().match(/^ID[：:]\\s*([1-9]\\d{0,31})$/)?.[1] ?? null);
-        })()`);
-        if (!Array.isArray(candidates) || candidates.length !== 1 || !identifier(candidates[0])) {
-          throw new CdpPageError('AUTH_UNVERIFIED');
-        }
-        if (selected && selected !== candidates[0]) throw new CdpPageError('IDENTITY_MISMATCH');
-        selected = candidates[0];
-      }
+      const observed = requested[0] ?? await page.evaluate(qianchuanObservedAdvertiserExpression);
+      const selected = identifier(observed);
+      if (!selected) throw new CdpPageError('AUTH_UNVERIFIED');
       const account = object((await request(page, 'account', selected, undefined, {}, surface ?? 'material')).data);
       const accountId = identifier(account?.advId);
       const storeId = identifier(account?.shopId);
@@ -208,11 +223,6 @@ export function qianchuanMaterialPageDefinition(definition: PageDefinition): Pag
       if (selected && selected !== accountId) throw new CdpPageError('IDENTITY_MISMATCH');
       if (homepage) return { accountId, ...(storeId ? { storeId } : {}) };
       if (!surface) throw new CdpPageError('PAGE_UNSUPPORTED');
-      const shown = await page.evaluate(`(() => {
-        ${visibleFunctions}
-        return [...document.querySelectorAll(${JSON.stringify(surfaceMarkers[surface])})].filter(visible).length === 1;
-      })()`);
-      if (shown !== true) throw new CdpPageError('PAGE_UNSUPPORTED');
       return { accountId, ...(storeId ? { storeId } : {}) };
     },
   };
@@ -237,6 +247,20 @@ function scopedData(response: RecordValue, scope: Scope) {
   if (!data) throw new CdpPageError('PAGE_READ_FAILED');
   verifyScope(data, scope);
   return data;
+}
+
+/** The official router selects the promotion application from this native flag.
+ * Absence is false in both official clients; malformed supplied values are not.
+ */
+export async function qianchuanPromotionEntry(page: PageProbe, scope: Scope): Promise<URL> {
+  const data = scopedData(await request(page, 'whitelist', scope.advertiserId), scope);
+  if (typeof data.dataReportVisible !== 'boolean') throw new CdpPageError('PAGE_READ_FAILED');
+  const flag = data.qc_data_update_v3_overall;
+  if (flag !== undefined && typeof flag !== 'boolean') throw new CdpPageError('PAGE_READ_FAILED');
+  const entry = new URL(flag === true ? promotionPaths[0] : promotionPaths[2], qianchuanOrigin);
+  entry.searchParams.set('mar-goal', '2');
+  entry.searchParams.set('aavid', scope.advertiserId);
+  return entry;
 }
 
 export const qianchuanMaterialPeriods = ['today', 'yesterday', 'last_7_days', 'last_30_days'] as const;
@@ -376,6 +400,16 @@ export function verifyReportBindings(context: RecordValue, bindings: ReadonlyArr
     if (context[key] !== undefined && context[key] !== expected) throw new CdpPageError('IDENTITY_MISMATCH');
     if (!cells || !Object.hasOwn(cells, key)) continue;
     const cell = object(cells[key]);
+    // Material type cells carry the enum in Value and a translated label in ValueStr.
+    // Keep identifiers strict, and still reject a conflicting numeric display code.
+    if ((key === 'material_type' || key === 'materialType') && cell?.Value != null) {
+      const display = cell.ValueStr;
+      if (cell.Value !== expected || (display != null && (typeof display !== 'string' ||
+          (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(display.trim()) && display !== expected)))) {
+        throw new CdpPageError('IDENTITY_MISMATCH');
+      }
+      continue;
+    }
     const values = [cell?.ValueStr, cell?.Value].filter(value => value != null);
     if (!values.length || values.some(value => value !== expected)) throw new CdpPageError('IDENTITY_MISMATCH');
   }
@@ -717,7 +751,7 @@ const roi2WhiteList = ['inSmartInstallmentWhiteList', 'isHitLiveCofundedAdWhiteL
 
 async function roi2Publication(page: PageProbe, scope: Scope, reportName: string, surface: Surface) {
   const data = scopedData(await request(page, 'latest', scope.advertiserId, undefined,
-    { [surface === 'product' ? 'business_report_name' : 'business_report_name[]']: reportName }, surface), scope);
+    { business_report_name: reportName }, surface), scope);
   const matches = entries(data.results).map(object).filter(row => row?.businessReportName === reportName);
   if (matches.length > 1) throw new CdpPageError('PAGE_READ_FAILED');
   if (matches[0]) verifyScope(matches[0], scope);

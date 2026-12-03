@@ -26,8 +26,8 @@ export const wxtEntityReportRowFields = {
 
 export const wxtPagedReportInputFields = {
   ...wxtGetAccountSchema,
-  startDate: wxtReportDate.optional().describe('开始日期，默认同步结束日期或万相台标签本地今天'),
-  endDate: wxtReportDate.optional().describe('结束日期，默认同步开始日期或万相台标签本地今天'),
+  startDate: wxtReportDate.optional().describe('开始日期，默认同步结束日期或万相台会话所在时区的今天'),
+  endDate: wxtReportDate.optional().describe('结束日期，默认同步开始日期或万相台会话所在时区的今天'),
   offset: z.int().nonnegative().optional(),
   expected_identity: wxtExpectedIdentitySchema.optional().describe('续页使用上一页返回的 account_id 与 member_id'),
   expected_mode: mode.optional().describe('续页使用上一页返回的 mode，避免跨过午夜后混用实时和结算口径'),
@@ -35,8 +35,8 @@ export const wxtPagedReportInputFields = {
 
 type WxtPagedReportArgs = z.infer<z.ZodObject<typeof wxtPagedReportInputFields>>;
 
-export function hasWxtReportContinuation({ tab_id, startDate, endDate, expected_identity, expected_mode }: WxtPagedReportArgs) {
-  return [tab_id, startDate, endDate, expected_identity, expected_mode].every(value => value !== undefined);
+export function hasWxtReportContinuation({ startDate, endDate, expected_identity, expected_mode }: WxtPagedReportArgs) {
+  return [startDate, endDate, expected_identity, expected_mode].every(value => value !== undefined);
 }
 
 export function wxtEntityPageInput(defaultScene: SceneKey, entity: string) {
@@ -46,9 +46,9 @@ export function wxtEntityPageInput(defaultScene: SceneKey, entity: string) {
     campaign_id: wxtEntityIdSchema.describe('推广计划 ID'),
     adgroup_id: wxtEntityIdSchema.optional().describe('推广单元 ID，省略时查该计划下的' + entity),
     offset: wxtPagedReportInputFields.offset
-      .describe('首页省略。续页传上一页的 next_offset，并显式传 tab_id、scene、startDate、endDate、expected_identity 和 expected_mode'),
+      .describe('首页省略。续页传上一页的 next_offset，并显式传 scene、startDate、endDate、expected_identity 和 expected_mode'),
   }).refine(args => !args.offset || (args.scene !== undefined && hasWxtReportContinuation(args)), {
-    path: ['offset'], message: '续页须同时提供 tab_id、scene、startDate、endDate、expected_identity 和 expected_mode',
+    path: ['offset'], message: '续页须同时提供 scene、startDate、endDate、expected_identity 和 expected_mode',
   });
 }
 

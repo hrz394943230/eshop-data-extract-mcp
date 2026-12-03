@@ -10,13 +10,14 @@ import { TaobaoError } from '../taobao/api/errors.js';
 // 按 vitest 规范：先 vi.mock，再 await import 被测模块
 const runtimeEvaluate = vi.fn();
 const getCookies = vi.fn();
+const verifyIdentity = vi.fn();
 vi.mock('./session.js', () => ({
   ensureWorkerTab: async () => ({
     client: {
       Runtime: { evaluate: runtimeEvaluate },
       Network: { getCookies },
     },
-    targetId: 'fake',
+    targetId: 'fake', verifyIdentity,
   }),
   disposeWorkerTab: async () => {},
 }));
@@ -31,6 +32,7 @@ function mockMtopEvalResult(raw: { ret?: string[]; data?: unknown }) {
 
 beforeEach(() => {
   runtimeEvaluate.mockReset();
+  verifyIdentity.mockReset().mockResolvedValue(undefined);
   getCookies.mockReset().mockResolvedValue({ cookies: [] });
 });
 
@@ -195,4 +197,24 @@ describe('callMtop', () => {
       expect((e as TaobaoError).message).toContain('lib.mtop 请求超时');
     }
   });
+});
+
+ it('接口响应期间买家身份改变时拒绝返回业务数据', async () => {
+   const { CdpPageError } = await import('../cdp/page-errors.js');
+   mockMtopEvalResult({ ret: ['SUCCESS'], data: { title: '新买家数据' } });
+   verifyIdentity.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new CdpPageError('IDENTITY_MISMATCH'));
+   await expect(callMtop('mtop.any', '1.0', {})).rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' });
+   expect(verifyIdentity).toHaveBeenCalledTimes(2);
+ });
+
+it('可降级的接口错误不能掩盖读取期间的买家身份变化', async () => {
+  const { CdpPageError } = await import('../cdp/page-errors.js');
+  mockMtopEvalResult({ ret: ['FAIL_SYS_TRAFFIC'] });
+  verifyIdentity.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new CdpPageError('IDENTITY_MISMATCH'));
+  await expect(callMtop('mtop.any', '1.0', {})).rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' });
+});
+it('人工验证返回后不追加身份请求', async () => {
+  mockMtopEvalResult({ ret: ['USER_VALIDATE'] });
+  await expect(callMtop('mtop.any', '1.0', {})).rejects.toMatchObject({ code: 'PLATFORM_VERIFICATION' });
+  expect(verifyIdentity).toHaveBeenCalledOnce();
 });

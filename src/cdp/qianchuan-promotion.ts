@@ -2,7 +2,7 @@ import { CdpPageError } from './page-errors.js';
 import type { PageProbe } from './page-session.js';
 import {
   condition, dimensionId, entries, hasComparisonMetricValue, metricConfiguration, object, readComparisonMetrics,
-  qianchuanCalendarTime as bucketTime, qianchuanDetailHour as detailHour,
+  qianchuanCalendarTime, qianchuanDetailHour as detailHour,
   readMetrics, readTimeCell, reportDisplay, request, requestStats, roi2DimensionsText, rowCount, scopedData, unpackRow,
 } from './qianchuan-material.js';
 import type { Clean, RecordValue, Scope } from './qianchuan-material.js';
@@ -28,6 +28,15 @@ type PlanEffectArgs = PlanArgs & {
 const dayMs = 86_400_000;
 const timezone = 'Asia/Shanghai' as const;
 const isoDay = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10);
+
+/** V2 calendar dimensions carry epoch milliseconds in Value and a date label in ValueStr. */
+export function promotionBucketTime(value: string | null, hourly: boolean) {
+  const calendar = qianchuanCalendarTime(value, hourly);
+  if (calendar || !/^\d{13}$/.test(value ?? '')) return calendar;
+  const date = new Date(Number(value) + 8 * 3_600_000);
+  if (!Number.isFinite(date.getTime()) || date.getUTCMinutes() || date.getUTCSeconds() || date.getUTCMilliseconds() || (!hourly && date.getUTCHours())) return null;
+  return hourly ? date.toISOString().slice(0, 16).replace('T', ' ') : isoDay(date.getTime());
+}
 
 function promotionWindow(args: Dates) {
   const now = Date.now() + 8 * 3_600_000;
@@ -100,15 +109,22 @@ function effectFilterParams(flags: RecordValue, goal: Goal, partition: Partition
 
 const promotionSources = { effect: 'overview_effect', plan: 'filter_plan', detail: 'table_detail-ad' } as const;
 type PromotionKind = keyof typeof promotionSources;
-function promotionSource(kind: PromotionKind, module: string, dataset?: string) {
+async function promotionSource(page: PageProbe, kind: PromotionKind, module: string, dataset?: string) {
+  const path = await page.evaluate('location.pathname');
+  if (path === '/dataV2/overall-promotion' || path === '/dataV2/overall-promotion/') {
+    if (kind === 'plan') return 'overall-product-ad-plans';
+    return dataset ? kind === 'effect' ? 'overall-effect-data' : 'overall-detail-table' : undefined;
+  }
+  if (path !== pagePath && path !== pagePath + '/') throw new CdpPageError('PAGE_UNSUPPORTED');
   const prefix = promotionSources[kind];
   return `${prefix}_${module}_${dataset ? `data_${dataset}` : 'config'}_${pagePath}`;
 }
 
 async function promotionConfig(page: PageProbe, scope: Scope, clean: Clean, kind: PromotionKind, module: string,
   params: Record<string, string[]>) {
+  const source = await promotionSource(page, kind, module);
   const response = await request(page, 'config', scope.advertiserId, { ModuleId: module, FilterParams: params },
-    { reqFrom: promotionSource(kind, module) }, 'promotion');
+    source ? { reqFrom: source } : {}, 'promotion');
   const data = scopedData(response, scope);
   const { candidates, dataset } = metricConfiguration(data, { module }, clean,
     { selectedOnly: kind !== 'plan', useFrozen: true, authoritative: true });
@@ -186,12 +202,12 @@ export async function readQianchuanPromotionEffect(page: PageProbe, scope: Scope
       condition('adlab_mode_fork', '1'), condition('adlab_scene_fork', '1'), condition('fill_stat_time', 'on'),
       condition('marketing_goal', goal), ...(data_scope === 'all' ? [] : [condition('is_overall_roi', data_scope === 'overall' ? '1' : '0')]),
     ] }, ComparisonParams: dates.comparison, refer: `ecp,${frame},${module}`,
-  }, promotionSource('effect', module, dataset), 'promotion', verifyEffectScope);
+  }, await promotionSource(page, 'effect', module, dataset), 'promotion', verifyEffectScope);
   const buckets = new Set<string>();
   const points = rows.flatMap(raw => {
     const { row, dimensions, metrics } = unpackRow(raw, scope);
     verifyEffectScope(row, dimensions);
-    const time = readTimeCell(dimensions[timeDimension], clean, value => bucketTime(value, granularity === 'hour'));
+    const time = readTimeCell(dimensions[timeDimension], clean, value => promotionBucketTime(value, granularity === 'hour'));
     const date = time.slice(0, 10);
     if (date < dates.start_date || date > dates.end_date || buckets.has(time)) throw new CdpPageError('PAGE_CHANGED');
     buckets.add(time);
@@ -233,7 +249,7 @@ export async function readQianchuanPromotionPlans(page: PageProbe, scope: Scope,
       ...(args.anchor_id ? [condition('anchor_id', args.anchor_id)] : []),
       ...(args.product_id ? [condition('qianchuan_product_id', args.product_id)] : []), condition('ecp_app_id', '1'),
     ] }, OrderBy: [{ Field: metric.code, Type: 2 }], PageParams: pagination, refer: planRefer,
-  }, promotionSource('plan', planModule, dataset), 'promotion', verifyPlanScope);
+  }, await promotionSource(page, 'plan', planModule, dataset), 'promotion', verifyPlanScope);
   const total = stats.TotalCount == null && rows.length === 0 ? 0 : rowCount(stats.TotalCount);
   if (total === null || rows.length !== Math.min(pageSize, Math.max(0, total - offset))) throw new CdpPageError('PAGE_READ_FAILED');
   const planIds = new Set<string>();
@@ -313,7 +329,7 @@ export async function readQianchuanPromotionPlanEffects(page: PageProbe, scope: 
       ...(args.keyword ? [condition('ad_name', args.keyword)] : []),
     ] }, ...(sort_metric && { OrderBy: [{ Field: sort_metric, Type: sort_order === 'asc' ? 1 : 2 }] }),
     PageParams: pagination, refer: `ecp,${frame},${module}`,
-  }, promotionSource('detail', module, dataset), 'promotion', verifyDetailScope);
+  }, await promotionSource(page, 'detail', module, dataset), 'promotion', verifyDetailScope);
   const total_count = stats.TotalCount == null && rows.length === 0 ? 0 : rowCount(stats.TotalCount);
   if (total_count === null || rows.length !== Math.min(pageSize, Math.max(0, total_count - offset))) {
     throw new CdpPageError('PAGE_READ_FAILED');
@@ -336,7 +352,7 @@ export async function readQianchuanPromotionPlanEffects(page: PageProbe, scope: 
     const days = childRows.map(dayRow => {
       const day = unpackRow(dayRow, scope);
       verifyChild(day);
-      const date = readTimeCell(day.dimensions.stat_time_day, clean, value => bucketTime(value, false));
+      const date = readTimeCell(day.dimensions.stat_time_day, clean, value => promotionBucketTime(value, false));
       if (date < dates.start_date || date > dates.end_date || daysSeen.has(date)) throw new CdpPageError('PAGE_CHANGED');
       daysSeen.add(date);
       const hourRows = entries(day.row.Rows);
@@ -348,7 +364,7 @@ export async function readQianchuanPromotionPlanEffects(page: PageProbe, scope: 
         const time = readTimeCell(hour.dimensions.range_stat_time_hour, clean, value => detailHour(value, date));
         if (time.slice(0, 10) !== date || hoursSeen.has(time) || entries(hour.row.Rows).length) throw new CdpPageError('PAGE_CHANGED');
         if (Object.hasOwn(hour.dimensions, 'stat_time_day') &&
-            readTimeCell(hour.dimensions.stat_time_day, clean, value => bucketTime(value, false)) !== date) {
+            readTimeCell(hour.dimensions.stat_time_day, clean, value => promotionBucketTime(value, false)) !== date) {
           throw new CdpPageError('PAGE_CHANGED');
         }
         hoursSeen.add(time);

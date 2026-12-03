@@ -7,9 +7,9 @@ import { sycmTrendLimit } from '../cdp/sycm-native.js';
 import type { SycmMarketStore } from '../cdp/sycm-market.js';
 import { readSycmLossItems, readSycmLossTargets, readSycmMonitoredShops, readSycmRivalActivity, readSycmRivalMetrics,
   readSycmRivalPerformance, readSycmRivalTopItems, readSycmRivalTrend, sycmRivalMetrics, type SycmRivalMetric } from '../cdp/sycm-rivals.js';
-import { withRegisteredMerchantPage } from '../cookie/manager.js';
+import { withRegisteredMerchantSession } from '../cookie/manager.js';
 import { getPlatform } from '../cookie/platform-registry.js';
-import { requireMerchantCookieScope } from '../cookie/platforms/merchant-report.js';
+import { requireMerchantSessionIdentity } from '../cookie/platforms/merchant-report.js';
 import { pageToolResponse } from './browser-page.js';
 import { day, dailyInput, fieldValue, identity, idSchema, listFields, listStatus, marketPageOutput, pageInput,
   pageLimit, pageNumber, periodInput, safeValue, windowFields, windowOutput } from './sycm-native.js';
@@ -58,11 +58,11 @@ const lossTargetsOutput = rivalWindow.extend({ period: z.literal('day'), main_ca
 type MarketSession = { page: PageProbe; tabId: string; store: SycmMarketStore; text: (value: string) => string; checkCookies: () => Promise<void> };
 
 function readInSycm<T extends Record<string, unknown>>(tabId: string | undefined, read: (session: MarketSession) => Promise<T>) {
-  return pageToolResponse(() => withRegisteredMerchantPage('sycm', tabId, async (page, selectedTab, identity, stored) => {
+  return pageToolResponse(() => withRegisteredMerchantSession('sycm', tabId, async (page, selectedTab, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
     const store = { ...identity, storeId: identity.storeId };
-    const { text } = createReportSanitizer(stored.cookies);
-    const checkCookies = () => requireMerchantCookieScope(getPlatform('sycm'), page, selectedTab, identity, stored);
+    const { text } = createReportSanitizer(stored.redactionCookies);
+    const checkCookies = () => requireMerchantSessionIdentity(getPlatform('sycm'), page, selectedTab, identity, stored);
     return read({ page, tabId: selectedTab, store, text, checkCookies });
   }));
 }

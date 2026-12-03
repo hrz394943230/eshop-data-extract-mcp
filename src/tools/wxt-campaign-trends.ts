@@ -18,7 +18,7 @@ const trendInput = z.strictObject({
 
 export const wxtTrendTopicsInput = trendInput.extend({ offset, expected_mode }).refine(
   args => !args.offset || hasWxtReportContinuation(args),
-  { path: ['offset'], message: '续页须同时提供 tab_id、startDate、endDate、expected_identity 和 expected_mode' },
+  { path: ['offset'], message: '续页须同时提供 startDate、endDate、expected_identity 和 expected_mode' },
 );
 export const wxtTrendKeywordsInput = trendInput;
 

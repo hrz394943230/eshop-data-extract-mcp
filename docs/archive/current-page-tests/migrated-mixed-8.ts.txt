@@ -1,0 +1,311 @@
+  it('数据银行商品自助分析按显式条件查询并核对已打开的报告', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-commodity-report-account';
+    const brand = '80524';
+    const name = '商品集双11&复盘+';
+    const secret = 'fixture-commodity-csrf';
+    const cookie = 'fixture-commodity-path-cookie';
+    const record = { reportId: '9007199254740997', reportName: name, itemId: '9007199254740999', itemName: '新品套组',
+      itemType: 'ItemSet', cycle: 1, reportStatus: 'TRACKING_STOPPED', startDate: 20261101, endDate: 20261130,
+      gmtCreate: '2026-10-31T18:20:00Z', statusLastModifiedTime: '2026-11-29T18:00:00Z',
+      isPrePay: 1, cycleCallbackDates: ['20261128', '20261102', '20261118'], brandId: brand };
+    const sameName = { ...record, reportId: '70001', itemId: '70003', itemName: '另一个商品集' };
+    const fixed = { ...record, reportId: '70003', itemId: '70005', reportName: '单品指定时段', itemName: '商品',
+      itemType: 'Item', cycle: 0, reportStatus: 'SUCCESS', startDate: 20261105, endDate: 20261120,
+      statusLastModifiedTime: 0, isPrePay: 0, cycleCallbackDates: [] };
+    const fixedSet = { ...fixed, reportId: '70007', itemId: '70009', reportName: '商品集指定时段', itemName: '往期商品集', itemType: 'ItemSet' };
+    const firstPage = Array.from({ length: 10 }, (_, index) => ({ ...sameName, reportId: String(70001 + index) }));
+    const requested: Array<Record<string, string>> = [];
+    let duringRead = '';
+    let pauseReportFetch = false;
+    let pausedRequest: string | undefined;
+    let responseCode = 200;
+    let holdReportAfterPageMutation = false;
+    let malformedErrorBody = false;
+    let reply: (query: Record<string, string>) => unknown = query => ({ errCode: 0, data: { page: query.pageIndex, total: 11,
+      list: query.pageIndex === '1' ? firstPage : query.pageIndex === '2' ? [record] : [] } });
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-commodity-report-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-commodity-report') }, stderr: 'ignore',
+    });
+    const list = (args: Record<string, string | number> = {}) => client.callTool({
+      name: 'taobao_databank_list_commodity_analysis_reports', arguments: { tab_id: target.id, ...args },
+    });
+    const detail = () => client.callTool({ name: 'taobao_databank_read_current_commodity_analysis_report', arguments: {} });
+    const members = (args: Record<string, number> = {}) => client.callTool({
+      name: 'taobao_databank_list_current_commodity_report_items', arguments: args,
+    });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const html = `<!doctype html><meta charset="utf-8"><meta name="_csrf" token="${secret}"><main></main><script>
+      window.baseConfig = { nick: '${account}', currentBrandId: '${brand}' };
+      window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: '${account}' } }) } };
+      const report = ${JSON.stringify(record)};
+      const fixed = ${JSON.stringify(fixed)};
+      const fixedSet = ${JSON.stringify(fixedSet)};
+      const mount = document.querySelector('main');
+      const roots = new WeakMap();
+      const commit = (node, props, state) => {
+        const root = roots.get(node) || { stateNode: {} };
+        roots.set(node, root);
+        const owner = { return: root, memoizedProps: props, memoizedState: state };
+        const host = { stateNode: node, return: owner, memoizedProps: {} };
+        owner.child = host;
+        root.stateNode.current = { child: owner };
+        node.__reactFiber$fixture ??= host;
+      };
+      window.showCommodityList = () => {
+        mount.innerHTML = '<div class="report-container"><div class="content-title">分析报告</div><div class="main-content">' +
+          '<input value="未提交的草稿"><table><thead><tr><th>报告名称</th></tr></thead><tbody></tbody></table></div></div>';
+        commit(mount.firstElementChild, { tableInfo: { list: [], total: 0, loading: false } },
+          { showDetail: false, searchKey: '未提交的草稿', currentPage: 1 });
+      };
+      window.showCommodityDetail = (mode = 'nd', crowd = 'strategy|online', date = '20261102', once = false) => {
+        if (!mount.querySelector('.commodity-report-detail')) mount.innerHTML = '<div class="commodity-report-detail">' +
+          '<div class="report-header"><span class="header-title"><span>|</span><span>报告详情</span>' +
+          '<span>【${name}】含预购行为</span></span></div><div class="second-header"></div>' +
+          '<div class="main-report" style="height:110px;overflow-y:auto"></div></div>';
+        const root = mount.firstElementChild;
+        const selected = once === 'set' ? fixedSet : once ? fixed : report;
+        const itemSet = selected.itemType === 'ItemSet';
+        const end = once ? String(selected.endDate) : '20261128';
+        root.querySelector('.header-title').lastElementChild.textContent =
+          '【' + selected.reportName + '】' + (selected.isPrePay ? '含' : '不含') + '预购行为';
+        const bar = root.querySelector('.second-header');
+        if (mode === '1d') {
+          bar.innerHTML = '<div data-glog-id="commodityAnalysisReportDetail_datePicker"><input></div>';
+          bar.querySelector('input').value = date;
+        } else {
+          const format = day => day.slice(0, 4) + '.' + day.slice(4, 6) + '.' + day.slice(6);
+          bar.innerHTML = '<span><span>' + format(date) + '</span> 至 <span>' + format(end) + '</span></span>';
+        }
+        const header = root.querySelector('.main-report');
+        header.innerHTML = itemSet ? '<div class="report-deail-top"><div class="first-info">' +
+          '<a href="/#/customItem?id=' + selected.itemId + '&status=detail">' + selected.itemName +
+          '</a></div><div class="second-info"><span class="item-count"><span>5个</span></span></div></div>' +
+          '<div style="height:600px"></div>' : '';
+        commit(root, { reportInfo: { reportInfo: selected } }, { reportId: selected.reportId, reportName: selected.reportName,
+          reportType: selected.cycle, singleOrSet: itemSet ? 2 : 1, dateType: mode, startDate: date, endDate: end, crowdId: crowd,
+          crowdType: crowd === 'all' ? 'all' : crowd.startsWith('custom|') ? 'custom' : 'strategy', industrySelect: once ? '-999' : '1,2',
+          itemInfo: itemSet ? { id: selected.itemId, ItemName: selected.itemName, count: 5 } : undefined });
+      };
+      window.showCommodityList();</script>`;
+    try {
+      await page.Page.enable();
+      await page.Emulation.setTimezoneOverride({ timezoneId: 'Asia/Shanghai' });
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'commodity-session', value: 'fixture-commodity-session', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'commodity-path-session', value: cookie, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && url.pathname === '/api/paasapi' && request.method === 'GET' &&
+          request.headers['x-custom-router'] === 'databank-commodityAnalysisReport') {
+          const query = Object.fromEntries(url.searchParams);
+          requested.push(query);
+          if (pauseReportFetch) {
+            pausedRequest = requestId;
+            return;
+          }
+          if (duringRead) await evaluate(duringRead);
+          if (holdReportAfterPageMutation) return;
+          await page.Fetch.fulfillRequest({ requestId, responseCode,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' },
+              ...(malformedErrorBody ? [{ name: 'Content-Encoding', value: 'gzip' }] : [])],
+            body: Buffer.from(malformedErrorBody ? '<non-JSON error>' : JSON.stringify(reply(query))).toString('base64') });
+        } else await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/commodityAnalysisReport` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await list())).toBe('SESSION_REQUIRED');
+      expect(requested).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: account });
+      const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
+      const row = { report_id: record.reportId, report_name: name, item_id: record.itemId, item_name: '新品套组', item_type: 'ItemSet',
+        analysis_start_date: '2026-11-01', analysis_end_date: '2026-11-30', created_date: '2026-11-01', updated_date: '2026-11-30',
+        cycle: 'CYCLE', report_status: 'TRACKING_STOPPED', can_view: true };
+      const filters = { page: 2, item_type: 'ItemSet', cycle: 'CYCLE', report_status: 'TRACKING_STOPPED', keyword: '带& + #的查询',
+        search_by: 'Item', sort_by: 'MODIFIED_TIME', sort_direction: 'ASC' };
+      expect((await list(filters)).structuredContent).toEqual({ ...identity, ...filters, page_size: 10, status: 'results',
+        total_count: 11, has_more: false, rows: [row] });
+      expect(requested).toEqual([{ path: '/api/item/report/list', pageIndex: '2', pageSize: '10', itemType: 'ItemSet',
+        cycle: 'CYCLE', status: 'TRACKING_STOPPED', fuzzyName: filters.keyword, fuzzyType: 'Item', orderColumn: 'MODIFIED_TIME', orderType: 'ASC' }]);
+      const defaults = await list();
+      expect(defaults.structuredContent).toMatchObject({ ...identity, page: 1, keyword: null, search_by: null,
+        sort_by: 'CREATE_TIME', sort_direction: 'DESC', total_count: 11, has_more: true });
+      expect(requested.at(-1)).toEqual({ path: '/api/item/report/list', pageIndex: '1', pageSize: '10', orderColumn: 'CREATE_TIME', orderType: 'DESC' });
+      expect((await list({ page: 3 })).structuredContent).toMatchObject({ ...identity, page: 3, status: 'empty', total_count: 11, has_more: false, rows: [] });
+      const catalogReply = reply;
+      responseCode = 403;
+      reply = () => ({ errCode: 1, errMsg: 'captcha' });
+      duringRead = `document.querySelector('meta[name="_csrf"]').setAttribute('token', 'changed-commodity-csrf'); void 0`;
+      expect(resultCode(await list())).toBe('PLATFORM_VERIFICATION');
+      duringRead = '';
+      responseCode = 200;
+      reply = catalogReply;
+      await evaluate(`document.querySelector('meta[name="_csrf"]').setAttribute('token', '${secret}'); void 0`);
+      await evaluate('window.showCommodityDetail(); void 0');
+      const expected = { ...identity, status: 'results', report: { ...row, analysis_mode: 'cumulative',
+        selected_start_date: '2026-11-02', selected_end_date: '2026-11-28', includes_presale: true, crowd_type: 'strategy',
+        crowd_id: 'online', industry_scope: '1,2' } };
+      expect((await detail()).structuredContent).toEqual(expected);
+      const nativeQuery = { path: '/api/item/report/list', pageSize: '10', fuzzyName: name, fuzzyType: 'Report',
+        orderColumn: 'CREATE_TIME', orderType: 'DESC' };
+      expect(requested.slice(-2)).toEqual([{ ...nativeQuery, pageIndex: '1' }, { ...nativeQuery, pageIndex: '2' }]);
+      duringRead = `window.showCommodityDetail("1d", "custom|${secret}", "20261118"); void 0`;
+      const unrecognized = { ...identity, status: 'unrecognized', report: null };
+      expect((await detail()).structuredContent).toEqual(unrecognized);
+      duringRead = '';
+      const singleDay = await detail();
+      expect(singleDay.structuredContent).toEqual({ ...expected, report: { ...expected.report, analysis_mode: 'single_day',
+        selected_start_date: '2026-11-18', selected_end_date: '2026-11-18', crowd_type: 'custom', crowd_id: null } });
+      expect(JSON.stringify(singleDay)).not.toContain(secret);
+      const [first, longId, missing, last] = ['60001', '9007199254741055', '60004', '60005'];
+      const productUrl = (id: string) => `https://item.taobao.com/item.htm?id=${id}`;
+      const memberPath = '/api/item/report/itemList';
+      const dimensionPath = '/api/dimension/listChildDimension';
+      const memberQuery = { path: memberPath, cycle: '1', reportId: record.reportId, itemId: record.itemId, ds: '20261128' };
+      const visibleMembers = { ...identity, status: 'results', report_id: record.reportId, item_set_id: record.itemId,
+        item_set_name: record.itemName, cycle: 'CYCLE', snapshot_date: '2026-11-28', item_set_count: 5, total_count: 4 };
+      const memberIds = [first, longId, missing, last];
+      let dimensionRows = [
+        { id: last, name: cookie, brandId: brand, extraProp: { pictUrl: `https://img.alicdn.com/${cookie}.png` } },
+        { id: longId, name: '长编号商品', brandId: brand, extraProp: { pictUrl: `//img.alicdn.com/product.png?csrf=${secret}#preview` } },
+      ];
+      const trackedReply = (query: Record<string, string>) => {
+        if (query.path === memberPath) return { errCode: 0, data: memberIds };
+        if (query.path === dimensionPath) return { errCode: 0, data: dimensionRows };
+        return catalogReply(query);
+      };
+      reply = trackedReply;
+      const memberStart = requested.length;
+      duringRead = "document.querySelector('.main-report').scrollTop = 300; void 0";
+      const listed = await members({ offset: 1, limit: 3 });
+      duringRead = '';
+      expect(listed.structuredContent).toEqual({ ...visibleMembers, offset: 1, limit: 3, has_more: false, rows: [
+        { item_id: longId, item_name: '长编号商品', item_url: productUrl(longId), image_url: 'https://img.alicdn.com/product.png', details_available: true },
+        { item_id: missing, item_name: null, item_url: productUrl(missing), image_url: null, details_available: false },
+        { item_id: last, item_name: null, item_url: productUrl(last), image_url: null, details_available: true },
+      ] });
+      expect(JSON.stringify(listed)).not.toContain(cookie);
+      expect(JSON.stringify(listed)).not.toContain(secret);
+      expect(requested.slice(memberStart)).toEqual([{ ...nativeQuery, pageIndex: '1' }, { ...nativeQuery, pageIndex: '2' },
+        memberQuery, { path: dimensionPath, type: 'ITEM', id: '', childIds: [longId, missing, last].join(','), pageNum: '1', pageSize: '1000' }]);
+      expect((await evaluate("document.querySelector('.main-report').scrollTop")).result.value).toBe(300);
+      dimensionRows = [];
+      expect((await members({ limit: 1 })).structuredContent).toEqual({ ...visibleMembers, offset: 0, limit: 1, has_more: true, rows: [
+        { item_id: first, item_name: null, item_url: productUrl(first), image_url: null, details_available: false },
+      ] });
+      expect((await members({ offset: 4 })).structuredContent)
+        .toEqual({ ...visibleMembers, offset: 4, limit: 50, status: 'empty', has_more: false, rows: [] });
+      expect(requested.at(-1)).toEqual(memberQuery);
+      dimensionRows = [{ id: longId, name: '其他品牌商品', brandId: '80525', extraProp: { pictUrl: '' } }];
+      expect(resultCode(await members({ offset: 1, limit: 1 }))).toBe('PAGE_READ_FAILED');
+      reply = query => query.path === memberPath ? { errCode: 477001000110 } : trackedReply(query);
+      expect(resultCode(await members())).toBe('PERMISSION_DENIED');
+      expect(requested.at(-1)).toEqual(memberQuery);
+      reply = query => query.path === memberPath ? { errCode: 1, errMsg: 'CAPTCHA' } : trackedReply(query);
+      expect(resultCode(await members())).toBe('PLATFORM_VERIFICATION');
+      expect(requested.at(-1)).toEqual(memberQuery);
+      await evaluate('window.showCommodityDetail("nd", "all", "20261105", "set"); void 0');
+      reply = query => query.path === memberPath ? { errCode: 0, data: [] } :
+        { errCode: 0, data: { page: query.pageIndex, total: 1, list: [fixedSet] } };
+      expect((await members()).structuredContent).toEqual({ ...visibleMembers, report_id: fixedSet.reportId, item_set_id: fixedSet.itemId,
+        item_set_name: fixedSet.itemName, cycle: 'ONCE', snapshot_date: null, total_count: 0, status: 'empty',
+        offset: 0, limit: 50, has_more: false, rows: [] });
+      expect(requested.at(-1)).toEqual({ path: memberPath, cycle: '0', reportId: fixedSet.reportId, itemId: fixedSet.itemId });
+      await evaluate('window.showCommodityDetail("nd", "all", "20261105", true); void 0');
+      const beforeSingleItem = requested.length;
+      expect((await members()).structuredContent).toEqual({ ...visibleMembers, status: 'unrecognized', report_id: null, item_set_id: null,
+        item_set_name: null, cycle: null, snapshot_date: null, item_set_count: null, total_count: null,
+        offset: 0, limit: 50, has_more: null, rows: [] });
+      expect(requested).toHaveLength(beforeSingleItem);
+      await evaluate(`window.showCommodityDetail("1d", "custom|${secret}", "20261118"); void 0`);
+      reply = catalogReply;
+      const beforeDeadline = requested.length;
+      duringRead = "Object.defineProperty(performance, 'now', { configurable: true, value: () => 1e12 }); void 0";
+      expect(resultCode(await detail())).toBe('PAGE_READ_FAILED');
+      expect(requested).toHaveLength(beforeDeadline + 1);
+      duringRead = '';
+      await evaluate('delete performance.now; void 0');
+      await evaluate(`window.commodityAbortTimeout = AbortSignal.timeout;
+        AbortSignal.timeout = ms => window.commodityAbortTimeout(Math.min(ms, 75)); void 0`);
+      const beforeAbort = requested.length;
+      pauseReportFetch = true;
+      expect(resultCode(await detail())).toBe('PAGE_READ_FAILED');
+      expect(requested).toHaveLength(beforeAbort + 1);
+      pauseReportFetch = false;
+      if (pausedRequest) await page.Fetch.failRequest({ requestId: pausedRequest, errorReason: 'Aborted' }).catch(() => {});
+      await evaluate('AbortSignal.timeout = window.commodityAbortTimeout; delete window.commodityAbortTimeout; void 0');
+      reply = query => ({ errCode: 0, data: { page: query.pageIndex, total: 1, list: [{ ...record, brandId: '80525' }] } });
+      expect((await detail()).structuredContent).toEqual(unrecognized);
+      reply = query => ({ errCode: 0, data: { page: query.pageIndex, total: 1, list: [fixed] } });
+      await evaluate('window.showCommodityDetail("nd", "all", "20261105", true); void 0');
+      expect((await detail()).structuredContent).toEqual({ ...expected, report: { ...expected.report, report_id: fixed.reportId,
+        report_name: fixed.reportName, item_id: fixed.itemId, item_type: 'Item', item_name: fixed.itemName, cycle: 'ONCE',
+        report_status: 'SUCCESS', analysis_start_date: '2026-11-05', analysis_end_date: '2026-11-20',
+        selected_start_date: '2026-11-05', selected_end_date: '2026-11-20', updated_date: null, includes_presale: false,
+        crowd_type: 'all', crowd_id: null, industry_scope: null } });
+      const beforeReplyVerify = requested.length;
+      reply = () => ({ errCode: 1, errMsg: 'CAPTCHA' });
+      duringRead = 'window.showCommodityDetail("1d", "all", "20261115", true); void 0';
+      expect(resultCode(await detail())).toBe('PLATFORM_VERIFICATION');
+      expect(requested).toHaveLength(beforeReplyVerify + 1);
+      duringRead = '';
+      const originalRoute = `location.hash = '#/commodityAnalysisReport'; void 0`;
+      const navigateAway = `location.hash = '#/commodityAssetsList'; void 0`;
+      duringRead = navigateAway;
+      expect(resultCode(await detail())).toBe('PLATFORM_VERIFICATION');
+      await evaluate(originalRoute);
+      reply = query => ({ errCode: 0, data: { page: query.pageIndex, total: 1, list: [fixed] } });
+      expect(resultCode(await detail())).toBe('PAGE_CHANGED');
+      duringRead = '';
+      await evaluate(originalRoute);
+      const beforeFailureVerify = requested.length;
+      holdReportAfterPageMutation = true;
+      duringRead = `document.body.insertAdjacentHTML('beforeend', '<div role="alertdialog">请完成安全验证</div>'); void 0`;
+      expect(resultCode(await detail())).toBe('PLATFORM_VERIFICATION');
+      expect(requested).toHaveLength(beforeFailureVerify + 1);
+      holdReportAfterPageMutation = false;
+      duringRead = '';
+      await evaluate(`document.querySelector('[role="alertdialog"]').remove(); void 0`);
+      responseCode = 403;
+      malformedErrorBody = true;
+      expect(resultCode(await detail())).toBe('PERMISSION_DENIED');
+      responseCode = 200;
+      malformedErrorBody = false;
+      await evaluate(`window.commodityFetch = window.fetch;
+        window.commodityAbortTimeout = AbortSignal.timeout;
+        AbortSignal.timeout = ms => window.commodityAbortTimeout(Math.min(ms, 75));
+        window.fetch = (url, options) => url.pathname === '/api/paasapi'
+          ? Promise.resolve(new Response(new ReadableStream({ start(controller) {
+            options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true });
+          } }), { status: 403 }))
+          : window.commodityFetch(url, options); void 0`);
+      expect(resultCode(await detail())).toBe('PERMISSION_DENIED');
+      await evaluate(`window.fetch = window.commodityFetch; delete window.commodityFetch;
+        AbortSignal.timeout = window.commodityAbortTimeout; delete window.commodityAbortTimeout; void 0`);
+      reply = () => ({ errCode: 477001000110 });
+      expect(resultCode(await detail())).toBe('PERMISSION_DENIED');
+      const beforeVerify = requested.length;
+      await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div role="alertdialog">请完成安全验证</div>'); void 0`);
+      expect(resultCode(await detail())).toBe('PLATFORM_VERIFICATION');
+      expect(requested).toHaveLength(beforeVerify);
+      await evaluate(`document.querySelector('[role="alertdialog"]').remove(); void 0`);
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'commodity-path-session', value: 'changed-commodity-path', secure: true });
+      expect(resultCode(await detail())).toBe('AUTH_EXPIRED');
+      expect(requested).toHaveLength(beforeVerify);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

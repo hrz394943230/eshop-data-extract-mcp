@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import lockfile from 'proper-lockfile';
 import { REQUEST_TIMEOUT } from '../config.js';
 import { cookieDir, cookiePath, ensureDir } from '../storage/paths.js';
-import { readAuthorizedPage, resolvePlatformTab, type PageIdentity, type PageProbe } from '../cdp/page-session.js';
+import { readAuthorizedPage, readManagedSessionPage, resolvePlatformTab, type PageDefinition, type PageIdentity, type PageProbe } from '../cdp/page-session.js';
 import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
@@ -214,16 +214,25 @@ export async function getValidCookie(
   const refreshMode = options.refresh ?? 'none';
   const platform = getPlatform(platformId);
   if (platform.merchantPage) {
-    return withRegisteredMerchantPage(platformId, undefined, async (_page, _tabId, _identity, stored) => stored);
+    // Adapters enter the managed API lifecycle only after defining trusted native
+    // execution routes; keep unported and out-of-scope adapters on their existing path.
+    if (!platform.apiEntryUrls?.length) {
+      return withRegisteredMerchantPage(platformId, undefined, async (_page, _tabId, _identity, stored) => stored);
+    }
+    // Credentials are an internal return value, never a business report to sanitize.
+    return withPlatformApiSession(platformId, platform.merchantPage, undefined, async (page, tabId, identity, stored) => {
+      const current = await readMerchantCookieScope(platform, page, tabId, identity);
+      if (!current.cookieString) throw new CdpPageError('AUTH_UNVERIFIED');
+      return { ...stored, ...current };
+    });
   }
   if (refreshMode === 'none' && platform.getReportPage && (platformId === 'wxt' || platformId === 'dmp')) {
     const registrations = options.reportRegistrations ?? await loadCookieSnapshots(platformId);
     if (!registrations.snapshots.length) throw new Error(`COOKIE_EXPIRED: 请使用 login（platform=taobao_tmall） 登录（平台: ${platformId}）`);
     const definition = await platform.getReportPage();
-    const selection = { tabId: await resolvePlatformTab(definition) };
     let checkedSnapshot: StoredCookie | null = null;
     try {
-      return await readAuthorizedPage(definition, selection, async (_, tabId, identity) => {
+      return await withPlatformApiSession(platformId, definition, undefined, async (_, tabId, identity) => {
         checkedSnapshot = await resolveAlimamaReportSnapshot(platformId, tabId, identity, registrations);
         if (!checkedSnapshot) throw new CdpPageError('AUTH_UNVERIFIED');
         return checkedSnapshot;
@@ -562,6 +571,82 @@ export async function refreshCookie(): Promise<RefreshResult> {
     platforms: platformStatuses,
     expiresHint: '',
   };
+}
+
+/** Select the registered business identity, not whichever tab currently has focus.
+ * An explicit tab remains a diagnostic override; normal calls use a controlled API context.
+ */
+export async function withPlatformApiSession<T>(
+  platformId: string, definition: PageDefinition, tabId: string | undefined,
+  read: (page: PageProbe, tabId: string, identity: PageIdentity, stored: StoredCookie) => Promise<T>,
+  acceptsPage?: (url: URL) => boolean,
+  workUrl?: URL,
+): Promise<T> {
+  const platform = getPlatform(platformId);
+  const { snapshots } = await loadCookieSnapshots(platformId);
+  const source = platform.merchantPage ? 'merchant_platform_login' : 'alimama_login';
+  const registered = snapshots.filter(snapshot => snapshot.authSource === source);
+  if (!registered.length) throw new CdpPageError('SESSION_REQUIRED');
+  const filtered = acceptsPage ? { ...definition, classify(url: URL) {
+    const state = definition.classify(url);
+    return state === 'supported' && !acceptsPage(url) ? undefined : state;
+  } } : definition;
+  if (tabId) return readAuthorizedPage(filtered, { tabId }, async (page, selectedTab, identity) => {
+    const origin = await page.evaluate('location.origin');
+    const stored = registered.find(snapshot => snapshot.accountId === identity.accountId &&
+      (!platform.merchantPage || snapshot.pageOrigin === origin));
+    if (!stored) throw new CdpPageError('IDENTITY_MISMATCH');
+    if (stored.storeId !== identity.storeId || stored.brandId !== identity.brandId ||
+        stored.masterAccountId !== identity.masterAccountId || stored.businessId !== identity.businessId ||
+        (stored.authorizationScope !== undefined && stored.authorizationScope !== identity.authorizationScope)) {
+      throw new CdpPageError('IDENTITY_MISMATCH');
+    }
+    return read(page, selectedTab, identity, stored);
+  });
+  const entries = (workUrl ? [workUrl] :
+    [...(platform.apiEntryUrls ?? []), ...(platform.loginEntry ? [platform.loginEntry.url] : [])].map(value => new URL(value)))
+    .filter(url => filtered.classify(url) === 'supported');
+  if (!entries.length) throw new CdpPageError('PAGE_UNSUPPORTED');
+  // A platform can contain independent identity namespaces (e.g. 抖店 and 飞鸽).
+  // Select within the adapter's destination origin before comparing native identities.
+  const stored = registered.find(snapshot => !platform.merchantPage || entries.some(entry => entry.origin === snapshot.pageOrigin));
+  if (!stored) throw new CdpPageError('SESSION_REQUIRED');
+  const route = entries.find(entry => !platform.merchantPage || entry.origin === stored.pageOrigin)!;
+  const entry = await (platform.apiEntryForIdentity?.(new URL(route.href), stored) ?? route);
+  if (entry.origin !== route.origin || filtered.classify(entry) !== 'supported') throw new CdpPageError('PAGE_UNSUPPORTED');
+  // An adapter-resolved protocol version must not silently switch before binding.
+  const resolved = platform.apiEntryForIdentity ? { ...filtered, classify(url: URL) {
+    const state = filtered.classify(url);
+    return state === 'supported' && url.pathname !== entry.pathname ? undefined : state;
+  } } : filtered;
+  return readManagedSessionPage(resolved, entry, stored, (page, selectedTab, identity) => read(page, selectedTab, identity, stored));
+}
+
+/** Current native credentials plus a separate set of values that must not escape in reports. */
+export type MerchantReportSession = StoredCookie & { redactionCookies: readonly CookieEntry[] };
+
+/** Native identity is authoritative; rotating browser cookies are captured around each API read. */
+export async function withRegisteredMerchantSession<T>(
+  platformId: string, tabId: string | undefined,
+  read: (page: PageProbe, tabId: string, identity: PageIdentity, stored: MerchantReportSession) => Promise<T>,
+  acceptsPage?: (url: URL) => boolean,
+  workUrl?: URL,
+): Promise<T> {
+  const platform = getPlatform(platformId);
+  if (!platform.merchantPage) throw new CdpPageError('PAGE_UNSUPPORTED');
+  return withPlatformApiSession(platformId, platform.merchantPage, tabId, async (page, selectedTab, identity, stored) => {
+    const before = await readMerchantCookieScope(platform, page, selectedTab, identity);
+    if (!before.cookieString) throw new CdpPageError('AUTH_UNVERIFIED');
+    // Historical credentials remain sensitive after native rotation. Keep them
+    // for report sanitizers only; cookieString and scope validation use the live snapshot.
+    const current = { ...stored, ...before, redactionCookies: [...(Array.isArray(stored.cookies) ? stored.cookies : []), ...before.cookies] };
+    const result = await read(page, selectedTab, identity, current);
+    const after = await readMerchantCookieScope(platform, page, selectedTab, identity);
+    const sanitizer = createReportSanitizer(after.cookies.filter(cookie => !before.cookies.some(previous =>
+      previous.name === cookie.name && previous.value === cookie.value && previous.domain === cookie.domain && previous.path === cookie.path)));
+    if (JSON.stringify(sanitizer.json(result)) !== JSON.stringify(result)) throw new CdpPageError('PAGE_READ_FAILED');
+    return result;
+  }, acceptsPage, workUrl);
 }
 
 /** Read the selected account's verified snapshot and confirm it around the page operation. */

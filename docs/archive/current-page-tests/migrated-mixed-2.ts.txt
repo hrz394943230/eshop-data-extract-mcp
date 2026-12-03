@@ -1,0 +1,271 @@
+  it('通过 MCP stdio 选择真实 Chrome 标签并读取商品与搜索结果', async () => {
+    const dataDir = path.join(profileDir, 'mcp-data');
+    const buyerDir = path.join(dataDir, 'cookies', 'taobao');
+    await fs.mkdir(buyerDir, { recursive: true });
+    await fs.writeFile(path.join(buyerDir, 'buyer.json'), JSON.stringify({
+      platformId: 'taobao', accountId: 'fixture-private-account', authSource: 'tb_login',
+      updatedAt: new Date().toISOString(), cookies: [], cookieString: '', csrfId: '', tokens: {},
+    }));
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const mcp = new Client({ name: 'browser-resource-integration', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir, TAOBAO_BACKEND: 'mtop' },
+      stderr: 'ignore',
+    });
+    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: args });
+    let state: Parameters<typeof pageHtml>[0] = 'active';
+    let title = '测试商品';
+    try {
+      await page.Page.enable();
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      let pageBody: string | undefined;
+      page.Fetch.requestPaused(({ requestId, resourceType }) => {
+        if (resourceType !== 'Document') {
+          void page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+          return;
+        }
+        void page.Fetch.fulfillRequest({
+          requestId,
+          responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+          body: Buffer.from(pageBody ?? pageHtml(state, title)).toString('base64'),
+        });
+      });
+      async function visit(url: string) {
+        const loaded = page.Page.loadEventFired();
+        await page.Page.navigate({ url });
+        await loaded;
+      }
+
+      const productUrl = 'https://item.taobao.com/item.htm?id=123&csrf=fixture-secret#sensitive';
+      await visit(productUrl);
+      await mcp.connect(transport);
+      const { tools } = await mcp.listTools();
+      expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining([
+        'tb_search', 'tb_search_current_page', 'tb_item_detail', 'tb_item_reviews', 'tb_item_qa', 'login',
+      ]));
+      expect(tools.find(tool => tool.name === 'tb_item_detail')?.inputSchema.properties).toHaveProperty('item_id');
+      expect(tools.find(tool => tool.name === 'tb_search_current_page')?.inputSchema.properties).toHaveProperty('tab_id');
+
+      await page.Page.bringToFront();
+
+      const args = { tab_id: target.id };
+      const detail = await call('tb_item_detail', args);
+      expect(detail.isError).not.toBe(true);
+      expect(JSON.stringify(detail)).not.toContain('fixture-secret');
+      expect(jsonContent(detail)).toMatchObject({
+        item_id: '123',
+        detail_url: 'https://item.taobao.com/item.htm?id=123',
+        category_name: '帆布包',
+        shop: { id: '77', name: '测试店铺' },
+        sales_text: '已售 100+',
+        images: ['https://img.alicdn.com/main.jpg'],
+        desc_images: ['https://img.alicdn.com/detail.jpg'],
+        videos: [{ url: 'https://cloud.video.taobao.com/demo.mp4', cover_url: null }],
+        skus: [{ sku_id: '101', price: '19.90', image: 'https://img.alicdn.com/blue.jpg',
+          options: [{ name: '颜色', value: '蓝色', image: 'https://img.alicdn.com/blue.jpg' }] }],
+      });
+      expect(jsonContent(await call('tb_item_detail'))).toMatchObject({ item_id: '123' });
+      const visibleCookie = 'fixture-page-session-private-credential';
+      await page.Network.setCookie({ url: productUrl, path: '/item.htm', name: 'page-session', value: visibleCookie,
+        secure: true, httpOnly: true });
+      await visit(productUrl.replace('123', '123&oversized=true'));
+      expect(resultCode(await call('tb_item_detail', args))).toBe('PAGE_RESULT_TOO_LARGE');
+      await visit(productUrl.replace('123', '123&expire_mid_read=true'));
+      expect(resultCode(await call('tb_item_detail', args))).toBe('AUTH_EXPIRED');
+      await visit(productUrl.replace('123', '123&rate_limited=true'));
+      const limited = await call('tb_item_detail', { item_id: '123' });
+      expect(resultCode(limited)).toBe('RATE_LIMITED');
+      expect(JSON.stringify(limited)).not.toContain('fixture-secret');
+      await visit(productUrl.replace('123', '123&detail_desc_limit=true'));
+      expect(jsonContent(await call('tb_item_detail', args))).toMatchObject({
+        item_id: '123', desc_images: [], source_status: { description: 'rate_limited' },
+      });
+      await visit(productUrl.replace('123', '123&verify_secondary=true'));
+      expect(resultCode(await call('tb_item_detail', args))).toBe('PLATFORM_VERIFICATION');
+      expect((await page.Runtime.evaluate({expression:'window.pcDetailReads',returnByValue:true})).result.value).toBe(0);
+      await visit(productUrl.replace('123', '123&verify_main=true'));
+      const challenged = await call('tb_item_detail', args);
+      expect(resultCode(challenged)).toBe('PLATFORM_VERIFICATION');
+      expect(JSON.stringify(challenged)).not.toContain('fixture-secret');
+      expect((await page.Runtime.evaluate({expression:'window.descriptionReads + window.pcDetailReads',returnByValue:true})).result.value).toBe(0);
+      await visit(productUrl.replace('123', '123&verify_after_main=true'));
+      expect(resultCode(await call('tb_item_detail',args))).toBe('PLATFORM_VERIFICATION');
+      expect((await page.Runtime.evaluate({expression:'window.descriptionReads + window.pcDetailReads',returnByValue:true})).result.value).toBe(0);
+      await visit(productUrl);
+      await page.Runtime.evaluate({expression:`document.body.insertAdjacentHTML('beforeend','<div role="alertdialog">请完成安全验证</div>')`});
+      expect(resultCode(await call('tb_item_detail',args))).toBe('PLATFORM_VERIFICATION');
+      expect((await page.Runtime.evaluate({expression:'window.identityReads + window.descriptionReads + window.pcDetailReads',returnByValue:true})).result.value).toBe(0);
+      await visit(productUrl.replace('123', '123&ssr=true&verify_pc=true'));
+      expect(resultCode(await call('tb_item_detail', args))).toBe('PLATFORM_VERIFICATION');
+      await visit(productUrl.replace('123', '123&ssr=true&verify_pc_pending=true'));
+      expect(resultCode(await call('tb_item_detail', args))).toBe('PLATFORM_VERIFICATION');
+      await visit(productUrl.replace('123', '123&ssr=true'));
+      const desktop = jsonContent(await call('tb_item_detail', args));
+      expect(desktop).toMatchObject({
+        shop: { id: '77', name: '桌面店铺' }, price: '18.90',
+        skus: [{ sku_id: '101', price: '18.90', options: [{ value: '桌面蓝' }] }],
+        videos: [{ url: 'https://cloud.video.taobao.com/desktop-demo.mp4' }],
+        source_status: { sku: 'available' },
+      });
+      expect(jsonContent(await call('tb_item_detail', { item_id: '123' }))).toEqual(desktop);
+      const pcReads = await page.Runtime.evaluate({ expression: 'window.pcDetailReads', returnByValue: true });
+      expect(pcReads.result.value).toBe(2);
+      const loaderProduct = 'window.__ICE_APP_CONTEXT__.loaderData.home.data.res.item';
+      for (const [titleText, expected] of [[`商品 ${visibleCookie}`, '商品 [redacted]'], ['甲'.repeat(510) + visibleCookie, '测试商品']]) {
+        await page.Runtime.evaluate({ expression: `${loaderProduct}.title = ${JSON.stringify(titleText)}` });
+        for (const input of [args, { item_id: '123' }]) {
+          const protectedDetail = await call('tb_item_detail', input);
+          expect(jsonContent(protectedDetail)).toMatchObject({ title: expected });
+          expect(JSON.stringify(protectedDetail)).not.toContain(visibleCookie.slice(0, 2));
+        }
+      }
+      await visit(productUrl.replace('123', '123&ssr=true&ssr_no_video=true'));
+      expect(jsonContent(await call('tb_item_detail', args))).toMatchObject({
+        skus: [{ sku_id: '101', price: '18.90' }],
+        videos: [{ url: 'https://cloud.video.taobao.com/demo.mp4' }],
+      });
+      for (const wrongSource of ['wrong_pc', 'wrong_pc_root', 'wrong_stack']) {
+        await visit(productUrl.replace('123', '123&' + wrongSource + '=true'));
+        expect(resultCode(await call('tb_item_detail', args))).toBe('IDENTITY_MISMATCH');
+      }
+      await visit(productUrl.replace('123', '123&ssr=true&pc_extra=true'));
+      expect(jsonContent(await call('tb_item_detail', args))).toMatchObject({ skus: [
+        { sku_id: '101', price: '18.90', options: [{ value: '桌面蓝' }] },
+        { sku_id: '103', price: '32.90', options: [{ value: 'PC 绿' }] },
+      ] });
+      await visit(productUrl.replace('123', '123&ssr=true&ssr_partial=true'));
+      expect(jsonContent(await call('tb_item_detail', args))).toMatchObject({
+        skus: [
+          { sku_id: '101', price: '18.90', options: [{ value: '桌面蓝' }] },
+          { sku_id: '102', price: '29.90', quantity: 2, options: [{ value: '桌面红' }] },
+        ],
+      });
+
+      title = '测试商品';
+      for (const [next, code] of [
+        ['expired', 'AUTH_EXPIRED'], ['verification', 'PLATFORM_VERIFICATION'], ['unknown', 'AUTH_UNVERIFIED'],
+      ] as const) {
+        state = next;
+        await visit(productUrl.replace('123', `123&state=${next}`));
+        const failure = await call('tb_item_detail', args);
+        expect(resultCode(failure)).toBe(code);
+        expect(JSON.stringify(failure)).not.toContain('fixture-private-account');
+      }
+      const isolatedBrowser = await browserTargets.connectBrowserTarget();
+      try {
+        const { browserContextId: isolatedContext } = await isolatedBrowser.Target.createBrowserContext();
+        try {
+          const { targetId: isolatedId } = await isolatedBrowser.Target.createTarget({
+            url: 'about:blank', browserContextId: isolatedContext,
+          });
+          const isolated = await CDP({ port, target: isolatedId });
+          try {
+            await isolated.Page.enable();
+            await isolated.Fetch.enable({ patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
+            isolated.Fetch.requestPaused(({ requestId }) => {
+              void isolated.Fetch.fulfillRequest({
+                requestId,
+                responseCode: 200,
+                responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+                body: Buffer.from(pageHtml('active', '旧隔离工作页')).toString('base64'),
+              });
+            });
+            const loaded = isolated.Page.loadEventFired();
+            await isolated.Page.navigate({ url: 'https://item.taobao.com/item.htm?id=legacy-worker' });
+            await loaded;
+            expect(resultCode(await call('tb_item_detail', { tab_id: isolatedId }))).toBe('TAB_NOT_FOUND');
+          } finally {
+            await isolated.close();
+          }
+        } finally {
+          await isolatedBrowser.Target.disposeBrowserContext({ browserContextId: isolatedContext });
+        }
+      } finally {
+        await isolatedBrowser.close();
+      }
+      await visit('https://item.taobao.com.example.org/item.htm');
+      expect(resultCode(await call('tb_item_detail', args))).toBe('PAGE_UNSUPPORTED');
+      await visit('https://detail.tmall.com/wow/z/app/tbpc/pc-detail-ssr-2025/home/_____tmd_____/page/login_jump');
+      expect(resultCode(await call('tb_item_detail', args))).toBe('AUTH_EXPIRED');
+
+      state = 'active';
+      const searchUrl = 'https://s.taobao.com/search?q=canvas&sort=_price&start_price=10&end_price=40&csrf=fixture-secret';
+      pageBody = pageHtml(state, '搜索结果').replace('</body>', `
+        <main id="content_items_wrapper">
+          <article data-item-id="123">
+            <a href="https://detail.tmall.com/item.htm?id=123&amp;token=fixture-secret"><h2>蓝色帆布包</h2></a>
+            <span class="priceInt--fixture">19</span><span class="priceFloat--fixture">.90</span>
+            <span class="realSales--fixture">已售 100+</span><span class="shopName--fixture">测试店铺</span>
+            <img width="20" height="20" src="https://img.alicdn.com/shop.jpg">
+            <div style="visibility:hidden">
+              <img class="mainP4pPic--fixture" width="28" height="18" src="https://img.alicdn.com/p4p.png">
+              <img class="mainImg--fixture" width="40" height="40" src="https://img.alicdn.com/demo.jpg?token=fixture-secret">
+            </div>
+          </article>
+          <article data-item-id="456">
+            <a href="https://item.taobao.com/item.htm?id=456"><h2><span>广告</span>宣传纸</h2></a>
+            <span hidden>广告</span>
+            <svg class="adIcon" width="10" height="10"><rect width="10" height="10"></rect></svg>
+          </article>
+          <a class="doubleCardWrapperAdapt--fixture" href="https://click.simba.taobao.com/cc_im?id=fixture-secret">
+            <h2>第三件商品</h2>
+            <img class="mainP4pPic--fixture" width="28" height="18" src="https://img.alicdn.com/p4p.png">
+            <img class="mainImg--fixture" width="40" height="40" src="https://img.alicdn.com/tracked-ad.jpg">
+          </a>
+          <div class="doubleCardWrapper--fixture">
+            <a href="https://click.simba.taobao.com/cc_im?id=fixture-secret"><h2>第四件商品</h2></a>
+            <a hidden href="https://item.taobao.com/item.htm?id=789&amp;token=fixture-secret">备用链接</a>
+            <img class="mainP4pPic--fixture" width="28" height="18" src="https://img.alicdn.com/p4p.png">
+            <img class="mainImg--fixture" width="40" height="40" src="https://img.alicdn.com/confirmed-ad.jpg">
+          </div>
+        </main></body>`);
+      await visit(searchUrl);
+      const search = await call('tb_search_current_page', args);
+      expect(search.structuredContent).toMatchObject({
+        query: 'canvas', sort: 'price_asc', filters: { price_min: '10', price_max: '40' },
+        status: 'results', truncated: false,
+        items: [
+          { item_id: '123', item_url: 'https://detail.tmall.com/item.htm?id=123',
+            title: '蓝色帆布包', price: '19.90', sales_text: '已售 100+', shop_name: '测试店铺',
+            placement: 'ad', ad_creative_url: 'https://img.alicdn.com/demo.jpg' },
+          { item_id: '456', title: '广告宣传纸', placement: 'unknown', ad_creative_url: null },
+          { item_id: null, item_url: null, title: '第三件商品', placement: 'ad',
+            ad_creative_url: 'https://img.alicdn.com/tracked-ad.jpg' },
+          { item_id: '789', item_url: 'https://item.taobao.com/item.htm?id=789', title: '第四件商品', placement: 'ad',
+            ad_creative_url: 'https://img.alicdn.com/confirmed-ad.jpg' },
+        ],
+      });
+      expect(JSON.stringify(search)).not.toContain('fixture-secret');
+      await page.Network.setCookie({ url: searchUrl, path: '/search', name: 'search-session', value: visibleCookie,
+        secure: true, httpOnly: true });
+      await page.Runtime.evaluate({ expression: `document.querySelector('main h2').textContent = ${JSON.stringify('甲'.repeat(196) + visibleCookie)}` });
+      const protectedSearch = await call('tb_search_current_page', args);
+      expect(protectedSearch.structuredContent).toMatchObject({ items: [expect.objectContaining({ title: '[redacted]' }),
+        expect.any(Object), expect.any(Object), expect.any(Object)] });
+      expect(JSON.stringify(protectedSearch)).not.toContain(visibleCookie.slice(0, 4));
+      pageBody = pageBody.replace('</main>', `</main><script>window.__last_search_params = {
+        q: '%E5%B8%86%E5%B8%83%E5%8C%85', sort: '_sale', start_price: 15, end_price: null,
+      };</script>`);
+      await visit(searchUrl.replace('canvas', 'draft'));
+      expect((await call('tb_search_current_page', args)).structuredContent).toMatchObject({
+        query: '帆布包', sort: 'sales', filters: { price_min: '15', price_max: null },
+      });
+      pageBody = pageHtml(state, '搜索结果').replace('</body>',
+        '<main id="content_wrapper"><svg class="EmptyIcon" width="10" height="10"><rect width="10" height="10"></rect></svg>' +
+        '<p role="status">暂无搜索结果</p></main>' +
+        '<aside><article data-item-id="123"><a href="https://item.taobao.com/item.htm?id=123">推荐商品</a></article></aside></body>');
+      await visit(searchUrl.replace('canvas', 'missing'));
+      expect((await call('tb_search_current_page', args)).structuredContent).toMatchObject({ status: 'empty', items: [] });
+      pageBody = pageHtml(state, '搜索结果');
+      await visit(searchUrl.replace('canvas', 'unrecognized'));
+      expect((await call('tb_search_current_page', args)).structuredContent).toMatchObject({ status: 'unrecognized', items: [] });
+    } finally {
+      await mcp.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 65_000);

@@ -34,16 +34,21 @@ function localChromeDir(): string {
   }
 }
 
-async function connectChromeProfile(dir: string): Promise<CDP.Client> {
+async function chromeProfileEndpoint(dir: string): Promise<string> {
   const [portText, endpoint] = (await fs.readFile(path.join(dir, 'DevToolsActivePort'), 'utf8')).trim().split(/\r?\n/);
   if (!/^\d{1,5}$/.test(portText) || Number(portText) < 1 || Number(portText) > 65535 ||
       !/^\/devtools\/browser\/[a-f0-9-]+$/i.test(endpoint)) {
     throw new CdpPageError('CDP_UNAVAILABLE');
   }
-  return CDP({ target: `ws://127.0.0.1:${portText}${endpoint}`, local: true });
+  return `ws://127.0.0.1:${portText}${endpoint}`;
 }
 
-async function openBuyerChrome(): Promise<CDP.Client> {
+async function connectChromeProfile(dir: string): Promise<CDP.Client> {
+  return CDP({ target: await chromeProfileEndpoint(dir), local: true });
+}
+
+/** Login and API workers share the dedicated buyer profile, never the merchant CDP port. */
+export async function openBuyerChrome(allowLaunch = true): Promise<CDP.Client> {
   await fs.mkdir(buyerProfileDir, { recursive: true, mode: 0o700 });
   const buyerDir = await fs.realpath(buyerProfileDir);
   const otherDirs = await Promise.all([CHROME_USER_DATA_DIR, localChromeDir()].map(
@@ -52,6 +57,7 @@ async function openBuyerChrome(): Promise<CDP.Client> {
   if (otherDirs.includes(buyerDir)) throw new Error('淘宝买家 Chrome 数据目录必须独立');
   const running = await connectChromeProfile(buyerDir).catch(() => undefined);
   if (running) return running;
+  if (!allowLaunch) throw new CdpPageError('CDP_UNAVAILABLE');
   launchChrome(0, buyerDir);
   const deadline = Date.now() + 15_000;
   do {
@@ -60,6 +66,12 @@ async function openBuyerChrome(): Promise<CDP.Client> {
     await wait(250);
   } while (Date.now() < deadline);
   throw new CdpPageError('CDP_UNAVAILABLE');
+}
+
+export async function connectBuyerPageTarget(targetId: string): Promise<CDP.Client> {
+  const endpoint = new URL(await chromeProfileEndpoint(buyerProfileDir));
+  endpoint.pathname = `/devtools/page/${encodeURIComponent(targetId)}`;
+  return CDP({ target: endpoint.href, local: true });
 }
 
 function classify(url: string) {

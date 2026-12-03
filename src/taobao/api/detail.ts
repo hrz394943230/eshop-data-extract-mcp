@@ -74,20 +74,17 @@ export function parseItemDetail(
   descRes: { data?: Record<string, unknown> } | null | undefined,
   pcDetailRes: { data?: Record<string, unknown> } | null | undefined,
   itemId: string,
-  desktop?: Record<string, unknown> | null,
 ): ItemDetail {
   const item = (detailRes?.data?.item ?? {}) as Record<string, unknown>;
   const desc = (descRes?.data ?? {}) as Record<string, unknown>;
   const pcData = (pcDetailRes?.data ?? {}) as Record<string, unknown>;
   const pcItem = (pcData.item ?? {}) as Record<string, unknown>;
-  const desktopItem = asRecord(desktop?.item);
-  assertDetailSource(itemId, item, asRecord(detailRes?.data), pcItem, pcData, desktopItem, desc);
+  assertDetailSource(itemId, item, asRecord(detailRes?.data), pcItem, pcData, desc);
   const seller = asRecord(detailRes?.data?.seller);
   const pcSeller = asRecord(pcData.seller);
-  const desktopSeller = asRecord(desktop?.seller);
-  const shopId = domainText(desktopSeller.shopId) ?? domainText(seller.shopId) ?? domainText(pcSeller.shopId);
-  const shopName = domainText(desktopSeller.shopName) ?? domainText(seller.shopName) ?? domainText(pcSeller.shopName);
-  const videoSources = [desktopItem.videos, item.videos, pcItem.videos].filter(Array.isArray);
+  const shopId = domainText(seller.shopId) ?? domainText(pcSeller.shopId);
+  const shopName = domainText(seller.shopName) ?? domainText(pcSeller.shopName);
+  const videoSources = [pcItem.videos, item.videos].filter(Array.isArray);
   const parsedVideoSources = videoSources.map(source => ({ source, media: parseVideos(source) }));
   const gallery = parsedVideoSources.find(entry => entry.media.length > 0)
     ?? parsedVideoSources.find(entry => entry.source.length > 0) ?? parsedVideoSources[0];
@@ -119,7 +116,7 @@ export function parseItemDetail(
   }
 
   // 解析图片列表
-  const imageSources = [desktopItem.images, item.images, pcItem.images].filter(Array.isArray)
+  const imageSources = [pcItem.images, item.images].filter(Array.isArray)
     .map(source => source.map(taobaoDetailMediaUrl));
   const imageSource = imageSources.find(source => source.some(Boolean))
     ?? imageSources.find(source => source.length > 0) ?? imageSources[0];
@@ -142,11 +139,11 @@ export function parseItemDetail(
     }
   }
 
-  const skuBase = mergeSkuBase(desktop?.skuBase, pcData.skuBase);
-  const desktopSkuInfo = asRecord(asRecord(desktop?.skuCore).sku2info);
-  const fallbackSkuInfo = asRecord(asRecord(pcData.skuCore).sku2info);
+  const skuBase = mergeSkuBase(pcData.skuBase, detailRes?.data?.skuBase);
+  const preferredSkuInfo = asRecord(asRecord(pcData.skuCore).sku2info);
+  const fallbackSkuInfo = asRecord(asRecord(detailRes?.data?.skuCore).sku2info);
   const sku2info = { ...fallbackSkuInfo };
-  for (const [id, row] of Object.entries(desktopSkuInfo)) {
+  for (const [id, row] of Object.entries(preferredSkuInfo)) {
     const current = asRecord(row);
     const fallback = asRecord(fallbackSkuInfo[id]);
     const quantity = current.quantity;
@@ -161,12 +158,12 @@ export function parseItemDetail(
 
   return {
     item_id: String(item.itemId || pcItem.itemId || pcItem.item_id || itemId),
-    title: String(desktopItem.title || item.title || pcItem.title || ''),
+    title: String(pcItem.title || item.title || ''),
     subtitle: String(item.subtitle || ''),
-    price: domainText(desktop?.displayPrice) ?? price,
+    price: domainText(pcData.displayPrice) ?? domainText(detailRes?.data?.displayPrice) ?? price,
     favcount: Number(item.favcount) || 0,
     comment_count: Number(item.commentCount) || 0,
-    category_id: String(desktopItem.categoryId || item.categoryId || pcItem.categoryId || ''),
+    category_id: String(pcItem.categoryId || item.categoryId || ''),
     sku_text: String(item.skuText || ''),
     images,
     seller_id: String(desc.sellerId || ''),
@@ -174,9 +171,9 @@ export function parseItemDetail(
     desc_images: descImages,
     detail_url: `https://item.taobao.com/item.htm?id=${itemId}`,
     skus,
-    category_name: domainText(desktopItem.categoryName) ?? domainText(item.categoryName) ?? domainText(pcItem.categoryName),
+    category_name: domainText(item.categoryName) ?? domainText(pcItem.categoryName),
     shop: shopId || shopName ? { id: shopId, name: shopName } : null,
-    sales_text: domainText(desktopItem.sellCount) ?? salesText ?? domainText(item.sellCount) ?? domainText(pcItem.sellCount),
+    sales_text: salesText ?? domainText(item.sellCount) ?? domainText(pcItem.sellCount),
     videos,
     source_status: {
       images: mediaSourceStatus(imageSource),
@@ -200,11 +197,11 @@ function assertDetailSource(itemId: string, ...sources: Record<string, unknown>[
   }
 }
 
-function mergeSkuBase(desktop: unknown, fallback: unknown): unknown {
-  const page = asRecord(desktop);
+function mergeSkuBase(preferred: unknown, fallback: unknown): unknown {
+  const page = asRecord(preferred);
   const pc = asRecord(fallback);
   if (!Array.isArray(page.skus)) return fallback;
-  if (!Array.isArray(pc.skus)) return desktop;
+  if (!Array.isArray(pc.skus)) return preferred;
   return {
     skus: mergeSkuEntries(page.skus, pc.skus, 'skuId'),
     props: mergeSkuEntries(page.props, pc.props, 'pid'),

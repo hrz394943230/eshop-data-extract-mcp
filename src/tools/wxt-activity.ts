@@ -28,9 +28,9 @@ export const wxtOperationLogsInput = z.strictObject({
 }).refine(({ campaign_id, adgroup_id, keyword_id }) =>
   [campaign_id, adgroup_id, keyword_id].filter(value => value !== undefined).length <= 1, {
   message: '计划、推广单元和关键词筛选请选择其一',
-}).refine(({ offset, tab_id, scene, startDate, endDate, expected_identity }) =>
-  !offset || [tab_id, scene, startDate, endDate, expected_identity].every(value => value !== undefined), {
-  path: ['offset'], message: '续页须同时提供 tab_id、scene、startDate、endDate 和 expected_identity',
+}).refine(({ offset, scene, startDate, endDate, expected_identity }) =>
+  !offset || [scene, startDate, endDate, expected_identity].every(value => value !== undefined), {
+  path: ['offset'], message: '续页须同时提供 scene、startDate、endDate 和 expected_identity',
 });
 
 const reportValue = z.union([z.string(), z.number()]).nullable();

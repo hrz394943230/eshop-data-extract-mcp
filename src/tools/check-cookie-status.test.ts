@@ -30,7 +30,7 @@ it('directs missing sessions to the correct login system', async () => {
 it('checks only exposed platforms through the legacy all helper', async () => {
   const result = await checkCookieStatusTool({ platform: 'all' });
   const statuses = JSON.parse(result.content[0].text);
-  expect(statuses).toHaveLength(12);
+  expect(statuses).toHaveLength(13);
   expect(statuses.some((p: any) => /^(jd|pdd|xhs)_/.test(p.platform))).toBe(false);
   expect(statuses.some((p: any) => p.platform === 'taobao')).toBe(true);
 });

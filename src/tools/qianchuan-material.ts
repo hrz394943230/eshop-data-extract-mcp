@@ -22,7 +22,7 @@ import {
 } from '../cdp/qianchuan-live.js';
 import type { PageProbe } from '../cdp/page-session.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
-import { withRegisteredMerchantPage } from '../cookie/manager.js';
+import { withRegisteredMerchantSession } from '../cookie/manager.js';
 import { pageToolResponse } from './browser-page.js';
 
 const platform = 'douyin_qianchuan';
@@ -70,7 +70,7 @@ const roi2QueryFields = {
   ...periodFields,
   tab_id: z.string().min(1).max(128).optional().describe('所选千川全域素材分析页的 Chrome 标签 ID'),
   period: z.enum(qianchuanRoi2MaterialPeriods).optional().describe('默认取以最新可用产出日结束的七天'),
-  version: z.enum(['v2', 'v3']).optional().describe('对应打开的素材分析版本，默认 v3；旧版传 v2'),
+  version: z.enum(['v2', 'v3']).optional().describe('全域素材报表版本，默认 v3；旧版数据传 v2'),
   marketing_goal: roi2Goal.optional(), page: z.int().positive().optional(), page_size: z.int().min(1).max(100).optional(),
 };
 const roi2ReportFields = {
@@ -129,8 +129,8 @@ const roi2MaterialPage = (version?: 'v2' | 'v3') => version === 'v2' ? isQianchu
 function readMaterial<A extends { tab_id?: string }, R extends object>(args: A,
   read: (page: PageProbe, scope: { advertiserId: string; shopId: string | null }, clean: (text: string) => string, args: A) => Promise<R>,
   acceptsPage = isQianchuanMaterialPage) {
-  return pageToolResponse(() => withRegisteredMerchantPage(platform, args.tab_id, async (page, tab_id, identity, stored) => {
-    const sanitizer = createReportSanitizer(stored.cookies);
+  return pageToolResponse(() => withRegisteredMerchantSession(platform, args.tab_id, async (page, tab_id, identity, stored) => {
+    const sanitizer = createReportSanitizer(stored.redactionCookies);
     const clean = (value: string) => /^\s*[{[]/.test(value) ? String(sanitizer.json(value)) : sanitizer.text(value);
     const scope = { advertiserId: identity.accountId, shopId: identity.storeId ?? null };
     const result = await read(page, scope, clean, args);
@@ -322,7 +322,7 @@ export function registerQianchuanMaterialTools(server: McpServer): void {
   }, args => readMaterial(args, readQianchuanRoi2LiveFunnel, isQianchuanLivePage));
 
   server.registerTool('douyin_qianchuan_get_promotion_account_effect', {
-    description: '读取千川新版乘方数据的账户投放效果、上一等长区间对照和分日或分时数据。',
+    description: '读取千川乘方账户的投放效果、上一等长区间对照和分日或分时数据。',
     inputSchema: z.strictObject({ ...promotionDateFields, marketing_goal: roi2Goal, data_scope: z.enum(promotionPartitions).optional(),
       granularity: z.enum(promotionGranularities).optional() }).refine(validPeriod, periodError),
     outputSchema: z.strictObject({ ...commonReport, marketing_goal: roi2Goal, data_scope: z.enum(promotionPartitions),
@@ -333,7 +333,7 @@ export function registerQianchuanMaterialTools(server: McpServer): void {
   }, args => readMaterial(args, readQianchuanPromotionEffect, isQianchuanPromotionPage));
 
   server.registerTool('douyin_qianchuan_list_promotion_product_plans', {
-    description: '分页读取千川新版乘方数据页可选的商品推广计划，支持按商品、抖音号和计划关键词筛选。',
+    description: '分页读取千川乘方可选的商品推广计划，支持按商品、抖音号和计划关键词筛选。',
     inputSchema: z.strictObject(promotionPlanFields).refine(validPeriod, periodError),
     outputSchema: z.strictObject({ ...promotionPlanReportFields, sort_metric: z.string(),
       plans: z.array(z.strictObject({ plan_id: id, name: nullableText, metric })),
@@ -342,7 +342,7 @@ export function registerQianchuanMaterialTools(server: McpServer): void {
   }, args => readMaterial(args, readQianchuanPromotionPlans, isQianchuanPromotionPage));
 
   server.registerTool('douyin_qianchuan_list_promotion_product_plan_effects', {
-    description: '分页读取千川新版乘方数据的商品推广计划效果和分日或分时指标。',
+    description: '分页读取千川乘方商品推广计划效果和分日或分时指标。',
     inputSchema: z.strictObject({ ...promotionPlanFields, data_scope: z.enum(promotionPartitions).optional(),
       granularity: z.enum(promotionGranularities).optional(),
       sort_metric: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,79}$/).optional(), sort_order: z.enum(['asc', 'desc']).optional(),

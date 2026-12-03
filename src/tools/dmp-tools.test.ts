@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { z } from 'zod';
 
 // ─── Mock dmp/index (所有 API 函数) ───
 
@@ -103,7 +104,7 @@ vi.mock('../dmp/index.js', () => ({
 // Import tools after mock
 import * as dmpApi from '../dmp/index.js';
 import { dmpListShopCategoriesTool, dmpListShopItemsTool } from './dmp-shop.js';
-import { dmpGetItemInfoTool, dmpGetItemLabelsTool, dmpGetBenchmarkListTool } from './dmp-item.js';
+import { dmpGetItemInfoSchema, dmpGetItemInfoTool, dmpGetItemLabelsTool, dmpGetBenchmarkListTool } from './dmp-item.js';
 import {
   dmpGetAssetOverviewTool,
   dmpGetGrowDiagnoseTool,
@@ -170,10 +171,9 @@ describe('JSON 直接返回工具', () => {
     expect(res).not.toHaveProperty('emptyArr');
   });
 
-  it('dmp_boom_get_item_info 不传 item_id', async () => {
-    const res = await dmpGetItemInfoTool({});
-    expect(res.id).toBe(123);
-    expect(res).not.toHaveProperty('labels');
+  it('dmp_boom_get_item_info 要求明确商品，不沿用当前选择', () => {
+    expect(z.object(dmpGetItemInfoSchema).safeParse({}).success).toBe(false);
+    expect(z.object(dmpGetItemInfoSchema).safeParse({ item_id: '  ' }).success).toBe(false);
   });
 
   it('dmp_boom_get_item_labels 返回标签', async () => {

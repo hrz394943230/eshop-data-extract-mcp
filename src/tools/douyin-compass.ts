@@ -1,29 +1,44 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
-  compassIdentifier, isCompassActivityPage, isCompassLiveOverviewPage, isCompassProductDetailPage, isCompassProductListPage, isCompassProductRankPage,
-  isCompassProductTrafficPage, isCompassShopHomePage, isCompassVideoListPage,
-  readCompassActivities, readCompassActivityOverview,
+compassIdentifier,isCompassActivityPage,isCompassLiveOverviewPage,isCompassProductDetailPage,isCompassProductListPage,
+isCompassProductTrafficPage,isCompassShopHomePage,isCompassVideoListPage,
+readCompassActivities,readCompassActivityOverview
 } from '../cdp/douyin-compass.js';
-import { compassRankingBoards, compassRankingMetrics, readCompassProductRanking } from '../cdp/douyin-product-ranking.js';
 import {
-  compassMetricCode, compassMetricUnits, compassOperateTypes, compassReportPresets, compassTrafficSources, compassTrafficSplits,
-  compassTrafficDrilldownSources, compassTrafficDeliveryPeriods, compassTrafficFilterId,
-  compassProductSales, compassProductContent, compassProductTerminals, compassLiveAccountTypes, compassLivePageSizes, compassLiveStates,
-  compassProductStates,
-  compassProductSalesGroups, compassProductSalesPageSizes, listCompassProductSalesBreakdown,
-  compassVideoViews, compassVideoRanges, compassVideoCarts, compassVideoAds,
-  listCompassCurrentLiveRooms, listCompassLiveAuthors, listCompassLiveRoomReports, listCompassProducts, listCompassShortVideos,
-  listCompassTrafficConversionFilters, listCompassTrafficConversionProducts,
-  readCompassLiveAccountDistribution, readCompassLiveOverview, readCompassLiveOverviewTrend, readCompassRecentLiveRoom,
-  readCompassProductCore, readCompassProductDetails, readCompassProductSkuTrend,
-  readCompassProductTraffic, readCompassProductTrafficTrend, readCompassShopTransactions, readCompassTrafficSourceDetail,
-  readCompassTrafficSourceFunnel, readCompassTrafficLossCategories, readCompassTrafficLossProducts, readCompassTrafficLossSummary,
+compassLiveAccountTypes,compassLivePageSizes,compassLiveStates,
+compassMetricCode,compassMetricUnits,compassOperateTypes,
+compassProductContent,
+compassProductSales,
+compassProductSalesGroups,compassProductSalesPageSizes,
+compassProductStates,
+compassProductTerminals,
+compassReportPresets,
+compassTrafficDeliveryPeriods,
+compassTrafficDrilldownSources,
+compassTrafficFilterId,
+compassTrafficSources,compassTrafficSplits,
+compassVideoAds,
+compassVideoCarts,
+compassVideoRanges,
+compassVideoViews,
+listCompassCurrentLiveRooms,listCompassLiveAuthors,listCompassLiveRoomReports,listCompassProducts,
+listCompassProductSalesBreakdown,
+listCompassShortVideos,
+listCompassTrafficConversionFilters,listCompassTrafficConversionProducts,
+readCompassLiveAccountDistribution,readCompassLiveOverview,readCompassLiveOverviewTrend,
+readCompassProductCore,readCompassProductDetails,readCompassProductSkuTrend,
+readCompassProductTraffic,readCompassProductTrafficTrend,
+readCompassRecentLiveRoom,
+readCompassShopTransactions,
+readCompassTrafficLossCategories,readCompassTrafficLossProducts,readCompassTrafficLossSummary,
+readCompassTrafficSourceDetail,
+readCompassTrafficSourceFunnel,
 } from '../cdp/douyin-shop-reports.js';
-import type { PageProbe } from '../cdp/page-session.js';
 import { CdpPageError } from '../cdp/page-errors.js';
+import type { PageProbe } from '../cdp/page-session.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
-import { withRegisteredMerchantPage } from '../cookie/manager.js';
+import { withRegisteredMerchantSession } from '../cookie/manager.js';
 import { pageToolResponse } from './browser-page.js';
 
 const platform = 'douyin_compass';
@@ -37,7 +52,6 @@ const activityFields = {
 };
 const scopeFields = { platform: z.literal(platform), tab_id: z.string(), shop_id: z.string().regex(compassIdentifier) };
 const metric = z.int().nonnegative().nullable();
-const rankColumn = z.enum(compassRankingMetrics);
 const displayText = z.string().nullable();
 const reportDate = z.iso.date().refine(date => !date.startsWith('0000-'));
 const periodFields = {
@@ -84,7 +98,7 @@ const liveHistoryInput = { ...periodFields, period: z.enum(compassReportPresets)
   author_id: entityId.optional().describe('罗盘直播账号目录中的后台 ID'),
 };
 const liveHistoryOutput = { ...reportFields, account_type: liveAccountType, author_id: entityId.nullable() };
-const detailProductId = entityId.optional().describe('罗盘当前商品详情页的商品 ID，默认沿用当前页');
+const detailProductId = entityId.describe('商品 ID，可从罗盘商品目录获取');
 const detailMetricCodes = z.array(metricCode).min(1).max(20).refine(codes => new Set(codes).size === codes.length, '指标不能重复').optional();
 const productSalesPageSize = z.literal(compassProductSalesPageSizes);
 const trafficSourceInputs = {
@@ -96,9 +110,9 @@ const trafficSourceOutputs = { ...reportFields, source: trafficSource, split: tr
 
 function readShopReport<T extends object>(tab_id: string | undefined, acceptsPage: (url: URL) => boolean,
   read: (page: PageProbe, shopId: string, cleanText: (text: string) => string) => Promise<T>) {
-  return pageToolResponse(() => withRegisteredMerchantPage(platform, tab_id, async (page, selectedTab, identity, stored) => {
+  return pageToolResponse(() => withRegisteredMerchantSession(platform, tab_id, async (page, selectedTab, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const result = await read(page, identity.storeId, text);
     return { platform, tab_id: selectedTab, shop_id: identity.storeId, ...result };
   }, acceptsPage));
@@ -106,7 +120,7 @@ function readShopReport<T extends object>(tab_id: string | undefined, acceptsPag
 
 export function registerDouyinCompassTools(server: McpServer): void {
   server.registerTool('douyin_compass_get_product_details', {
-    description: '读取罗盘当前商品详情的标题、状态、类目、上架时间和封面。',
+    description: '读取指定罗盘商品的标题、状态、类目、上架时间和封面。',
     inputSchema: z.strictObject({ tab_id: tabId, product_id: detailProductId }),
     outputSchema: z.strictObject({ ...scopeFields, status: z.enum(['results', 'empty']), product_id: entityId,
       product: z.strictObject({ title: displayText, state: z.enum(compassProductStates).nullable(), category_path: z.array(z.string()).max(20),
@@ -118,7 +132,7 @@ export function registerDouyinCompassTools(server: McpServer): void {
     (page, shopId, clean) => readCompassProductDetails(page, shopId, clean, args.product_id)));
 
   server.registerTool('douyin_compass_get_product_core_metrics', {
-    description: '读取罗盘当前商品详情的核心指标、上周期对照和平台提供的同行参考。',
+    description: '读取指定罗盘商品的核心指标、上周期对照和平台提供的同行参考。',
     inputSchema: z.strictObject({ ...periodFields, period: z.enum(compassReportPresets).optional().describe('统计期，默认 last_7_days'),
       product_id: detailProductId, content: z.enum(compassProductContent).optional().describe('内容载体，默认 all'),
       terminal: z.enum(compassProductTerminals).optional().describe('终端，默认 all，与非 all 的 content 二选一'),
@@ -134,7 +148,7 @@ export function registerDouyinCompassTools(server: McpServer): void {
     (page, shopId, clean) => readCompassProductCore(page, shopId, clean, args)));
 
   server.registerTool('douyin_compass_list_product_sales_breakdown', {
-    description: '分页读取当前罗盘商品的 SKU 或渠道销售数据、占比和平台显示的达人。',
+    description: '分页读取指定罗盘商品的 SKU 或渠道销售数据、占比和平台显示的达人。',
     inputSchema: z.strictObject({ ...periodFields, period: z.enum(compassReportPresets).optional().describe('统计期，默认 last_7_days'),
       product_id: detailProductId, content: z.enum(compassProductContent).optional().describe('内容载体，默认 all'),
       group: z.enum(compassProductSalesGroups).optional().describe('按 SKU 或渠道分组，默认 sku'),
@@ -154,7 +168,7 @@ export function registerDouyinCompassTools(server: McpServer): void {
     (page, shopId, clean) => listCompassProductSalesBreakdown(page, shopId, clean, args)));
 
   server.registerTool('douyin_compass_get_product_sku_trend', {
-    description: '读取当前罗盘商品下一个 SKU 的销售趋势，支持同图显示第二个指标。',
+    description: '读取指定罗盘商品下一个 SKU 的销售趋势，支持同图显示第二个指标。',
     inputSchema: z.strictObject({ ...periodFields, period: z.enum(compassReportPresets).optional().describe('统计期，默认 last_7_days'),
       product_id: detailProductId, content: z.enum(compassProductContent).optional().describe('内容载体，默认 all'),
       sku_id: entityId.describe('从当前商品销售明细取得的 SKU ID'),
@@ -294,8 +308,10 @@ export function registerDouyinCompassTools(server: McpServer): void {
 
   server.registerTool('douyin_compass_get_shop_transactions', {
     description: '读取罗盘经营版首页店铺成交、退款及相关流量指标。支持全店、自营或合作口径。',
-    inputSchema: z.strictObject({ ...periodFields, operate_type: z.enum(compassOperateTypes).optional() }).refine(validPeriod, periodError),
-    outputSchema: z.strictObject({ ...reportFields, operate_type: z.enum(compassOperateTypes), metrics: reportMetrics }),
+    inputSchema: z.strictObject({ ...periodFields, operate_type: z.enum(compassOperateTypes).optional(),
+      version: z.enum(['v2', 'v3']).optional().describe('经营概况版本，默认新版 v3；旧版传 v2'),
+    }).refine(validPeriod, periodError),
+    outputSchema: z.strictObject({ ...reportFields, version: z.enum(['v2', 'v3']), operate_type: z.enum(compassOperateTypes), metrics: reportMetrics }),
     annotations: { readOnlyHint: true },
   }, args => readShopReport(args.tab_id, isCompassShopHomePage,
     (page, shopId, clean) => readCompassShopTransactions(page, shopId, clean, args)));
@@ -412,40 +428,15 @@ export function registerDouyinCompassTools(server: McpServer): void {
   }, args => readShopReport(args.tab_id, isCompassProductTrafficPage,
     (page, shopId, clean) => listCompassTrafficConversionProducts(page, shopId, clean, args)));
 
-  server.registerTool('douyin_compass_read_current_product_ranking', {
-    description: '读取罗盘经营版当前商品榜单页，返回已加载商品、已选筛选、周期、排序和分页。保留平台展示的区间和单位。',
-    inputSchema: z.strictObject({ tab_id: tabId }),
-    outputSchema: z.strictObject({
-      ...scopeFields, status: z.enum(['results', 'empty', 'unrecognized']),
-      board: z.enum(compassRankingBoards).nullable(), mode: z.enum(['ranking', 'search_results']).nullable(),
-      period_text: displayText, start_date: z.iso.date().nullable(), end_date: z.iso.date().nullable(),
-      filters: z.strictObject({ industry_category: displayText, brand_type: displayText, product_carrier: displayText,
-        price_band: displayText }).nullable(),
-      sort: z.strictObject({ column: rankColumn, direction: z.enum(['ascending', 'descending']) }).nullable(),
-      pagination: z.strictObject({ page: z.int().positive(), total: z.int().nonnegative().nullable(), has_next: z.boolean().nullable() }).nullable(),
-      rows: z.array(z.strictObject({ item_id: z.string().regex(compassIdentifier).nullable(), item_name: z.string(),
-        rank: z.int().positive().nullable(), price_band: displayText, shop_name: displayText,
-        metrics: z.array(z.strictObject({ label: rankColumn, display: z.string() })) })).max(200),
-      skipped_rows: z.int().nonnegative(), truncated: z.boolean(),
-    }),
-    annotations: { readOnlyHint: true },
-  }, ({ tab_id }) => pageToolResponse(() => withRegisteredMerchantPage(platform, tab_id,
-    async (page, tab_id, identity, stored) => {
-      if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
-      const ranking = await readCompassProductRanking(page, text);
-      return { platform, tab_id, shop_id: identity.storeId, ...ranking };
-    }, isCompassProductRankPage)));
-
   server.registerTool('douyin_compass_list_activities', {
     description: '读取罗盘经营版活动大屏可选活动，返回活动 ID 和起止时间。需要已登记的店铺会话。',
     inputSchema: z.strictObject({ tab_id: tabId }),
     outputSchema: z.strictObject({ ...scopeFields, activities: z.array(z.strictObject(activityFields)).max(200) }),
     annotations: { readOnlyHint: true },
-  }, ({ tab_id }) => pageToolResponse(() => withRegisteredMerchantPage(platform, tab_id,
+  }, ({ tab_id }) => pageToolResponse(() => withRegisteredMerchantSession(platform, tab_id,
     async (page, tab_id, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const activities = await readCompassActivities(page, text);
       return { platform, tab_id, shop_id: identity.storeId, activities };
     }, isCompassActivityPage)));
@@ -461,10 +452,10 @@ export function registerDouyinCompassTools(server: McpServer): void {
       metrics: z.strictObject({ paid_amount_fen: metric, exposed_users: metric, paid_orders: metric }).nullable(),
     }),
     annotations: { readOnlyHint: true },
-  }, ({ tab_id, activity_id }) => pageToolResponse(() => withRegisteredMerchantPage(platform, tab_id,
+  }, ({ tab_id, activity_id }) => pageToolResponse(() => withRegisteredMerchantSession(platform, tab_id,
     async (page, tab_id, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const report = await readCompassActivityOverview(page, activity_id, identity.storeId, text);
       return { platform, tab_id, shop_id: identity.storeId, ...report };
     }, isCompassActivityPage)));

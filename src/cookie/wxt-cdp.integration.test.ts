@@ -376,7 +376,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
             cookie('lid', account), cookie('sn', account), cookie('cookie2', anchor),
             cookie('_tb_token_', 'fixture-parent-token-0'), cookie('_tb_token_', 'fixture-host-token-0', ''),
             cookie('tfstk', 'fixture-tfstk-0'),
-          ] }).end('<!doctype html><title>万相台登记回归</title>');
+          ] }).end(`<!doctype html><title>万相台登记回归</title><script>fetch('/member/checkAccess.json?csrfId=${csrf}',{method:'POST'});</script>`);
         }
         if (req.method !== 'POST' || url.searchParams.get('csrfId') !== csrf) return void res.writeHead(401).end();
         req.resume();
@@ -441,15 +441,17 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       await browser.Target.activateTarget({ targetId: wxt!.targetId });
       const tokenPage = await CDP({ port, target: wxt!.targetId });
       try {
+        // These operations affect the user's tab. Managed API calls must remain
+        // independent; document-local CSRF lifetime has its own focused tests.
         await tokenPage.Runtime.evaluate({ expression: "history.replaceState(null, '', '/index.html'); performance.clearResourceTimings();" });
-        const afterClear = await mcp.callTool({ name: 'wxt_get_account', arguments: { tab_id: wxt!.targetId } });
+        const afterClear = await mcp.callTool({ name: 'wxt_get_account', arguments: {} });
         expect(jsonContent(afterClear)).toMatchObject({ account_id: account });
         await tokenPage.Page.enable();
         const loaded = tokenPage.Page.loadEventFired();
         await tokenPage.Page.reload();
         await loaded;
-        const afterReload = await mcp.callTool({ name: 'wxt_get_account', arguments: { tab_id: wxt!.targetId } });
-        expect(jsonContent(afterReload)).toMatchObject({ code: 'AUTH_UNVERIFIED' });
+        const afterReload = await mcp.callTool({ name: 'wxt_get_account', arguments: {} });
+        expect(jsonContent(afterReload)).toMatchObject({ account_id: account });
         // A fresh page request supplies the new document's token.
         await tokenPage.Runtime.evaluate({ expression: `new Promise((resolve, reject) => {
           const observer = new PerformanceObserver(list => {
@@ -462,23 +464,24 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
             .catch(error => { observer.disconnect(); reject(error); });
         })`, awaitPromise: true });
       } finally { await tokenPage.close(); }
-      // Account selection may change between calls without a document navigation.
-      expect(jsonContent(await mcp.callTool({ name: 'wxt_get_account', arguments: { tab_id: wxt!.targetId } })))
+      // Business requests use the latest registered identity, independently of user tabs.
+      expect(jsonContent(await mcp.callTool({ name: 'wxt_get_account', arguments: {} })))
         .toMatchObject({ account_id: account });
       const originalAccount = account;
       account = 'fixture-second-wxt-account';
       await fs.writeFile(path.join(dataDir, 'cookies', 'wxt', `${account}.json`),
-        JSON.stringify({ ...snapshot, accountId: account }));
+        JSON.stringify({ ...snapshot, accountId: account, updatedAt: new Date().toISOString() }));
       for (let attempt = 0; attempt < 2; attempt++) {
-        expect(jsonContent(await mcp.callTool({ name: 'wxt_get_account', arguments: { tab_id: wxt!.targetId } })))
+        expect(jsonContent(await mcp.callTool({ name: 'wxt_get_account', arguments: {} })))
           .toMatchObject({ account_id: account });
       }
       account = originalAccount;
+      await fs.writeFile(snapshotFile, JSON.stringify({ ...snapshot, updatedAt: new Date().toISOString() }));
       delayedProbe = probe + 2;
       slowReport = true;
       const report = await mcp.callTool({
         name: 'wxt_get_scene_summary',
-        arguments: { tab_id: wxt!.targetId, scene: 'onesite', startDate: '2026-10-02', mode: 'settled' },
+        arguments: { scene: 'onesite', startDate: '2026-10-02', mode: 'settled' },
       }, undefined, { timeout: 55_000 });
       expect(jsonContent(report), observed.join(', ')).toMatchObject({
         account_id: account, status: 'results', metrics: { spend: 12.5 },
@@ -488,7 +491,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       slowReport = false;
       const group = (campaign_group_id?: string) => mcp.callTool({
         name: 'wxt_list_campaign_group_report_page',
-        arguments: { tab_id: wxt!.targetId, scenes: ['onesite'], startDate: '2026-10-02',
+        arguments: { scenes: ['onesite'], startDate: '2026-10-02',
           ...(campaign_group_id && { campaign_group_id }) },
       });
       expect(jsonContent(await group())).toMatchObject({
@@ -525,7 +528,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
     }
   }, 180_000);
 
-  it('万相台报表经选定 Chrome 标签读取，兼容既有 MCP 输出并隔离账号', async () => {
+  it('万相台全部报表通过托管接口查询，保留分页与权限语义并隔离账号', async () => {
     const dataDir = path.join(profileDir, 'wxt-mcp-data');
     const cookieDir = path.join(dataDir, 'cookies', 'wxt');
     const snapshotUpdatedAt = new Date().toISOString();
@@ -536,6 +539,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
     }));
     const target = await CDP.New({ port, url: 'about:blank' });
     const page = await CDP({ port, target: target.id });
+    const browser = await CDP({ target: (await CDP.Version({ port })).webSocketDebuggerUrl });
+    const fixturePages = new Map<string, CDP.Client>();
+    const fixtureErrors: unknown[] = [];
+    let fixtureTimezone = 'Pacific/Kiritimati';
     const mcp = new Client({ name: 'wxt-report-integration', version: '1.0.0' });
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -577,7 +584,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
     let memberId = 18;
     let memberIdOverride: unknown;
     let accessCalls = 0;
-    let transientMemberAt: number | undefined;
+    let transientMemberAfterReport: number | undefined;
     let switchTimezoneAt: number | undefined;
     let emptySummaryMode: boolean | undefined;
     let denySettledSummary = false;
@@ -631,7 +638,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       'invalid-adgroups' | 'invalid-adgroup-row' | 'unrecognized-adgroup-row' | 'short-page-without-total' |
       'changed-total' | 'final-page-without-total' | 'legacy-lagging-total' | 'legacy-empty-tail' |
       'legacy-counted-empty-tail' = 'ready';
-    const call = (name: string, args: Record<string, unknown> = {}) => mcp.callTool({ name, arguments: args });
+    let completedCalls = 0;
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await mcp.callTool({ name, arguments: args });
+      if (++completedCalls % 50 === 0) console.info('Managed WXT regression calls completed:', completedCalls);
+      return result;
+    };
     try {
       await page.Page.enable();
       await page.Network.enable();
@@ -673,6 +685,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         value: campaignGroupCookie, secure: true, httpOnly: true });
       await page.Network.setCookie({ url: origin, path: campaignGroupCatalogPath, name: 'wxt-scene-catalog-token',
         value: sceneCatalogCookie, secure: true, httpOnly: true });
+      const installFixture = async (page: CDP.Client) => {
+        await page.Network.enable();
+        await page.Emulation.setTimezoneOverride({ timezoneId: fixtureTimezone });
       page.Network.loadingFailed(({ requestId, canceled }) => {
         if (canceled) canceledRequests.add(requestId);
       });
@@ -684,7 +699,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
           responseHeaders: [{ name: 'Content-Type', value: contentType }], body: Buffer.from(body).toString('base64'),
         });
         if (resourceType === 'Document') {
-          return void respond(200, 'text/html; charset=utf-8', '<!doctype html><title>万相台测试页</title>');
+          return void respond(200, 'text/html; charset=utf-8', `<!doctype html><title>万相台测试页</title><script>fetch('/fixture-bootstrap?csrfId=${token}')</script>`);
         }
         const json = (status: number, body: unknown) => respond(status, 'application/json', JSON.stringify(body));
         if (url.origin !== origin || request.method !== 'POST') return void json(404, {});
@@ -693,9 +708,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         if (url.pathname === '/member/checkAccess.json') {
           accessCalls++;
           if (reportState === 'expired') return void json(401, {});
+          const switched = transientMemberAfterReport !== undefined &&
+            observed.filter(row => row.endpoint !== '/member/checkAccess.json').length >= transientMemberAfterReport;
+          if (switched) transientMemberAfterReport = undefined;
           const body = { info: { ok: true }, data: { meta: {
             nickName: account, memberId: memberIdOverride === undefined
-              ? (accessCalls === transientMemberAt ? memberId + 1 : memberId) : memberIdOverride, unrelated: privateValue,
+              ? (switched ? memberId + 1 : memberId) : memberIdOverride, unrelated: privateValue,
           } } };
           if (accessCalls === switchTimezoneAt) {
             return void page.Emulation.setTimezoneOverride({ timezoneId: 'Pacific/Kiritimati' })
@@ -1033,6 +1051,28 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         }
         void json(404, {});
       });
+      };
+      browser.Target.attachedToTarget(({ sessionId, targetInfo }) => {
+        void (async () => {
+          if (targetInfo.type === 'page') {
+            const client = new Proxy({}, {
+              get(_target, domain: string) {
+                if (domain === 'close') return async () => {};
+                return new Proxy({}, { get(_domain, method: string) {
+                  return (argument?: unknown) => typeof argument === 'function'
+                    ? browser.on(`${domain}.${method}.${sessionId}`, argument as (...args: unknown[]) => void)
+                    : browser.send(`${domain}.${method}`, argument ?? {}, sessionId);
+                } });
+              },
+            }) as CDP.Client;
+            await installFixture(client);
+            fixturePages.set(targetInfo.targetId, client);
+          }
+          await browser.send('Runtime.runIfWaitingForDebugger', {}, sessionId);
+        })().catch(error => fixtureErrors.push(error));
+      });
+      await browser.Target.setAutoAttach({ autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+      await expect.poll(() => fixturePages.has(target.id)).toBe(true);
       const loaded = page.Page.loadEventFired();
       await page.Page.navigate({ url: `${origin}/index.html?csrfId=${token}` });
       await loaded;
@@ -1049,12 +1089,13 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         scenes: { onesite: { spend: 12.5, gmv: 40, ctr: 0.04 } },
       });
       expect(JSON.stringify(overview)).not.toContain(privateValue);
-      const summaryArgs = { tab_id: target.id, scene: 'onesite', startDate: args.startDate, endDate: args.endDate };
-      const sceneContext = { tab_id: target.id, account_id: account, member_id: '18', scene: 'onesite',
+      const summaryArgs = { scene: 'onesite', startDate: args.startDate, endDate: args.endDate };
+      const sceneContext = { account_id: account, member_id: '18', scene: 'onesite',
         start_date: args.startDate, end_date: args.endDate, attribution_window_days: 15,
         attribution_model: 'last_click_by_effect_time' };
       const beforeSceneSummaries = observed.length;
       const realtimeSummary = await call('wxt_get_scene_summary', summaryArgs);
+      expect(realtimeSummary.isError, JSON.stringify(realtimeSummary)).not.toBe(true);
       expect(realtimeSummary.structuredContent).toMatchObject({ ...sceneContext, mode: 'realtime', status: 'results',
         metrics: { spend: 12.5, gmv: 40, ctr: 0.04, roi: null } });
       const settledSummary = await call('wxt_get_scene_summary', { ...summaryArgs, mode: 'settled' });
@@ -1205,19 +1246,19 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       await page.Network.deleteCookies({ domain: 'one.alimama.com', path: '/report', name: 'charge' });
       await page.Network.deleteCookies({ domain: 'one.alimama.com', path: '/report', name: 'report-numeric-credential' });
       const beforeCompareSwitch = observed.length;
-      transientMemberAt = accessCalls + 3;
+      transientMemberAfterReport = observed.filter(row => row.endpoint !== '/member/checkAccess.json').length + 1;
       const comparisonSwitched = await call(compareSummary, summaryArgs);
       expect(resultCode(comparisonSwitched)).toBe('IDENTITY_MISMATCH');
       expect(comparisonSwitched.structuredContent).toBeUndefined();
       expect(compareRequestsAfter(beforeCompareSwitch).map(row => row.parameters.fromRealTime)).toEqual([true]);
-      transientMemberAt = undefined;
+      transientMemberAfterReport = undefined;
       const beforeInvalidComparison = observed.length;
       for (const invalid of [{ endDate: '2026-09-30' }, { startDate: '2026-02-29' }, { mode: 'settled' }]) {
         expect((await call(compareSummary, { ...summaryArgs, ...invalid })).isError).toBe(true);
       }
       expect(observed).toHaveLength(beforeInvalidComparison);
 
-      const plans = await call('get_wxt_plans', { ...args, tab_id: target.id, statusList: [], itemIds: ['140'] });
+      const plans = await call('get_wxt_plans', { ...args, statusList: [], itemIds: ['140'] });
       expect(jsonContent(plans)).toMatchObject({
         meta: { filters: { statusList: ['start'] }, byScene: { onesite: { totalCount: 41, fetchedCount: 1 } } },
         rows: [{ campaign_id: '41', item_id: '140', spend: 8.25 }],
@@ -1252,7 +1293,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         expect(jsonContent(await call('get_wxt_plans', args))).toMatchObject({
           meta: { byScene: { onesite: { totalCount: 0, fetchedCount: 0 } } }, rows: [],
         });
-        expect(resultCode(await call('wxt_list_campaign_page', { tab_id: target.id }))).toBe('PAGE_READ_FAILED');
+        expect(resultCode(await call('wxt_list_campaign_page', {}))).toBe('PAGE_READ_FAILED');
       }
       campaignPageOverride = { count: 3, list: [
         { campaignId: '00041', adgroupList: [{ campaignId: 41, material: { materialId: '000140' } }],
@@ -1289,16 +1330,16 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
           await page.Network.deleteCookies({ domain: 'one.alimama.com', path: campaignCookiePath, name });
         }
       }
-      expect(jsonContent(await call('wxt_get_account', { tab_id: target.id }))).toEqual({
+      expect(jsonContent(await call('wxt_get_account', {}))).toEqual({
         account_id: account, account_name: account, member_id: '18',
       });
       const continuedCampaignPage = {
-        tab_id: target.id, scene: 'onesite', startDate: args.startDate, endDate: args.endDate, offset: 40,
+        scene: 'onesite', startDate: args.startDate, endDate: args.endDate, offset: 40,
         expected_mode: 'settled', expected_identity: { account_id: account, member_id: '18' },
       };
       const campaignPage = await call('wxt_list_campaign_page', continuedCampaignPage);
       expect(jsonContent(campaignPage)).toMatchObject({
-        tab_id: target.id, member_id: '18', mode: 'settled', attribution_window_days: 15,
+        member_id: '18', mode: 'settled', attribution_window_days: 15,
         account_id: account, total_count: 41, next_offset: null, offset: 40,
         rows: [{ campaign_id: '41', online_status: 1, metrics: { spend: 8.25 }, adgroups: [
           { id: '901', name: '推广单元甲', material_id: '140', material_name: null },
@@ -1363,7 +1404,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         }));
         const dates = ['2026-09-01', '2026-09-02'];
         const archived = await Promise.all(dates.map(startDate => archivalClient.callTool({ name: 'get_wxt_plans',
-          arguments: { scenes: ['onesite'], tab_id: target.id, startDate } })));
+          arguments: { scenes: ['onesite'], startDate } })));
         const archivePaths = archived.map(({ content }) => {
           if (!Array.isArray(content) || content[0]?.type !== 'text') throw new Error('Missing archive result');
           expect(content[0].text).not.toContain(derivedCredential);
@@ -1386,10 +1427,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       }
 
       const campaignDetail = 'wxt_get_campaign_detail';
-      const detailArgs = { tab_id: target.id, scene: 'search', campaign_id: '0' + detailCampaignId };
+      const detailArgs = { scene: 'search', campaign_id: '0' + detailCampaignId };
       const directPlan = await call(campaignDetail, detailArgs);
       expect(directPlan.structuredContent).toEqual({
-        tab_id: target.id, account_id: account, member_id: '18', scene: 'search', scene_name: '关键词推广',
+        account_id: account, member_id: '18', scene: 'search', scene_name: '关键词推广',
         campaign_id: detailCampaignId, status: 'found', campaign: {
           name: '雨伞推广 [redacted]', campaign_group_id: '9007199254747441', online_status: 0,
           display_status: 'pause', promotion_model: 'daily',
@@ -1405,7 +1446,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         endpoint: campaignDetailPath, csrf: token, parameters: { campaignId: detailCampaignId, bizCode: 'onebpSearch', csrfId: token },
       }]);
       expect((await call(campaignDetail, { campaign_id: '41' })).structuredContent).toMatchObject({
-        tab_id: target.id, scene: 'onesite', campaign_id: '41', status: 'found',
+        scene: 'onesite', campaign_id: '41', status: 'found',
         campaign: { name: '计划 41', campaign_group_id: null, display_status: null,
           budget: { base_daily_yuan: 0, total_yuan: null }, bidding: { type: null, constraint_value: null } },
       });
@@ -1458,7 +1499,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const lookup = 'wxt_get_campaign_adgroups';
       const lookupArgs = { ...summaryArgs, campaign_id: '41' };
       const resumeArgs = { ...lookupArgs, offset: 40, expected_mode: 'settled', expected_identity: { account_id: account, member_id: '18' } };
-      const lookupContext = { tab_id: target.id, account_id: account, member_id: '18', scene: 'onesite',
+      const lookupContext = { account_id: account, member_id: '18', scene: 'onesite',
         start_date: args.startDate, end_date: args.endDate };
       const beforeLookup = observed.length;
       const partial = await call(lookup, { ...lookupArgs, max_pages: 1 });
@@ -1483,9 +1524,16 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const parkedSnapshot = path.join(dataDir, 'fixture-merchant.json');
       await fs.rename(snapshotFile, parkedSnapshot);
       try {
+        const beforeMissingSession = observed.length;
+        expect(resultCode(await call(lookup, resumeArgs))).toBe('SESSION_REQUIRED');
+        expect(observed).toHaveLength(beforeMissingSession);
+      } finally {
+        await fs.rename(parkedSnapshot, snapshotFile);
+      }
+      try {
         const beforeResumeValidation = observed.length;
         expect((await call(lookup, { ...lookupArgs, offset: 40 })).isError).toBe(true);
-        expect((await call(lookup, { ...resumeArgs, tab_id: undefined })).isError).toBe(true);
+        expect((await call(lookup, { ...resumeArgs, expected_identity: undefined })).isError).toBe(true);
         expect(observed).toHaveLength(beforeResumeValidation);
         memberId++;
         expect(resultCode(await call(lookup, resumeArgs))).toBe('IDENTITY_MISMATCH');
@@ -1500,12 +1548,11 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         const beforePathCredential = observed.length;
         account = `fixture-merchant ${campaignCookie}`;
         const pathCredentialIdentity = await call(lookup, lookupArgs);
-        expect(resultCode(pathCredentialIdentity)).toBe('AUTH_UNVERIFIED');
+        expect(resultCode(pathCredentialIdentity)).toBe('IDENTITY_MISMATCH');
         expect(JSON.stringify(pathCredentialIdentity)).not.toContain(campaignCookie);
-        expect(observed.slice(beforePathCredential).some(row => row.endpoint.includes('/findPage'))).toBe(true);
+        expect(observed.slice(beforePathCredential).some(row => row.endpoint.includes('/findPage'))).toBe(false);
       } finally {
         account = resumeArgs.expected_identity.account_id;
-        await fs.rename(parkedSnapshot, snapshotFile);
       }
       expect((await call(lookup, { ...lookupArgs, statusList: ['pause', 'pause'] })).structuredContent)
         .toMatchObject({ status: 'found', pages_read: 2, statuses: ['pause'] });
@@ -1557,20 +1604,20 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect((await call(lookup, { ...lookupArgs, campaign_id: '0' })).isError).toBe(true);
       expect((await call(lookup, { ...lookupArgs, max_pages: 0 })).isError).toBe(true);
       expect(observed).toHaveLength(beforeInvalidLookup);
-      transientMemberAt = accessCalls + 3;
+      transientMemberAfterReport = observed.filter(row => row.endpoint !== '/member/checkAccess.json').length + 1;
       expect(resultCode(await call(lookup, lookupArgs))).toBe('IDENTITY_MISMATCH');
-      transientMemberAt = undefined;
+      transientMemberAfterReport = undefined;
       const activities = 'wxt_list_operation_logs';
       const crowdBindings = 'wxt_get_crowd_bindings';
       const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Pacific/Honolulu', dateStyle: 'short' }).format(new Date());
       const longCampaignId = '9007199254740993';
-      const activityArgs = { tab_id: target.id, scene: 'search', endDate: date, campaign_id: longCampaignId };
+      const activityArgs = { scene: 'search', endDate: date, campaign_id: longCampaignId };
       const activity = await call(activities, activityArgs);
       expect(observed.filter(row => row.endpoint === operationPath).at(-1)).toMatchObject({
         csrf: token, parameters: { bizCode: 'onebpSearch', csrfId: token, startTime: date, endTime: date,
           entityTypeGroupCode: 'all', operationTypeGroupCode: 'all', offset: 0, pageSize: 40, campaignIdList: [longCampaignId] },
       });
-      expect(activity.structuredContent).toMatchObject({ tab_id: target.id, account_id: account, member_id: '18', scene: 'search',
+      expect(activity.structuredContent).toMatchObject({ account_id: account, member_id: '18', scene: 'search',
         start_date: date, end_date: date, status: 'results', offset: 0, page_size: 40, reported_rows: 3, skipped_rows: 1,
         has_more: true, next_offset: 40, filters: { campaign_id: longCampaignId, adgroup_id: null, keyword_id: null },
         rows: [{ operation_time: `${date} 09:35:00`, operator_name: '店铺员工', platform_name: '万相台',
@@ -1602,7 +1649,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(observed.filter(row => row.endpoint === operationPath)).toHaveLength(beforeBadOperation);
       for (const [filters, request] of [[{ adgroup_id: '901' }, { adgroupIdList: ['901'] }],
         [{ keyword_id: '101' }, { bidwordIdList: ['101'] }]]) {
-        await call(activities, { tab_id: target.id, ...filters });
+        await call(activities, { ...filters });
         expect(observed.filter(row => row.endpoint === operationPath).at(-1)?.parameters).toMatchObject(request);
       }
       for (const [data, expected] of [
@@ -1632,12 +1679,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(resultCode(await call(activities, activityArgs))).toBe('PAGE_READ_FAILED');
       operationLogEnvelope = undefined;
 
-      const campaignBindingArgs = { tab_id: target.id, campaign_id: longCampaignId };
+      const campaignBindingArgs = { campaign_id: longCampaignId };
       const campaignBindings = await call(crowdBindings, campaignBindingArgs);
       expect(observed.filter(row => row.endpoint === crowdBindingsPath).at(-1)).toMatchObject({
         csrf: token, parameters: { bizCode: 'onebpDisplay', csrfId: token, crowdBindQueryList: [{ campaignId: longCampaignId }] },
       });
-      expect(campaignBindings.structuredContent).toMatchObject({ tab_id: target.id, account_id: account, member_id: '18',
+      expect(campaignBindings.structuredContent).toMatchObject({ account_id: account, member_id: '18',
         scene: 'display', campaign_id: longCampaignId, adgroup_id: null, binding_level: 'campaign',
         status: 'results', reported_rows: 3, skipped_rows: 1, rows: [
           { crowd_id: '9007199254741201', name: '店铺高潜访客', label_group_name: '店铺人群', online_status: 1, discount: 0 },
@@ -1678,7 +1725,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const creativeList = 'wxt_list_creative_page';
       const creativeArgs = { ...campaignBindingArgs, startDate: '2026-10-01', endDate: '2026-10-02' };
       const creativePage = await call(creativeList, creativeArgs);
-      const creativeScope = { tab_id: target.id, account_id: account, member_id: '18', scene: 'search',
+      const creativeScope = { account_id: account, member_id: '18', scene: 'search',
         campaign_id: longCampaignId, adgroup_id: null, start_date: '2026-10-01', end_date: '2026-10-02',
         mode: 'settled', attribution_window_days: 15, attribution_model: 'last_click_by_effect_time' };
       expect(creativePage.structuredContent).toMatchObject({ ...creativeScope, offset: 0, page_size: 40, total_count: 41,
@@ -1863,7 +1910,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
 
       const unitCrowdArgs = { ...campaignBindingArgs, adgroup_id: '901' };
       const crowds = await call(crowdReportList, unitCrowdArgs);
-      expect(crowds.structuredContent).toMatchObject({ tab_id: target.id, account_id: account, member_id: '18',
+      expect(crowds.structuredContent).toMatchObject({ account_id: account, member_id: '18',
         scene: 'display', campaign_id: longCampaignId, adgroup_id: '901', mode: 'realtime',
         start_date: browserDay, end_date: browserDay, status: 'results', total_count: 1, next_offset: null,
         rows: [{ crowd_id: '9007199254742013', name: '高潜访客', label_group_name: '店铺人群 [redacted]', online_status: 1,
@@ -1903,14 +1950,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       targetReportHttpStatus = 200;
 
       const requestsBeforeDayChange = targetRequests(keywordPagePath).length;
-      await page.Emulation.setTimezoneOverride({ timezoneId: 'Pacific/Honolulu' });
+      fixtureTimezone = 'Pacific/Honolulu';
       switchTimezoneAt = accessCalls + 2;
       try {
         expect(resultCode(await call(keywordList, campaignBindingArgs))).toBe('REPORT_FILTER_INVALID');
         expect(targetRequests(keywordPagePath)).toHaveLength(requestsBeforeDayChange);
       } finally {
         switchTimezoneAt = undefined;
-        await page.Emulation.setTimezoneOverride({ timezoneId: 'Pacific/Kiritimati' });
+        fixtureTimezone = 'Pacific/Kiritimati';
       }
 
       const adgroupReportList = 'wxt_list_adgroup_report_page';
@@ -1978,10 +2025,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       adgroupReportHttpStatus = 200;
 
       const adgroupDetail = 'wxt_get_adgroup_detail';
-      const unitDetailArgs = { tab_id: target.id, scene: 'display', campaign_id: '0' + detailCampaignId, adgroup_id: '0' + detailAdgroupId };
+      const unitDetailArgs = { scene: 'display', campaign_id: '0' + detailCampaignId, adgroup_id: '0' + detailAdgroupId };
       const unitConfig = await call(adgroupDetail, unitDetailArgs);
       expect(unitConfig.structuredContent).toEqual({
-        tab_id: target.id, account_id: account, member_id: '18', scene: 'display', scene_name: '人群推广',
+        account_id: account, member_id: '18', scene: 'display', scene_name: '人群推广',
         campaign_id: detailCampaignId, adgroup_id: detailAdgroupId, status: 'found', adgroup: {
           name: '折叠伞 [redacted]', campaign_name: '雨伞推广', display_status: 'start', promotion_type: 1,
           material_id: '9007199254748999', material_name: '折叠伞 [redacted]', ocpc: { enabled: true, ratio_percent: 25 },
@@ -2046,6 +2093,11 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       memberId = 18;
       reportState = 'ready';
       await fs.rename(snapshotFile, parkedSnapshot);
+      // This registered account has no merchant ID; report-level ownership must
+      // remain unverified when the response introduces an unconfirmed member.
+      await fs.writeFile(snapshotFile, JSON.stringify({
+        ...JSON.parse(await fs.readFile(parkedSnapshot, 'utf8')), storeId: undefined,
+      }));
       try {
         memberIdOverride = '';
         adgroupDetailReply = { info: { ok: true }, data: { adgroup: { ...validUnitIds, memberId: '19' } } };
@@ -2082,7 +2134,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const sceneListTool = 'wxt_list_marketing_scenes';
       const reportsBeforeSceneList = targetRequests(campaignGroupPagePath).length;
       const sceneList = await call(sceneListTool);
-      expect(sceneList.structuredContent).toEqual({ tab_id: target.id, account_id: account, member_id: '18', scenes: [
+      expect(sceneList.structuredContent).toEqual({ account_id: account, member_id: '18', scenes: [
         { biz_code: 'onebpSearch', scene: 'search', name: '关键词推广（目录）', campaign_group_filter: true },
         { biz_code: 'onebpDisplay', scene: 'display', name: '人群推广', campaign_group_filter: true },
         { biz_code: 'onebpSite', scene: 'onesite', name: '货品全站推广', campaign_group_filter: true },
@@ -2095,7 +2147,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       } });
       campaignGroupCatalogOverride = sceneCatalog([{ code: 'onebpOther' }, { code: 'onebpNext' },
         { code: 'onebpOther', name: '补齐名称' }, { code: 'onebpOther', name: '后续名称' }]);
-      expect((await call(sceneListTool, { tab_id: target.id })).structuredContent).toMatchObject({ scenes: [
+      expect((await call(sceneListTool, {})).structuredContent).toMatchObject({ scenes: [
         { biz_code: 'onebpOther', name: '补齐名称' }, { biz_code: 'onebpNext', name: null },
       ] });
       campaignGroupCatalogOverride = sceneCatalog([]);
@@ -2120,6 +2172,11 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       }
       expect(resultCode(await call('wxt_list_campaign_group_report_page'))).toBe('IDENTITY_MISMATCH');
       await fs.rename(snapshotFile, parkedSnapshot);
+      // This registered account has no merchant ID; report-level ownership must
+      // remain unverified when the response introduces an unconfirmed member.
+      await fs.writeFile(snapshotFile, JSON.stringify({
+        ...JSON.parse(await fs.readFile(parkedSnapshot, 'utf8')), storeId: undefined,
+      }));
       try {
         memberIdOverride = '';
         expect(resultCode(await call(sceneListTool))).toBe('AUTH_UNVERIFIED');
@@ -2145,7 +2202,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const groupToday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Pacific/Kiritimati', dateStyle: 'short' }).format(new Date());
       const campaignGroups = await call(groupTool);
       expect(campaignGroups.structuredContent).toMatchObject({
-        tab_id: target.id, account_id: account, member_id: '18', scenes: [], biz_codes: defaultCampaignGroupScenes,
+        account_id: account, member_id: '18', scenes: [], biz_codes: defaultCampaignGroupScenes,
         campaign_group_id: null, name_like: null,
         start_date: groupToday, end_date: groupToday, mode: 'realtime', attribution_window_days: 15,
         attribution_model: 'last_click_by_effect_time', status: 'results', offset: 0, page_size: 40,
@@ -2170,22 +2227,22 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         bizCode: 'universalBP', componentCode: 'b_onebp_main_step_one_scene',
       } });
       expect(targetRequests(campaignGroupPagePath).at(-1)?.parameters).not.toHaveProperty('campaignIdList');
-      const groupResume = { tab_id: target.id, scenes: [], offset: 40, startDate: groupToday, endDate: groupToday,
+      const groupResume = { scenes: [], offset: 40, startDate: groupToday, endDate: groupToday,
         expected_mode: 'realtime', expected_identity: { account_id: account, member_id: '18' },
         expected_biz_codes: defaultCampaignGroupScenes };
       const requestsBeforeInvalidGroup = targetRequests(campaignGroupPagePath).length;
       expect((await call(groupTool, { ...groupResume, scenes: undefined })).isError).toBe(true);
       expect((await call(groupTool, { ...groupResume, expected_biz_codes: undefined })).isError).toBe(true);
-      expect((await call(groupTool, { tab_id: target.id, campaign_group_id: '10', name_like: '雨伞' })).isError).toBe(true);
-      expect((await call(groupTool, { tab_id: target.id, scenes: ['search'], biz_codes: ['onebpOther'] })).isError).toBe(true);
-      expect(resultCode(await call(groupTool, { tab_id: target.id, biz_codes: ['onebpUnion'] }))).toBe('PERMISSION_DENIED');
+      expect((await call(groupTool, { campaign_group_id: '10', name_like: '雨伞' })).isError).toBe(true);
+      expect((await call(groupTool, { scenes: ['search'], biz_codes: ['onebpOther'] })).isError).toBe(true);
+      expect(resultCode(await call(groupTool, { biz_codes: ['onebpUnion'] }))).toBe('PERMISSION_DENIED');
       expect(targetRequests(campaignGroupPagePath)).toHaveLength(requestsBeforeInvalidGroup);
       expect((await call(groupTool, groupResume)).structuredContent).toMatchObject({
         scenes: [], biz_codes: defaultCampaignGroupScenes, offset: 40, next_offset: null, reported_rows: 2,
         rows: [{ campaign_group_id: '9007199254746041' }, { campaign_group_id: '9007199254746042' }],
       });
 
-      const groupHistory = { tab_id: target.id, startDate: '2026-10-01', endDate: '2026-10-02' };
+      const groupHistory = { startDate: '2026-10-01', endDate: '2026-10-02' };
       const groupByName = await call(groupTool, { ...groupHistory, scenes: ['display', 'search', 'display'], name_like: ' 雨伞 ' });
       expect(groupByName.structuredContent).toMatchObject({ scenes: ['display', 'search'], biz_codes: ['onebpDisplay', 'onebpSearch'],
         campaign_group_id: null, name_like: '雨伞',
@@ -2270,14 +2327,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       reportState = 'ready';
       for (const invalid of ['missing-plans', 'invalid-plan'] as const) {
         reportState = invalid;
-        expect(resultCode(await call('wxt_list_campaign_page', { tab_id: target.id }))).toBe('PAGE_READ_FAILED');
+        expect(resultCode(await call('wxt_list_campaign_page', {}))).toBe('PAGE_READ_FAILED');
       }
       expect(observed.find(row => row.endpoint === '/report/query.json')?.parameters).toMatchObject({
         bizCode: 'onebpSite', effectEqual: '15', startTime: args.startDate, endTime: args.endDate, fromRealTime: true,
       });
       const initialPages = observed.filter(row => row.endpoint.includes('/findPage')).length;
-      transientMemberAt = accessCalls + 3;
-      expect(resultCode(await call('get_wxt_plans', { ...args, tab_id: target.id }))).toBe('IDENTITY_MISMATCH');
+      transientMemberAfterReport = observed.filter(row => row.endpoint !== '/member/checkAccess.json').length + 1;
+      expect(resultCode(await call('get_wxt_plans', { ...args }))).toBe('IDENTITY_MISMATCH');
       expect(observed.filter(row => row.endpoint.includes('/findPage'))).toHaveLength(initialPages + 1);
       reportState = 'empty';
       expect(jsonContent(await call('get_wxt_overview', args))).toMatchObject({
@@ -2314,14 +2371,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         .map(row => row.parameters.bizCode)).toEqual(['onebpSite']);
       expect(observed.at(-1)?.endpoint).toBe('/campaign/horizontal/findPage.json');
       reportState = 'ready';
-      await page.Runtime.evaluate({ expression: `document.body.insertAdjacentHTML('beforeend',
-        '<p id="wxt-fixture-challenge" role="alert">请完成安全验证</p>')` });
+      for (const client of fixturePages.values()) await client.Runtime.evaluate({ expression: `document.body.insertAdjacentHTML('beforeend',
+        '<p id="wxt-fixture-challenge" role="alert">请完成安全验证</p>')` }).catch(() => {});
       const beforeVisibleVerification = observed.length;
       expect(resultCode(await call('get_wxt_overview', multiSceneArgs))).toBe('PLATFORM_VERIFICATION');
       expect(observed).toHaveLength(beforeVisibleVerification);
-      await page.Runtime.evaluate({ expression: `document.getElementById('wxt-fixture-challenge').remove()` });
+      for (const client of fixturePages.values()) await client.Runtime.evaluate({ expression: `document.getElementById('wxt-fixture-challenge')?.remove()` }).catch(() => {});
       const negatives = 'wxt_list_negative_keywords';
-      const negativeArgs = { tab_id: target.id, campaign_id: detailCampaignId };
+      const negativeArgs = { campaign_id: detailCampaignId };
       const negativePageStart = observed.length;
       const listedNegatives = await call(negatives, negativeArgs);
       expect(listedNegatives.structuredContent).toMatchObject({ status: 'results', campaign_id: detailCampaignId,
@@ -2351,7 +2408,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       adgroupDetailReply = undefined;
       negativeKeywordsReply = undefined;
       const hourlyTool = 'wxt_get_keyword_hourly_report';
-      const hourlyArgs = { tab_id: target.id, campaign_id: detailCampaignId, adgroup_id: detailAdgroupId,
+      const hourlyArgs = { campaign_id: detailCampaignId, adgroup_id: detailAdgroupId,
         keyword_id: '9007199254742001', expected_identity: { account_id: account, member_id: '18' } };
       const beforeHourly = observed.length;
       const hourly = await call(hourlyTool, hourlyArgs);
@@ -2391,7 +2448,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect((await call(hourlyTool, hourlyArgs)).structuredContent).toMatchObject({ status: 'unavailable', rows: [] });
       const trendTopics = 'wxt_list_campaign_trend_topics';
       const trendKeywords = 'wxt_list_campaign_trend_keywords';
-      const trendArgs = { tab_id: target.id, campaign_id: detailCampaignId };
+      const trendArgs = { campaign_id: detailCampaignId };
       const beforeTrend = observed.length;
       const topics = await call(trendTopics, trendArgs);
       expect(topics.structuredContent).toMatchObject({ status: 'results', start_date: groupToday, end_date: groupToday,
@@ -2547,6 +2604,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect((await call(creativeTotalTool, sourceUnitArgs)).structuredContent).toMatchObject({ status: 'unavailable', metrics: null });
       expect(observed.slice(beforeUnavailableTab).some(row => [materialPath, creativeTotalPath].includes(row.endpoint))).toBe(false);
       adgroupDetailReply = undefined;
+      const olderAccountFile = path.join(cookieDir, 'other-merchant.json');
+      await fs.writeFile(olderAccountFile, JSON.stringify({
+        ...JSON.parse(await fs.readFile(path.join(cookieDir, 'fixture-merchant.json'), 'utf8')),
+        accountId: 'other-merchant', updatedAt: '2020-01-01T00:00:00Z',
+      }));
+      expect((await call('get_wxt_overview', args)).isError).not.toBe(true);
       reportState = 'switch-store';
       expect(resultCode(await call('get_wxt_overview', args))).toBe('IDENTITY_MISMATCH');
       reportState = 'ready';
@@ -2562,12 +2625,18 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(resultCode(await call(crowdBindings, campaignBindingArgs))).toBe('AUTH_EXPIRED');
       expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))
         .toEqual([{ platform: 'wxt', status: 'EXPIRED', code: 'AUTH_EXPIRED', action: expect.any(String) }]);
+      expect(fixtureErrors).toEqual([]);
     } finally {
       await mcp.close();
+      await browser.Target.setAutoAttach({ autoAttach: false, waitForDebuggerOnStart: false, flatten: true });
+      for (const client of fixturePages.values()) await client.close().catch(() => {});
+      await browser.close();
       await page.close();
       await CDP.Close({ port, id: target.id });
     }
-  }, 180_000);
+  // Hundreds of MCP calls each bootstrap and dispose a native request document.
+  // Per-request deadlines remain unchanged.
+  }, 600_000);
 
   it('工作页沿用来源浏览器会话并校验店铺，成功或失败都只关闭任务页面', async () => {
     let origin = '';

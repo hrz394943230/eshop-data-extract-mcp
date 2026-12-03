@@ -1,5 +1,5 @@
 import { REQUEST_TIMEOUT } from '../config.js';
-import { merchantDomIdentityExpression } from './merchant-page.js';
+import { sycmSessionIdentityExpression } from './sycm-session.js';
 import { browserHasVerificationNotice, CdpPageError, verificationNoticePattern } from './page-errors.js';
 import type { PageIdentity, PageProbe } from './page-session.js';
 import { decodeReportValue } from './report-sanitizer.js';
@@ -222,10 +222,12 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
   const href = location.href;
   const signal = AbortSignal.timeout(${REQUEST_TIMEOUT - 1_000});
 
-  function currentPageFailure() {
+  async function currentPageFailure() {
     if (hasVerification()) return { failure: 'PLATFORM_VERIFICATION' };
     if (location.href !== href) return { failure: 'PAGE_CHANGED' };
-    const observed = ${merchantDomIdentityExpression(true, false, true)};
+    const observed = await ${sycmSessionIdentityExpression};
+    if (hasVerification()) return { failure: 'PLATFORM_VERIFICATION' };
+    if (location.href !== href) return { failure: 'PAGE_CHANGED' };
     if (observed.state === 'verification') return { failure: 'PLATFORM_VERIFICATION' };
     if (observed.state === 'permission') return { failure: 'PERMISSION_DENIED' };
     if (observed.state === 'login') return { failure: 'AUTH_EXPIRED' };
@@ -258,14 +260,14 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
     return null;
   }
   async function read(path, params, { allowArray = false, allowNull = false, expectedItem = null, checkPaging = false } = {}) {
-    const changed = currentPageFailure();
+    const changed = await currentPageFailure();
     if (changed) return changed;
     const url = new URL(path, location.origin);
     url.search = new URLSearchParams({ ...params, token });
     try {
       const response = await fetch(url, { credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
         headers: { 'x-requested-with': 'XMLHttpRequest' } });
-      if (response.type === 'opaqueredirect') return currentPageFailure() ?? { failure: 'AUTH_UNVERIFIED' };
+      if (response.type === 'opaqueredirect') return (await currentPageFailure()) ?? { failure: 'AUTH_UNVERIFIED' };
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
       const chunks = [];
@@ -277,7 +279,7 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
           size += value.byteLength;
           if (size > 1_000_000) {
             void reader.cancel().catch(() => {});
-            return currentPageFailure() ?? { failure: 'PAGE_RESULT_TOO_LARGE' };
+            return (await currentPageFailure()) ?? { failure: 'PAGE_RESULT_TOO_LARGE' };
           }
           chunks.push(decoder.decode(value, { stream: true }));
         }
@@ -301,7 +303,7 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
       }
       const failure = classifyBody(body);
       if (failure === 'PLATFORM_VERIFICATION') return { failure };
-      const drift = currentPageFailure();
+      const drift = await currentPageFailure();
       if (drift) return drift;
       if (failure === 'AUTH_EXPIRED' || response.status === 401) return { failure: 'AUTH_EXPIRED' };
       const envelope = hasObject(body?.content) ? body.content : body;
@@ -325,7 +327,7 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
           (!hasObject(data) && !(allowArray && Array.isArray(data)) && !(allowNull && data === null))) return { failure: 'PAGE_READ_FAILED' };
       return { data };
     } catch {
-      return currentPageFailure() ?? { failure: 'PAGE_READ_FAILED' };
+      return (await currentPageFailure()) ?? { failure: 'PAGE_READ_FAILED' };
     }
   }
 
@@ -386,7 +388,7 @@ const sycmReadinessExpression = (accountId: string, storeId: string) => String.r
   const latest = dateLabel(dateView.updateDay);
   if (!latest || latest.includes(token)) return { failure: 'PAGE_READ_FAILED' };
   const tokenFingerprint = await fingerprint();
-  return currentPageFailure() ?? { latest, tokenFingerprint };
+  return (await currentPageFailure()) ?? { latest, tokenFingerprint };
 })()`;
 
 const sycmDailyExpression = (end: string, tokenFingerprint: string, accountId: string, storeId: string) => String.raw`(async () => {

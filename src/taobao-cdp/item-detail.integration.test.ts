@@ -5,13 +5,14 @@
  *   ESHOP_MCP_RUN_TB_E2E=true npx vitest run src/taobao-cdp/item-detail.integration.test.ts
  *
  * Preconditions:
- * - Chrome is available on CDP_PORT
- * - tb_login has saved a valid buyer Taobao cookie
+ * - The dedicated buyer Chrome profile is available
+ * - login({platform: 'taobao'}) has saved a valid buyer session
  */
-import { beforeAll, describe, expect, it } from 'vitest';
-import { isCdpAvailable } from '../cookie/cdp.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { openBuyerChrome } from '../cookie/taobao-buyer-login.js';
 import { loadLatestTaobaoBuyerCookie } from '../cookie/manager.js';
 import { getItemDetail } from './api/detail.js';
+import { disposeWorkerTab } from './session.js';
 
 const ITEM_ID = '1037963340271';
 
@@ -19,9 +20,12 @@ const runTbE2e = process.env.ESHOP_MCP_RUN_TB_E2E === 'true';
 
 describe.runIf(runTbE2e)('tb_item_detail CDP e2e', () => {
   beforeAll(async () => {
-    if (!(await isCdpAvailable())) throw new Error('Chrome CDP is not available');
-    if (!(await loadLatestTaobaoBuyerCookie())?.cookieString) throw new Error('Taobao buyer session required; run tb_login first');
+    const browser = await openBuyerChrome(false);
+    await browser.close();
+    if (!(await loadLatestTaobaoBuyerCookie())?.cookieString) throw new Error('Taobao buyer session required; run login({platform: "taobao"}) first');
   });
+
+  afterAll(disposeWorkerTab);
 
   it('uses saved buyer cookie and returns item detail without hanging', async () => {
     const detail = await getItemDetail(ITEM_ID);

@@ -38,7 +38,7 @@ const marketCategoriesExpression = ({ accountId, storeId }: SycmMarketStore, fin
     rows.push({ id, parentId: parentId === '0' ? null : parentId, name, flag, leaf: leaf === 'Y' });
   }
   const tokenFingerprint = expectedFingerprint ?? await fingerprint();
-  return currentPageFailure() ?? { rows, rawCount: raw.length, tokenFingerprint };
+  return (await currentPageFailure()) ?? { rows, rawCount: raw.length, tokenFingerprint };
 })()`;
 
 export const marketValueFunction = String.raw`

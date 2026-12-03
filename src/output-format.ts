@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { withoutBrowserHandles } from './business-data.js';
 import path from 'node:path';
 import { DATA_DIR, TRUNCATE_OUTPUT } from './config.js';
 import { CdpPageError } from './cdp/page-errors.js';
@@ -94,7 +95,7 @@ export function withOutputFormat<TParams>(
   return async (params: TParams): Promise<McpToolResponse> => {
     let result: unknown;
     try {
-      result = await handler(params);
+      result = withoutBrowserHandles(await handler(params));
     } catch (err) {
       const errObj: Record<string, unknown> = {
         error: err instanceof Error ? err.message : String(err),

@@ -12,11 +12,10 @@ import { classifyMtopResult } from '../taobao/api/mtop.js';
 import { TaobaoError } from '../taobao/api/errors.js';
 import { MTOP_BASE } from '../taobao/config.js';
 import type { MtopResponse } from '../taobao/api/types.js';
-import type { PageProbe } from '../cdp/page-session.js';
-import { CdpPageError } from '../cdp/page-errors.js';
+import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
-import { taobaoPageAuthFailure, taobaoVerificationLocation } from '../cdp/taobao-page.js';
-import { projectItemMtopResult } from './api/detail-page.js';
+import { taobaoVerificationLocation } from '../cdp/taobao-page.js';
+import { projectItemMtopResult } from './api/detail-projection.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DETAIL_RESPONSE_LIMIT = 2_000_000;
@@ -41,12 +40,21 @@ export async function callMtop<T = unknown>(
 }
 
 export async function openWorkerMtopSession() {
-  const { client } = await ensureWorkerTab();
-  const request: typeof callMtop = <T>(api: string, version: string, data: Record<string, unknown>, timeoutMs = DEFAULT_TIMEOUT_MS) => {
+  const { client, verifyIdentity } = await ensureWorkerTab();
+  const request: typeof callMtop = async <T>(api: string, version: string, data: Record<string, unknown>, timeoutMs = DEFAULT_TIMEOUT_MS) => {
     const isItem = ITEM_API.test(api);
-    return requestMtop<T>(api, version, data, timeoutMs, expression => evaluate(expression, timeoutMs, isItem),
+    await verifyIdentity();
+    let result: MtopResponse<T>;
+    try {
+      result = await requestMtop<T>(api, version, data, timeoutMs, expression => evaluate(expression, timeoutMs, isItem),
       async () => (await client.Network.getCookies({ urls: ['https://www.taobao.com/', mtopCookieUrl(api, version)] })).cookies,
-      isItem ? projectItemMtopResult : undefined);
+        isItem ? projectItemMtopResult : undefined);
+    } catch (error) {
+      if (!isPlatformVerification(error)) await verifyIdentity();
+      throw error;
+    }
+    await verifyIdentity();
+    return result;
   };
 
   async function evaluate(expression: string, timeoutMs: number, isItem: boolean): Promise<unknown> {
@@ -80,31 +88,14 @@ export async function openWorkerMtopSession() {
   return {
     request,
     async getUserId() {
+      await verifyIdentity();
       const urls = [mtopCookieUrl('mtop.taobao.social.ugc.post.detail', '2.0')];
       const { cookies } = await client.Network.getCookies({ urls });
       const buyerIds = new Set(cookies.filter(cookie => cookie.name === 'unb').map(cookie => cookie.value));
       const [buyerId] = buyerIds;
+      await verifyIdentity();
       return buyerIds.size === 1 && /^\d+$/.test(buyerId) ? buyerId : '';
     },
-  };
-}
-
-export function pageMtopCaller(page: PageProbe): typeof callMtop {
-  return async <T>(api: string, version: string, data: Record<string, unknown>, timeoutMs = 12_000) => {
-    try {
-      return await requestMtop<T>(
-        api, version, data, timeoutMs, expression => page.evaluate(expression, 'main', DETAIL_RESPONSE_LIMIT),
-        () => page.readCookies([mtopCookieUrl(api, version)]),
-        projectItemMtopResult,
-      );
-    } catch (error) {
-      if (error instanceof TaobaoError) {
-        const authFailure = taobaoPageAuthFailure(error.retCode ?? '');
-        if (authFailure) throw new CdpPageError(authFailure);
-        if (error.code === 'AUTH_EXPIRED') throw new CdpPageError('AUTH_EXPIRED');
-      }
-      throw error;
-    }
   };
 }
 
@@ -147,7 +138,11 @@ async function requestMtop<T>(
           api: api,
           v: ${JSON.stringify(version)},
           data: ${JSON.stringify(data)},
-          timeout: ${timeoutMs}
+          timeout: ${timeoutMs},
+          ...${JSON.stringify(api === 'mtop.taobao.pcdetail.data.get' ? {
+            ttid: '2022@taobao_litepc_9.17.0', isSec: '0', ecode: '0',
+            jsonpIncPrefix: 'pcdetail', AntiFlood: true, AntiCreep: true,
+          } : {})}
         }).then(
           function(raw) { return ${taobaoVerificationLocation} ? verification : { ok: true, raw: project(raw, api) }; },
           function(err) { return ${taobaoVerificationLocation} ? verification : { ok: false, raw: project(err, api) }; }

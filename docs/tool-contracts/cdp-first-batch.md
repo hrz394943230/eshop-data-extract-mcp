@@ -112,7 +112,7 @@
 
 ### login
 
-统一登录工具只接受登录体系：`taobao_tmall`、`douyin`、`taobao`（独立买家）。不接受 `platform: "wxt"` 等子平台入口。`primary_platform` 指定主后台，`platforms` 限定子平台；主入口始终包含在登录结果中。省略子平台时覆盖该体系全部已开放后台。买家专用参数 `reuse_local_chrome` 只用于 `taobao`，启用时每次调用（含重试）自动核验唯一淘宝首页的当前买家身份，并在独立买家配置内再次确认同一身份；不再公开 `expected_account_id`。不公开 `tab_id` 或 `tab_ids`；服务内部记住标签以续接扫码，服务重启后重新发现已有页面，存在歧义时要求用户关闭多余标签。
+统一登录工具只接受登录体系：`taobao_tmall`、`douyin`、`taobao`（独立买家）。不接受 `platform: "wxt"` 等子平台入口。`primary_platform` 指定主后台，`platforms` 限定子平台；主入口始终包含在登录结果中。省略子平台时覆盖该体系全部已开放后台。买家专用参数 `reuse_local_chrome` 只用于 `taobao`，启用时每次调用（含重试）自动核验唯一淘宝首页的当前买家身份，并在独立买家配置内再次确认同一身份；不再公开 `expected_account_id`。不公开 `tab_id` 或 `tab_ids`；服务内部记住标签以续接扫码，服务重启后重新发现已有页面，存在多个同平台标签时建立官方登录入口。
 
 淘宝天猫和抖音复用现有官方 SSO 编排，逐平台返回 `ready`、`needs_login`、`needs_verification`、`permission_denied`、`needs_selection`、`unverified` 或 `error`。顶层 `status` 为 `ready`、`partial` 或 `action_required`，`pending_platforms` 表示尚未尝试的后台。京东、拼多多、小红书沿用已登录页面的逐平台登记，不承诺官方 SSO 互通。完整平台列表见[商家登录](merchant-current-report.md#统一商家登录)。
 

@@ -1,0 +1,400 @@
+  it('淘宝星河人群画像按两种入口各自读取达摩盘并拒绝过期图表', async () => {
+    const origin = 'https://adstar.alimama.com', orderId = '9007199254741601', displayId = '9007199254741603';
+    const gateway = 'https://dmp-gateway.alimama.com';
+    const identity = { memberId: '71301', oaAssetAccountMemberId: '9007199254741611', noLogin: false };
+    const role = { assetAccountId: 'portrait-asset', employeeId: '71303', roleType: 5 };
+    const order = { orderId, settleSeqId: displayId, media: 'DOUYIN', eventId: '71206', businessMode: 1, saleTemplateId: 10211,
+      startTime: '2026-07-01 08:30:00', endTime: '2026-08-02',
+      buttonDetail: { orderFinalDataTab: { status: 1 } } };
+    const rootTab = 'crowdAnalysisData', portraitTab = 'crowdPortraitAnalysis', legacyTab = 'personaData';
+    const indexPath = 'dmp-new/views/pages/cross-bp/insight/index', perspectivePath = 'dmp-new/views/pages/cross-bp/insight/perspective';
+    const chartPath = 'dmp-new/gallery-local/lg-chart/index';
+    const accountPath = '/openapi/param2/1/gateway.unionpub/union.adstar.userinfo.get.json';
+    const rolePath = '/openapi/param2/1/gateway.unionpub/union.oa.login.assetaccount.check';
+    const detailPath = '/api/one/order/get', tabPath = '/api/report/multiscene/effect/tab/get';
+    const secret = 'private-portrait-path-secret';
+    const gatewayCookie = 'portrait-gateway-cookie-private';
+    const html = `<!doctype html><meta charset=utf-8><header data-spm=portalLayoutHeader>星河</header><main></main><script>
+      const identity=${JSON.stringify(identity)}, role=${JSON.stringify(role)}, order=${JSON.stringify(order)};
+      const rootTab='${rootTab}', portraitTab='${portraitTab}', legacyTab='${legacyTab}';
+      const indexPath='${indexPath}', perspectivePath='${perspectivePath}', chartPath='${chartPath}';
+      const reactRoot={stateNode:{}}, orderContext={Provider:{}}, roleContext={Provider:{}}, userContext={Provider:{}};
+      window.__umd_context_={RoleContext:roleContext,UserContext:userContext};
+      localStorage.setItem('__role__',JSON.stringify(role));
+      const host=(node,parent)=>{const f={stateNode:node,return:parent}; node.__reactFiber$portrait=f; return f;};
+      const hooks=(...values)=>values.reduceRight((next,memoizedState)=>({next,memoizedState}),null);
+      const url='/portal/v2/pages/myAdstar/order/list.htm';
+      const ajaxSend=new Set();
+      window.$=()=>({on:(event,send)=>{if(event==='ajaxSend') ajaxSend.add(send);},off:(event,send)=>ajaxSend.delete(send)});
+      window.$.ajax=(settings, done, failed)=>{
+        const xhr=new XMLHttpRequest();
+        xhr.open(settings.type,settings.url);
+        xhr.withCredentials=true;
+        xhr.addEventListener('load',done);
+        xhr.addEventListener('abort',failed);
+        xhr.addEventListener('error',failed);
+        if(!window.suppressPortraitAjaxSend) for(const send of ajaxSend) send(null,xhr,settings);
+        xhr.send(settings.data);
+      };
+      window.mountPortrait=({tab=portraitTab, badContext=false, stalePerspective=false, detachedData=false, pending=false, empty=false,
+        unsafeLabel=false, noComparison=false, verifyDuringTargets=false, badService=false, rap=false, nativeControl=null,
+        legacy=false, wrongComponentEvent=false, wrongComponentDate=false, wrongModule=false}={})=>{
+        window.__isRap__=rap;
+        window.suppressPortraitAjaxSend=nativeControl==='unmarked';
+        const active=legacy?legacyTab:rootTab, moduleInstanceId=legacy?'41':74;
+        const main=document.querySelector('main'); main.innerHTML='<nav><a href="'+url+'">订单管理</a>订单详情</nav><section data-spm=closeCase>'+
+          '<article data-spm="'+active+'"><div id=mx_view_17 mx-view><div data-spm=c3ee8363c>分析对象'+
+          '<div id=currentPerspective data-spm=ce8927830 mx-view="dmp-new/views/pages/cross-bp/insight/perspective?tags=1">'+
+          '<div id=chart37 mx-view="dmp-new/gallery-local/lg-chart/index?data=1">画像图表</div></div></div></div></article></section>';
+        const user={tag:10,type:userContext.Provider,return:reactRoot,memoizedProps:{value:identity}};
+        const operator={tag:10,type:roleContext.Provider,return:user,memoizedProps:{value:role}};
+        reactRoot.stateNode.current={child:user}; user.child=operator;
+        operator.child=host(document.querySelector('header'),operator);
+        const crumb={return:operator,memoizedProps:{listPageUrl:url,listLabel:'订单管理',detailLabel:'订单详情',data:order}};
+        operator.child.sibling=crumb; crumb.child=host(main.querySelector('a'),crumb);
+        const outer=host(main.querySelector('section'),operator); crumb.sibling=outer;
+        const owner={return:outer,memoizedProps:{data:order,tabsVisible:{[rootTab]:true,[legacyTab]:true}},memoizedState:hooks(active)};
+        outer.child=owner;
+        const provider={tag:10,type:orderContext.Provider,return:owner,memoizedProps:{value:{orderInfo:order,enumInfo:{}}}};
+        owner.child=provider;
+        const pane=host(main.querySelector('article'),provider); provider.child=pane;
+        const report={return:pane,memoizedState:hooks(false,tab)}; pane.child=report;
+        let source=report;
+        if(legacy){
+          report.memoizedProps={eventId:wrongComponentEvent?'801':order.settleSeqId,media:order.media,
+            startTime:wrongComponentDate?'2026-07-02':order.startTime,endTime:order.endTime};
+        }else{
+          report.child={return:report,memoizedProps:{activeValue:tab}};
+          source={return:report.child,memoizedProps:{orderInfo:order,loading:false},
+            memoizedState:hooks('',{time:30,media:['red_book','bytedance']})};
+          report.child.child=source;
+        }
+        const contextParams=legacy?{action:'种草',event_id:badContext?order.orderId:order.settleSeqId,mediaType:'douyin_seed',
+          startDate:'20260701 08:30:00',endDate:'20260802',startMonth:'202607',endMonth:'202608'}:
+          {shopId:'',sceneType:3,orderFilterGroupId:254004,orderId:badContext?'801':order.orderId,
+          media:'red_book,bytedance',time:30};
+        const selector={bizCode:'alimama',appCode:'dmpInsight',moduleInstanceId};
+        const bridge={return:source,memoizedProps:{target:indexPath,params:{bizCode:'alimama',moduleInstanceId:wrongModule?74:moduleInstanceId,contextParams}},
+          stateNode:{state:{nodeId:'mx_view_17'}}};
+        source.child=bridge; bridge.child=host(main.querySelector('#mx_view_17'),bridge);
+        const target={internalToken:'${secret}'}, comparison=noComparison?undefined:{aggregate:'all'};
+        const targets=[{displayName:unsafeLabel?'${secret}':'分析人群样本',selectTagOptionSetDTO:target}];
+        const compareTargets=noComparison?[]:[{displayName:'对比人群样本',selectTagOptionSetDTO:comparison}];
+        // A late native reply left this older dataset visible under the valid current selection.
+        const rows=empty?[]:[{optionName:'过期分类',optionValue:'stale',rate:0.91,rateCompare:0.38,tgi:239.47}];
+        const insightTags=[{tagId:37,tagName:'年龄',isLoading:pending,sort:'desc',chartDataFull:rows}];
+        const indexState={...selector,contextParams,targets,compareTargets,target:targets[0].displayName,compareTarget:compareTargets[0]?.displayName,
+          selectTagOptionSetDTO:target,selectTagOptionSetDTOCompare:comparison,insightTags,coverageLoading:false,
+          coverage:empty?undefined:911,hintDataSecurity:false,coverageCompareLoading:false,coverageCompare:2000,
+          hintDataSecurityCompare:true,hintDataSecurityCompareInfo:'样本量不足'};
+        const perspectiveOptions={...selector,selectTagOptionSetDTO:target,selectTagOptionSetDTOCompare:comparison,insightTags};
+        const perspectiveState={...perspectiveOptions,sortType:'tgi',noNeedUnknown:true};
+        if(stalePerspective) perspectiveState.selectTagOptionSetDTO={stale:true};
+        window.nativePortraitRequests=[];
+        const prefix='dmp-advgateway_api_dmp_';
+        const models={
+          [prefix+'insight_targets_post']:'/api/dmp/insight/targets',
+          [prefix+'v2_analysis_coverage_post']:'/api/dmp/v2/analysis/coverage',
+          [prefix+'insight_tag_chart_post']:'/api/dmp/insight/tag/chart',
+        };
+        const getService=()=>({meta:({name})=>({method:'POST',projectName:'dmp-advgateway',url:badService?'/wrong':models[name]})});
+        const requestModel=async request=>{
+          const {name,params}=request;
+          let value;
+          if(name===prefix+'insight_targets_post'){
+            if(verifyDuringTargets){
+              document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>');
+              await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            await Promise.resolve();
+            if(rows.length) {
+              rows[0].optionName='旧请求晚返回';
+              indexState.coverage=955;
+            }
+            value={orderId:order.orderId,contextParams,targets:[{displayName:targets[0].displayName,selectTagOptionSetDTO:{fresh:'target'}}],
+              compareTargets:noComparison?[]:[{displayName:compareTargets[0].displayName,selectTagOptionSetDTO:{fresh:'compare'}}]};
+            if(legacy){value.event_id=nativeControl==='wrongEvent'?order.orderId:order.settleSeqId;value.mediaType='douyin_seed';}
+            if(nativeControl==='wrongCamelEvent') value.eventId=order.eventId;
+            if(nativeControl==='wrongScope') value.contextParams={...contextParams,startMonth:'200001'};
+          }else{
+            const selected=params.selectTagOptionSetDTO?.fresh;
+            if(!['target','compare'].includes(selected)) throw new Error('stale descriptor');
+            if(name===prefix+'v2_analysis_coverage_post'){
+              if(nativeControl==='partialCoverage' && selected==='compare') throw {msg:'报表暂时不可用'};
+              value=selected==='target'?(empty?{}:{coverage:0}):{hintDataSecurity:true,
+                hintDataSecurityInfo:nativeControl==='gatewayCookie'?${JSON.stringify(gatewayCookie)}:'样本量不足',coverage:999};
+            }else if(name===prefix+'insight_tag_chart_post'){
+              if(nativeControl==='rejected' && selected==='target') throw {info:{ok:false,code:'FAIL_SYS_USER_VALIDATE'}};
+              if(nativeControl==='bag' && selected==='target') throw {nativeError:{info:{ok:false}},
+                bag:{get:key=>key==='data'?{errorInfo:{code:'FAIL_SYS_USER_VALIDATE'}}:null}};
+              if(nativeControl==='model' && selected==='target') return {get:key=>key==='data'?{errorInfo:{code:'RGV_VERIFY'}}:null};
+              if(nativeControl==='http401' && selected==='target') throw {msg:'请求失败 status=401'};
+              if(nativeControl==='login' && selected==='target') throw {info:{code:'LOGIN_REQUIRED'}};
+              value={tagId:37,chartDataFull:empty?[]:selected==='target'?
+                [{optionName:'18–24岁',optionValue:'age',rate:0},{optionName:'未说明',optionValue:'01',rate:'0.55'}]:
+                [{optionValue:'age',rate:0.25},{optionValue:1,rate:0.2}]};
+            }
+          }
+          if(legacy && value && name!==prefix+'insight_targets_post') Object.assign(value,
+            {event_id:order.settleSeqId,mediaType:'douyin_seed',moduleInstanceId:request.urlParams.moduleInstanceId});
+          return {get:key=>key==='data.result'?value:null};
+        };
+        const fetch=(requests,callback)=>{
+          const read=Promise.all(requests.map(request=>new Promise((resolve,reject)=>{
+            window.nativePortraitRequests.push(request);
+            const url=new URL(models[request.name],${JSON.stringify(gateway)});
+            url.search=new URLSearchParams(request.urlParams);
+            const data=request.isJson?JSON.stringify(request.params):new URLSearchParams(Object.entries(request.params)
+              .map(([key,value])=>[key,typeof value==='object'?JSON.stringify(value):String(value)])).toString();
+            window.$.ajax({url:url.href,type:'POST',data},()=>resolve(requestModel(request)),()=>reject({msg:'传输已停止'}));
+          })));
+          if(!callback) return read;
+          return read.then(models=>callback(null,...models),error=>callback(error.nativeError??error,error.bag));
+        };
+        const entry=(path,state,options)=>({path,$v:{updater:{get:()=>state},options,fetch,getService}});
+        const frames={
+          mx_view_17:entry(indexPath,indexState,{...selector,contextParams}),
+          currentPerspective:entry(perspectivePath+'?tags=1',perspectiveState,perspectiveOptions),
+          chart37:entry(chartPath+'?data=1',{data:detachedData?rows.slice():rows}),
+        };
+        window.seajs={resolve:()=> 'loaded-magix',cache:{'loaded-magix':{exports:{
+          config:key=>key==='dmp-advgateway.api.host'?'//dmp-gateway.alimama.com':null,Vframe:{get:id=>frames[id]}}}}};
+        window.changePortrait=()=>{perspectiveState.sortType='rate';};
+      };
+      mountPortrait();
+      </script>`;
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'taobao-star-crowd-portrait-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'taobao-star-crowd-portrait') }, stderr: 'ignore',
+    });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const call = () => client.callTool({ name: 'taobao_star_read_current_order_crowd_portrait', arguments: { tab_id: target.id } });
+    const requests: string[] = [];
+    const canceledPortraitRequests = new Set<string>();
+    let holdComparison = false;
+    let comparisonNetworkId: string | undefined;
+    let comparisonResponse: http.ServerResponse | undefined;
+    let replyToTarget: (() => void) | undefined;
+    let comparisonClosed = false;
+    let gatewayVerification: 'html' | 'redirect' | 'gateway_redirect' | 'json' | 'message' | 'risk' | undefined;
+    let chasedVerification = 0;
+    const gatewayHeaders: http.IncomingHttpHeaders[] = [];
+    const gatewayDiagnostics: string[] = [];
+    let scenario: 'normal' | 'denied' | 'deny_legacy' | 'foreign_order_template' | 'foreign_order_date' | 'drift' | 'verification' = 'normal';
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, path: detailPath, name: 'portrait-path-session', value: secret, secure: true, httpOnly: true });
+      const setGatewayCookie = (value: string) => page.Network.setCookie({ url: gateway, path: '/api/dmp',
+        name: 'portrait-gateway-session', value, secure: true, httpOnly: true });
+      await setGatewayCookie(gatewayCookie);
+      serveFixture = async (request, response) => {
+        const url = new URL(request.url ?? '/', `https://${request.headers.host}`);
+        gatewayDiagnostics.push(`${request.method} ${url.origin}${url.pathname}`);
+        if (url.hostname === 'sec.taobao.com' || (url.origin === gateway && url.pathname === '/captcha')) {
+          chasedVerification++;
+          response.writeHead(403).end();
+          return;
+        }
+        if (url.origin === origin && request.method === 'GET') {
+          const p = url.pathname;
+          if (p === '/portal/v2/pages/myAdstar/order/detail.htm') {
+            response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+            return;
+          }
+          if (![accountPath, rolePath, detailPath, tabPath].includes(p)) {
+            response.writeHead(404).end();
+            return;
+          }
+          if (p === detailPath || p === tabPath) requests.push(p);
+          if (p === tabPath && scenario === 'drift') await evaluate('changePortrait(); void 0');
+          if (p === tabPath && scenario === 'verification') {
+            await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+            return;
+          }
+          const model = p === accountPath ? identity : p === rolePath ? { checkResult: true } : p === detailPath ?
+            { ...order, saleTemplateId: scenario === 'foreign_order_template' ? 10195 : order.saleTemplateId,
+              startTime: scenario === 'foreign_order_date' ? '2026-07-02' : order.startTime } :
+            { orderId, [rootTab]: scenario !== 'denied', [legacyTab]: scenario !== 'deny_legacy' };
+          response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ success: true, model }));
+          return;
+        }
+        if (url.origin !== gateway || request.method !== 'POST') {
+          response.writeHead(404).end();
+          return;
+        }
+        gatewayHeaders.push(request.headers);
+        const chunks: Buffer[] = [];
+        request.on('data', chunk => chunks.push(chunk));
+        request.on('end', () => {
+          const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' };
+          const respond = () => response.writeHead(200, { ...headers, 'Content-Type': 'application/json' }).end('{}');
+          if (!holdComparison || url.pathname !== '/api/dmp/insight/tag/chart') return respond();
+          if (Buffer.concat(chunks).toString().includes('"fresh":"compare"')) {
+            comparisonResponse = response;
+            response.on('close', () => { comparisonClosed = !response.writableFinished; });
+            replyToTarget?.();
+            return;
+          }
+          replyToTarget = () => {
+            if (gatewayVerification === 'redirect' || gatewayVerification === 'gateway_redirect') {
+              const location = gatewayVerification === 'gateway_redirect' ? '/captcha' : 'https://sec.taobao.com/portrait-verify';
+              response.writeHead(302, { ...headers, Location: location }).end();
+            } else if (gatewayVerification === 'html') {
+              response.writeHead(403, { ...headers, 'Content-Type': 'text/html; charset=utf-8' })
+                .end('<h1>请求受限</h1><p>当前请求需要人机验证</p>');
+            } else if (gatewayVerification === 'json') {
+              response.writeHead(403, { ...headers, 'Content-Type': 'application/json' }).end('{"info":{"code":"RGV_VERIFY"}}');
+            } else if (gatewayVerification === 'message' || gatewayVerification === 'risk') {
+              const message = gatewayVerification === 'risk' ? '触发平台风控，请在页面完成校验' : '当前请求需要安全验证';
+              response.writeHead(403, { ...headers, 'Content-Type': 'application/json' })
+                .end(JSON.stringify({ info: { message } }));
+            } else respond();
+          };
+          if (comparisonResponse) replyToTarget();
+        });
+      };
+      page.Network.loadingFailed(({ requestId, canceled, errorText, corsErrorStatus }) => {
+        if (canceled) canceledPortraitRequests.add(requestId);
+        gatewayDiagnostics.push(`${errorText} ${corsErrorStatus?.corsError ?? ''}`);
+      });
+      page.Network.requestWillBeSent(({ request, requestId }) => {
+        if (holdComparison && request.url.startsWith(`${gateway}/api/dmp/insight/tag/chart?`) &&
+            request.postData?.includes('"fresh":"compare"')) comparisonNetworkId = requestId;
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/portal/v2/pages/myAdstar/order/detail.htm?orderId=${orderId}` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await call())).toBe('SESSION_REQUIRED');
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      scenario = 'deny_legacy';
+      const result = await call();
+      expect(result.isError, JSON.stringify({ code: result.isError ? resultCode(result) : null, gatewayDiagnostics })).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({ status: 'results', report: { order_id: orderId, display_order_id: displayId,
+        media: 'DOUYIN', view: 'order_crowd', media_filters: ['red_book', 'bytedance'], lookback_days: 30, scene_type: 3,
+        target: '分析人群样本', comparison_target: '对比人群样本', exclude_unknown: true, sort_by: 'tgi',
+        coverage: { status: 'available', value: 0, note: null }, comparison_coverage: { status: 'suppressed', value: null, note: '样本量不足' },
+        distributions: [{ tag_id: '37', label: '年龄', direction: 'desc', status: 'results', rows: [
+          { bucket: '未说明', rate: '0.55', comparison_rate: 0.2, tgi: 275 }, { bucket: '18–24岁', rate: 0, comparison_rate: 0.25, tgi: 0 },
+        ] }] } });
+      expect(JSON.stringify(result.structuredContent?.report)).not.toMatch(/internalToken|private-portrait|过期分类|旧请求晚返回/);
+      expect(requests).toEqual([detailPath, tabPath]);
+      expect(gatewayHeaders).toHaveLength(5);
+      expect(gatewayHeaders.every(headers => headers['content-language'] === undefined &&
+        headers.cookie?.includes(`portrait-gateway-session=${gatewayCookie}`))).toBe(true);
+      const nativeRequests = (await evaluate('nativePortraitRequests')).result.value as Array<{ name: string; params: Record<string, unknown>; urlParams: Record<string, unknown> }>;
+      expect(nativeRequests.map(entry => entry.name.split('_dmp_')[1])).toEqual([
+        'insight_targets_post', 'v2_analysis_coverage_post', 'v2_analysis_coverage_post', 'insight_tag_chart_post', 'insight_tag_chart_post',
+      ]);
+      expect(nativeRequests[0].params.contextParams).toMatchObject({ orderId, sceneType: 3, time: 30, media: 'red_book,bytedance' });
+      expect(nativeRequests[3].params).toMatchObject({ needUnknown: false, tagId: 37, selectTagOptionSetDTO: { fresh: 'target' } });
+      expect(nativeRequests[4].urlParams).toEqual({ bizCode: 'alimama' });
+      requests.length = 0;
+      scenario = 'denied';
+      await evaluate('mountPortrait({legacy:true}); void 0');
+      const legacy = await call();
+      expect(legacy.structuredContent).toMatchObject({ status: 'results', report: { order_id: orderId, display_order_id: displayId,
+        view: 'legacy_event', start_date: '2026-07-01', end_date: '2026-08-02', portrait_media_type: 'douyin_seed',
+        target: '分析人群样本', coverage: { status: 'available', value: 0 } } });
+      expect(legacy.structuredContent?.report).not.toHaveProperty('lookback_days');
+      expect(requests).toEqual([detailPath, tabPath]);
+      const legacyRequests = (await evaluate('nativePortraitRequests')).result.value as typeof nativeRequests;
+      expect(legacyRequests[0].params.contextParams).toEqual({ action: '种草', event_id: displayId, mediaType: 'douyin_seed',
+        startDate: '20260701 08:30:00', endDate: '20260802', startMonth: '202607', endMonth: '202608' });
+      expect(legacyRequests.map(request => request.urlParams.moduleInstanceId)).toEqual(['41', '41', '41', '41', undefined]);
+      for (const [next, code] of [['deny_legacy', 'PERMISSION_DENIED'], ['foreign_order_date', 'IDENTITY_MISMATCH']] as const) {
+        scenario = next;
+        await evaluate('mountPortrait({legacy:true}); void 0');
+        expect(resultCode(await call()), next).toBe(code);
+        expect((await evaluate('nativePortraitRequests.length')).result.value).toBe(0);
+      }
+      scenario = 'normal';
+      for (const control of ['wrongEvent', 'wrongCamelEvent', 'wrongScope']) {
+        await evaluate(`mountPortrait({legacy:true,nativeControl:'${control}'}); void 0`);
+        expect(resultCode(await call()), control).toBe('IDENTITY_MISMATCH');
+        expect((await evaluate('nativePortraitRequests.length')).result.value).toBe(1);
+      }
+      for (const params of ["tab:'crowdFunnelChart'", 'badContext:true', 'stalePerspective:true', 'detachedData:true',
+        'pending:true', 'unsafeLabel:true', 'badService:true', 'rap:true', 'legacy:true,badContext:true',
+        'legacy:true,wrongComponentEvent:true', 'legacy:true,wrongComponentDate:true', 'legacy:true,wrongModule:true']) {
+        requests.length = 0;
+        await evaluate(`mountPortrait({${params}}); void 0`);
+        expect((await call()).structuredContent, params).toMatchObject({ status: 'unrecognized', report: null });
+        expect(requests).toHaveLength(0);
+        expect((await evaluate('nativePortraitRequests.length')).result.value).toBe(0);
+      }
+      await evaluate('mountPortrait({empty:true}); void 0');
+      expect((await call()).structuredContent).toMatchObject({ status: 'empty', report: { coverage: { status: 'unavailable', value: null },
+        distributions: [{ rows: [], status: 'empty' }] } });
+      await evaluate('mountPortrait({noComparison:true}); void 0');
+      expect((await call()).structuredContent).toMatchObject({ status: 'results', report: { comparison_target: null, comparison_coverage: null,
+        distributions: [{ rows: [{ comparison_rate: null, tgi: null }, { comparison_rate: null, tgi: null }] }] } });
+      await evaluate("mountPortrait({nativeControl:'partialCoverage'}); void 0");
+      expect((await call()).structuredContent).toMatchObject({ status: 'results', report: { coverage: { status: 'available', value: 0 },
+        comparison_coverage: { status: 'unavailable', value: null } } });
+      for (const [next, expected] of [['denied', 'PERMISSION_DENIED'], ['foreign_order_template', 'IDENTITY_MISMATCH'],
+        ['drift', 'PAGE_CHANGED'], ['verification', 'PLATFORM_VERIFICATION']] as const) {
+        await evaluate('mountPortrait(); void 0');
+        scenario = next;
+        expect(resultCode(await call()), next).toBe(expected);
+      }
+      scenario = 'normal';
+      await evaluate("document.querySelector('[role=alertdialog]')?.remove();mountPortrait({verifyDuringTargets:true});void 0");
+      expect(resultCode(await call())).toBe('PLATFORM_VERIFICATION');
+      expect((await evaluate('nativePortraitRequests.length')).result.value).toBe(1);
+      for (const [control, expected] of [['rejected', 'PLATFORM_VERIFICATION'], ['bag', 'PLATFORM_VERIFICATION'], ['model', 'PLATFORM_VERIFICATION'],
+        ['http401', 'AUTH_EXPIRED'], ['login', 'AUTH_EXPIRED']] as const) {
+        await evaluate(`document.querySelector('[role=alertdialog]')?.remove();mountPortrait({nativeControl:'${control}'});void 0`);
+        holdComparison = control === 'rejected' || control === 'bag';
+        comparisonNetworkId = undefined;
+        comparisonResponse = undefined;
+        replyToTarget = undefined;
+        const started = Date.now();
+        expect(resultCode(await call()), control).toBe(expected);
+        expect(Date.now() - started).toBeLessThan(6500);
+        if (holdComparison) await vi.waitFor(() => expect(canceledPortraitRequests.has(comparisonNetworkId ?? '')).toBe(true));
+      }
+      for (const mode of ['html', 'redirect', 'gateway_redirect', 'json', 'message', 'risk'] as const) {
+        holdComparison = true;
+        comparisonNetworkId = undefined;
+        comparisonResponse = undefined;
+        comparisonClosed = false;
+        replyToTarget = undefined;
+        gatewayVerification = mode;
+        await evaluate('mountPortrait(); void 0');
+        expect(resultCode(await call()), mode).toBe('PLATFORM_VERIFICATION');
+        await vi.waitFor(() => {
+          expect(comparisonClosed, mode).toBe(true);
+          expect(canceledPortraitRequests.has(comparisonNetworkId ?? ''), mode).toBe(true);
+        });
+        expect(chasedVerification).toBe(0);
+      }
+      gatewayVerification = undefined;
+      holdComparison = false;
+      await evaluate("mountPortrait({nativeControl:'unmarked'}); void 0");
+      const beforeUnmarked = gatewayHeaders.length;
+      expect(resultCode(await call())).toBe('PAGE_READ_FAILED');
+      expect(gatewayHeaders).toHaveLength(beforeUnmarked);
+      await evaluate('mountPortrait(); void 0');
+      const parallelReports = await Promise.all([call(), call()]);
+      for (const report of parallelReports) expect(report.structuredContent).toMatchObject({ status: 'results' });
+      await evaluate("mountPortrait({nativeControl:'gatewayCookie'}); void 0");
+      const protectedReport = await call();
+      expect(protectedReport.structuredContent).toMatchObject({ status: 'results', report: { comparison_coverage: { note: null } } });
+      expect(JSON.stringify(protectedReport)).not.toContain(gatewayCookie);
+      await setGatewayCookie('changed-gateway-cookie');
+      const beforeCookieChange = gatewayHeaders.length;
+      expect(resultCode(await call())).toBe('AUTH_EXPIRED');
+      expect(gatewayHeaders).toHaveLength(beforeCookieChange);
+    } finally {
+      serveFixture = undefined;
+      await client.close().catch(() => {});
+      await page.close().catch(() => {});
+      await CDP.Close({ port, id: target.id }).catch(() => {});
+    }
+  }, 20_000);

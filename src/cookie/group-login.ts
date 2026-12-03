@@ -52,7 +52,7 @@ async function capture(platform: string, tabId: string, expected?: PageIdentity)
 
 /** Interactive bootstrap; all pages stay open so scanning and permission prompts can be resumed. */
 export async function loginMerchantGroup(options: GroupLoginOptions) {
-  if (active) throw new CdpPageError('TAB_REQUIRED');
+  if (active) throw new CdpPageError('LOGIN_IN_PROGRESS');
   const primary = options.primary_platform ?? primaryDefaults[options.group];
   const requested = [...new Set([primary, ...(options.platforms ?? PLATFORMS.filter(p => p.loginEntry?.group === options.group).map(p => p.id))])];
   if (![...requested, ...Object.keys(options.tab_ids ?? {})].every(id => PLATFORMS.some(p => p.id === id && p.loginEntry?.group === options.group))) {
@@ -87,8 +87,9 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
             if (primarySelected && page.browserContextId !== context) return false;
             try { return definition.classify(new URL(page.url)) === 'supported'; } catch { return false; }
           });
-          if (candidates.length > 1) throw new CdpPageError('TAB_REQUIRED');
-          selected = candidates[0];
+          // Several report tabs do not imply several logins. Let the official
+          // entry resolve the profile's session instead of choosing a report tab.
+          selected = candidates.length === 1 ? candidates[0] : undefined;
         }
         if (!selected) {
           const { targetId } = await browser.Target.createTarget({ url: platform.loginEntry!.url,
@@ -124,10 +125,13 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
       const pending = results.find(result => result.status !== 'ready' && result.tab_id);
       if (pending?.tab_id) await activateAndFocus(pending.tab_id).catch(() => {});
       const ready = results.filter(result => result.status === 'ready').length;
+      const deniedOnly = results.some(result => result.status === 'permission_denied') &&
+        results.every(result => result.status === 'ready' || result.status === 'permission_denied');
       return {
         group: options.group, success: ready === requested.length,
         status: ready === requested.length ? 'ready' : ready > 0 ? 'partial' : 'action_required',
         message: ready === requested.length ? '所选平台均已就绪' :
+          deniedOnly ? '平台存在账号准入或权限限制，请查看各平台结果；已就绪平台可独立使用。' :
           '请在保留的 Chrome 标签完成扫码、账号选择或授权，然后使用相同参数再次调用；已就绪平台可独立使用。',
         platforms: results, pending_platforms: requested.filter(id => !results.some(result => result.platform === id)),
         tab_ids: Object.fromEntries(requested.filter(id => tabs.has(id)).map(id => [id, tabs.get(id)!])),

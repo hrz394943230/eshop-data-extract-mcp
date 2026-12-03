@@ -19,9 +19,9 @@ import { readSycmProductOverview, readSycmProductSkus, readSycmProductTrend, syc
 import { readSycmPeerDay, readSycmPeerTrend, readSycmShopProfile, sycmPeerDayMetrics, sycmPeerTrendMetrics } from '../cdp/sycm-benchmarks.js';
 import { readSycmShopDailyCore, readSycmShopPromotion, readSycmShopSearchWords, sycmSearchWordMetrics, sycmSearchWordSort,
   sycmShopDailyCoreMetrics, sycmShopPromotionMetrics, type SycmSearchWordSort } from '../cdp/sycm-shop-detail.js';
-import { withRegisteredMerchantPage } from '../cookie/manager.js';
+import { withRegisteredMerchantSession } from '../cookie/manager.js';
 import { getPlatform } from '../cookie/platform-registry.js';
-import { requireMerchantCookieScope } from '../cookie/platforms/merchant-report.js';
+import { requireMerchantSessionIdentity } from '../cookie/platforms/merchant-report.js';
 import { pageToolResponse } from './browser-page.js';
 
 export const day = z.iso.date().refine(value => !value.startsWith('0000-'));
@@ -249,11 +249,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_daily_trend', {
     description: '在当前生意参谋店铺的已登录会话中查询截至指定日期的经营日趋势。',
     inputSchema: dailyInput, outputSchema: dailyOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, end_date }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, end_date }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
     const result = await readSycmDailyTrend(page, identity, end_date,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
-    const { text } = createReportSanitizer(stored.cookies);
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
+    const { text } = createReportSanitizer(stored.redactionCookies);
     if ([result.latest, result.end, ...result.points.map(point => point.date)].some(value => text(value) !== value)) {
       throw new CdpPageError('PAGE_READ_FAILED');
     }
@@ -266,10 +266,10 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_realtime_overview', {
     description: '读取当前生意参谋店铺当天的实时支付、访客、浏览、加购和退款率。',
     inputSchema: pageInput, outputSchema: realtimeOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
     const result = await readSycmRealtime(page, identity);
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     if (text(result.date) !== result.date) throw new CdpPageError('PAGE_READ_FAILED');
     const metrics = projectMetrics(sycmRealtimeMetrics, result.metrics, text);
     return { platform: 'sycm', tab_id: tabId, account_id: identity.accountId, store_id: identity.storeId,
@@ -281,11 +281,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_period_overview', {
     description: '按指定截止日查询当前生意参谋店铺的流量、支付、加购与下单汇总。',
     inputSchema: periodInput, outputSchema: periodOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, end_date, period }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, end_date, period }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
     const result = await readSycmPeriodOverview(page, identity, period, end_date,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
-    const { text } = createReportSanitizer(stored.cookies);
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const traffic = projectPeriodComponent(sycmPeriodTrafficMetrics, result.traffic, text);
     const trade = projectPeriodComponent(sycmPeriodTradeMetrics, result.trade, text);
     const statuses = [traffic.status, trade.status];
@@ -298,11 +298,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_traffic_sources', {
     description: '查询当前生意参谋店铺在所选周期的主要流量来源，按访客数排序。',
     inputSchema: sourceInput, outputSchema: sourceOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, end_date, period, limit }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, end_date, period, limit }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
     const result = await readSycmShopSources(page, identity, period, end_date, limit,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
-    const { text } = createReportSanitizer(stored.cookies);
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
+    const { text } = createReportSanitizer(stored.redactionCookies);
     return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text), limit,
       ...sourceRows(result, text) };
   })));
@@ -311,11 +311,11 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '查询当前生意参谋店铺在所选周期的商品表现排行，支持排序指标和分页。',
     inputSchema: rankInput, outputSchema: rankOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, end_date, period, sort_by, page: pageNumber, page_size }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
       const result = await readSycmProductRanking(page, identity, period, end_date, sort_by, pageNumber, page_size,
-        () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
-      const { text } = createReportSanitizer(stored.cookies);
+        () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const rows = result.rows.flatMap(row => text(row.id) !== row.id ? [] : [{ item_id: row.id,
         item_name: row.name && text(row.name) === row.name ? row.name : null, position: row.position,
         metrics: projectMetrics(sycmRankingMetrics, row.metrics, text) }]);
@@ -329,10 +329,10 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_list_market_categories', {
     description: '列出当前生意参谋店铺在市场普惠版中有权查看的类目。',
     inputSchema: marketCategoryInput, outputSchema: marketCategoriesOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, query, leaf_only, limit }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, query, leaf_only, limit }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
     const { rows, rawCount } = await readSycmMarketCategories(page, { ...identity, storeId: identity.storeId });
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const publicRows = rows.filter(category => text(category.id) === category.id && text(category.name) === category.name);
     const byId = new Map(publicRows.map(category => [category.id, category]));
     const term = query?.toLowerCase();
@@ -352,11 +352,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_market_category_overview', {
     description: '查询当前店铺有权限的生意参谋市场类目大盘，保留普惠版展示的区间。',
     inputSchema: marketOverviewInput, outputSchema: marketOverviewOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, end_date, period, category_id }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, end_date, period, category_id }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const result = await readSycmMarketOverview(page, { ...identity, storeId: identity.storeId }, period, end_date, category_id, text,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     const metrics = Object.fromEntries(Object.entries(sycmMarketOverviewMetrics).map(([key, field]) => {
       const value = result.values[key as keyof typeof sycmMarketOverviewMetrics];
       return [field, value !== null && text(value) === value ? value : null];
@@ -369,11 +369,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_daily_core_metrics', {
     description: '读取当前生意参谋店铺指定自然日的经营、退款、复购、推广和履约指标。',
     inputSchema: dailyInput, outputSchema: shopDailyCoreOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, end_date }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, end_date }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
     const result = await readSycmShopDailyCore(page, { ...identity, storeId: identity.storeId }, end_date,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
-    const { text } = createReportSanitizer(stored.cookies);
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const metrics = projectMetrics(sycmShopDailyCoreMetrics, result.metrics, text);
     return { ...windowFields(tabId, identity.accountId, identity.storeId, 'day', result, text),
       status: Object.values(metrics).some(value => value !== null) ? 'results' : result.hasFields ? 'unrecognized' : 'empty', metrics };
@@ -382,11 +382,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_promotion_overview', {
     description: '读取当前生意参谋店铺所选周期的推广花费、点击、总 ROI 和广告引导成交金额。',
     inputSchema: periodInput, outputSchema: shopPromotionOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, period, end_date }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, period, end_date }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
     const result = await readSycmShopPromotion(page, { ...identity, storeId: identity.storeId }, period, end_date,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
-    const { text } = createReportSanitizer(stored.cookies);
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const metrics = projectMetrics(sycmShopPromotionMetrics, result.metrics, text);
     return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text),
       status: Object.values(metrics).some(value => value !== null) ? 'results' : result.hasFields ? 'unrecognized' : 'empty', metrics };
@@ -396,11 +396,11 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '分页读取为当前生意参谋店铺带来流量的买家搜索词及对应的访客、转化和支付数据。',
     inputSchema: searchInput, outputSchema: searchOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, period, end_date, sort_by, page: pageNumber, page_size }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
       const result = await readSycmShopSearchWords(page, { ...identity, storeId: identity.storeId }, period, end_date, sort_by, pageNumber, page_size,
-        () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
-      const { text } = createReportSanitizer(stored.cookies);
+        () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const rows = result.rows.flatMap(row => text(row.keyword) === row.keyword
         ? [{ keyword: row.keyword, metrics: projectMetrics(sycmSearchWordMetrics, row.metrics, text) }] : []);
       const total = result.total !== null && text(result.total) === result.total ? result.total : null;
@@ -413,12 +413,12 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_product_overview', {
     description: '读取已登记店铺商品的所选周期支付、商品流量、转化、加购、退款和推广指标。',
     inputSchema: productInput, outputSchema: productOverviewOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, period, end_date, item_id }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, period, end_date, item_id }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     if (text(item_id) !== item_id) throw new CdpPageError('REPORT_FILTER_INVALID');
     const result = await readSycmProductOverview(page, { ...identity, storeId: identity.storeId }, period, end_date, item_id,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     const metrics = projectMetrics(sycmProductOverviewMetrics, result.metrics, text);
     return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text), item_id,
       status: Object.values(metrics).some(value => value !== null) ? 'results' : result.hasFields ? 'unrecognized' : 'empty', metrics };
@@ -427,12 +427,12 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_product_daily_trend', {
     description: '读取已登记店铺商品截至指定自然日的近 30 日销售趋势。',
     inputSchema: productTrendInput, outputSchema: productTrendOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, end_date, item_id }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, end_date, item_id }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     if (text(item_id) !== item_id) throw new CdpPageError('REPORT_FILTER_INVALID');
     const result = await readSycmProductTrend(page, { ...identity, storeId: identity.storeId }, end_date, item_id,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     if (result.points.some(({ date }) => date !== null && text(date) !== date)) throw new CdpPageError('PAGE_READ_FAILED');
     const rows = result.points.map((point, index) => ({ date: point.date, position: index + 1,
       metrics: projectMetrics(sycmProductTrendMetrics, point.metrics, text),
@@ -446,12 +446,12 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '分页读取已登记店铺商品的 SKU 表现，按支付金额降序排列。',
     inputSchema: productSkuInput, outputSchema: productSkuOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, period, end_date, item_id, page: pageNumber, page_size }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       if (text(item_id) !== item_id) throw new CdpPageError('REPORT_FILTER_INVALID');
       const result = await readSycmProductSkus(page, { ...identity, storeId: identity.storeId }, period, end_date, item_id, pageNumber, page_size,
-        () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+        () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
       const rows = result.rows.flatMap(row => text(row.id) !== row.id ? [] : [{ sku_id: row.id,
         sku_name: row.name && text(row.name) === row.name ? row.name : null, metrics: projectMetrics(sycmSkuMetrics, row.metrics, text) }]);
       const total = result.total !== null && text(result.total) === result.total ? result.total : null;
@@ -463,12 +463,12 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_product_traffic_sources', {
     description: '读取已登记店铺商品的主要流量来源及其下级渠道。',
     inputSchema: productSourcesInput, outputSchema: productSourcesOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, period, end_date, item_id, limit }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, period, end_date, item_id, limit }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     if (text(item_id) !== item_id) throw new CdpPageError('REPORT_FILTER_INVALID');
     const result = await readSycmProductSources(page, { ...identity, storeId: identity.storeId }, period, end_date, item_id, limit,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text), item_id, limit, ...sourceRows(result, text) };
   })));
 
@@ -476,12 +476,12 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '分页读取当前店铺有权查看的生意参谋市场类目商品排行。',
     inputSchema: marketRankInput, outputSchema: marketRankOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, period, end_date, category_id, rank_by, price_segment_id, page: pageNumber, page_size }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const result = await readSycmMarketRanking(page, { ...identity, storeId: identity.storeId }, { period, endDate: end_date, categoryId: category_id },
         'items', rank_by, { page: pageNumber, pageSize: page_size }, price_segment_id, text,
-        () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+        () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
       const rows = result.rows.flatMap(row => {
         const id = safeValue(row.item_id, text);
         return id ? [{ ...marketRankProjection(row, text), item_id: id, item_name: safeValue(row.item_name, text),
@@ -497,12 +497,12 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '分页读取当前店铺有权查看的生意参谋市场类目店铺排行。',
     inputSchema: marketShopRankInput, outputSchema: marketShopRankOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, period, end_date, category_id, rank_by, price_segment_id, page: pageNumber, page_size }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const result = await readSycmMarketRanking(page, { ...identity, storeId: identity.storeId }, { period, endDate: end_date, categoryId: category_id },
         'shops', rank_by, { page: pageNumber, pageSize: page_size }, price_segment_id, text,
-        () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+        () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
       const rows = result.rows.flatMap(row => safeValue(row.shop_name, text) ? [{ ...marketRankProjection(row, text),
         sale_items: safeValue(row.sale_items, text), is_current_shop: row.is_current }] : []);
       return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text),
@@ -514,12 +514,12 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '分页读取当前店铺有权查看的市场类目热搜词和飙升词。',
     inputSchema: marketKeywordInput, outputSchema: marketKeywordOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, period, end_date, category_id, rank_type, word_type, query, page: pageNumber, page_size }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const result = await readSycmMarketKeywords(page, { ...identity, storeId: identity.storeId }, { period, endDate: end_date, categoryId: category_id },
         { rankType: rank_type, wordType: word_type, query, page: pageNumber, pageSize: page_size }, text,
-        () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+        () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
       const rows = result.rows.flatMap(row => {
         if (text(row.keyword) !== row.keyword) return [];
         if (query && !row.keyword.toLowerCase().includes(query.toLowerCase())) throw new CdpPageError('PAGE_READ_FAILED');
@@ -534,11 +534,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_list_market_price_segments', {
     description: '列出当前店铺市场类目排行可用的价格段及其筛选 ID。',
     inputSchema: marketOverviewInput, outputSchema: marketPriceSegmentsOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, period, end_date, category_id }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, period, end_date, category_id }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const result = await readSycmMarketPriceSegments(page, { ...identity, storeId: identity.storeId },
-      { period, endDate: end_date, categoryId: category_id }, text, () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      { period, endDate: end_date, categoryId: category_id }, text, () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     const rows = result.rows.flatMap(row => text(row.id) === row.id && text(row.label) === row.label
       ? [{ price_segment_id: row.id, label: row.label }] : []);
     return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text), market_version: 'free',
@@ -549,11 +549,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_list_market_price_bands', {
     description: '列出当前授权市场类目的洞察价格带、增长成交象限及支付买家区间。',
     inputSchema: marketOverviewInput, outputSchema: marketBandOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, period, end_date, category_id }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, period, end_date, category_id }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const result = await readSycmMarketPriceBands(page, { ...identity, storeId: identity.storeId },
-      { period, endDate: end_date, categoryId: category_id }, text, () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      { period, endDate: end_date, categoryId: category_id }, text, () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     const rows = result.rows.flatMap(row => text(row.band_id) === row.band_id && text(row.label) === row.label
       ? [{ ...row, paid_buyers: safeValue(row.paid_buyers, text) }] : []);
     return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text), market_version: 'free',
@@ -573,12 +573,12 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '读取当前市场类目所选洞察价格带的热销商品。',
     inputSchema: bandItemsInput, outputSchema: bandItemsOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, period, end_date, category_id, band_id, limit }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const result = await readSycmMarketPriceBandItems(page, { ...identity, storeId: identity.storeId },
         { period, endDate: end_date, categoryId: category_id }, band_id, text,
-        () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+        () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
       return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text), market_version: 'free',
         category_id, category_name: result.categoryName, band_id, ...insightItems(result, limit, text) };
     })));
@@ -586,11 +586,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_list_market_category_attributes', {
     description: '列出当前授权市场类目可分析的商品属性。',
     inputSchema: categoryAttrInput, outputSchema: attrListOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, category_id }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, category_id }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const result = await readSycmCategoryAttributes(page, { ...identity, storeId: identity.storeId }, category_id,
-      text, () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      text, () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     const rows = result.rows.filter(row => text(row.attribute_id) === row.attribute_id && text(row.name) === row.name);
     return { platform: 'sycm', tab_id: tabId, account_id: identity.accountId, store_id: identity.storeId, timezone: 'Asia/Shanghai',
       category_id, category_name: result.categoryName, market_version: 'free', status: rows.length ? 'results' : result.rawCount ? 'unrecognized' : 'empty',
@@ -601,12 +601,12 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '分页读取当前授权市场类目的一项或两项属性组合的支付和动销指标。',
     inputSchema: attrValuesInput, outputSchema: attrValuesOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, period, end_date, category_id, attribute_ids, page: pageNumber, page_size }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const result = await readSycmMarketAttributeValues(page, { ...identity, storeId: identity.storeId },
         { period, endDate: end_date, categoryId: category_id }, attribute_ids, { page: pageNumber, pageSize: page_size }, text,
-        () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+        () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
       const rows = result.rows.flatMap(row => text(row.label) === row.label ? [{ label: row.label, value_ids: safeValue(row.value_ids, text),
         paid_buyers: safeValue(row.paid_buyers, text), payment_amount_share: safeValue(row.payment_amount_share, text),
         payment_amount_growth_rate: safeValue(row.payment_amount_growth_rate, text), active_item_growth_rate: safeValue(row.active_item_growth_rate, text),
@@ -619,12 +619,12 @@ export function registerSycmNativeTools(server: McpServer): void {
     description: '读取当前授权市场类目中已确认的属性值组合所对应的热销商品。',
     inputSchema: attrItemsInput, outputSchema: attrItemsOutput, annotations: { readOnlyHint: true },
   }, ({ tab_id, period, end_date, category_id, attribute_ids, value_ids, value_page, value_page_size, limit }) => pageToolResponse(() =>
-    withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+    withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
       if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const { text } = createReportSanitizer(stored.cookies);
+      const { text } = createReportSanitizer(stored.redactionCookies);
       const result = await readSycmMarketAttributeItems(page, { ...identity, storeId: identity.storeId },
         { period, endDate: end_date, categoryId: category_id }, attribute_ids, value_ids, { page: value_page, pageSize: value_page_size },
-        text, () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+        text, () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
       return { ...windowFields(tabId, identity.accountId, identity.storeId, period, result, text), market_version: 'free',
         category_id, category_name: result.categoryName, attribute_ids, value_ids, ...insightItems(result, limit, text) };
     })));
@@ -632,9 +632,9 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_profile', {
     description: '读取当前已登记生意参谋店铺的淘宝或天猫类型及一级主营类目。', inputSchema: pageInput,
     outputSchema: profileOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const result = await readSycmShopProfile(page, { ...identity, storeId: identity.storeId });
     const shop_type = result.shopType;
     const main_category_id = safeValue(result.categoryId, text);
@@ -647,11 +647,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_daily_peer_benchmarks', {
     description: '读取指定自然日的本店指标、平台同行均值和同行优秀指标。', inputSchema: dailyInput,
     outputSchema: peerDayOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, end_date }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, end_date }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const result = await readSycmPeerDay(page, { ...identity, storeId: identity.storeId }, end_date,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     const self = projectMetrics(sycmPeerDayMetrics, result.self, text);
     const peer_mean = projectMetrics(sycmPeerDayMetrics, result.peerMean, text);
     const peer_high = projectMetrics(sycmPeerDayMetrics, result.peerHigh, text);
@@ -663,11 +663,11 @@ export function registerSycmNativeTools(server: McpServer): void {
   server.registerTool('sycm_get_shop_peer_daily_trend', {
     description: '读取本店和平台同行基准在最多 30 个自然日内的支付金额、支付买家和访客趋势。', inputSchema: dailyInput,
     outputSchema: peerTrendOutput, annotations: { readOnlyHint: true },
-  }, ({ tab_id, end_date }) => pageToolResponse(() => withRegisteredMerchantPage('sycm', tab_id, async (page, tabId, identity, stored) => {
+  }, ({ tab_id, end_date }) => pageToolResponse(() => withRegisteredMerchantSession('sycm', tab_id, async (page, tabId, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
+    const { text } = createReportSanitizer(stored.redactionCookies);
     const result = await readSycmPeerTrend(page, { ...identity, storeId: identity.storeId }, end_date,
-      () => requireMerchantCookieScope(getPlatform('sycm'), page, tabId, identity, stored));
+      () => requireMerchantSessionIdentity(getPlatform('sycm'), page, tabId, identity, stored));
     if ([result.latest, result.requestedEnd, ...result.points.map(row => row.date)].some(value => text(value) !== value)) {
       throw new CdpPageError('PAGE_READ_FAILED');
     }

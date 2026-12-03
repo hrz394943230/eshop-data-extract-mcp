@@ -19,7 +19,7 @@ export const wxtCampaignGroupPageInput = z.strictObject({
   campaign_group_id: wxtEntityIdSchema.optional().describe('计划组 ID，与 name_like 二选一'),
   name_like: z.string().trim().min(1).optional().describe('按平台规则匹配计划组名称中的片段，与 campaign_group_id 二选一'),
   offset: wxtPagedReportInputFields.offset
-    .describe('首页省略。续页传上一页的 next_offset，并带回 scenes 或 biz_codes、tab_id、日期、expected_identity、expected_mode 和 expected_biz_codes'),
+    .describe('首页省略。续页传上一页的 next_offset，并带回 scenes 或 biz_codes、日期、expected_identity、expected_mode 和 expected_biz_codes'),
   expected_biz_codes: bizCodes.optional().describe('续页使用上一页返回的 biz_codes，确保实际营销场景范围一致'),
 }).refine(args => !args.campaign_group_id || !args.name_like, {
   path: ['name_like'], message: '计划组 ID 和名称片段只能选择一种查询条件',
@@ -27,7 +27,7 @@ export const wxtCampaignGroupPageInput = z.strictObject({
   path: ['biz_codes'], message: '营销场景别名和原码只能选择一种查询条件',
 }).refine(args => !args.offset || ((args.scenes !== undefined || args.biz_codes !== undefined) &&
     args.expected_biz_codes !== undefined && hasWxtReportContinuation(args)), {
-  path: ['offset'], message: '续页须提供 scenes 或 biz_codes、tab_id、startDate、endDate、expected_identity、expected_mode 和 expected_biz_codes',
+  path: ['offset'], message: '续页须提供 scenes 或 biz_codes、startDate、endDate、expected_identity、expected_mode 和 expected_biz_codes',
 });
 
 export const wxtCampaignGroupPageOutput = z.strictObject({

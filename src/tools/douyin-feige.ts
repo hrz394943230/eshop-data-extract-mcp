@@ -1,14 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
-  feigeIdentifier, feigeMetricUnits, feigeOverviewGroups, feigeReportPeriods, feigeStaffMetricKey, feigeStaffPerformanceViews, feigeStaffStatuses,
+  withFeigeReportAccess, feigeIdentifier, feigeMetricUnits, feigeOverviewGroups, feigeReportPeriods, feigeStaffMetricKey, feigeStaffPerformanceViews, feigeStaffStatuses,
   isFeigeShopDataPage, isFeigeStaffDataPage, readFeigeShopDaily, readFeigeShopHourly, readFeigeShopOverview,
   readFeigeStaffCore, readFeigeStaffGroups, readFeigeStaffPerformance, type FeigePeriodArgs,
 } from '../cdp/douyin-feige.js';
 import { CdpPageError } from '../cdp/page-errors.js';
 import type { PageIdentity, PageProbe } from '../cdp/page-session.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
-import { withRegisteredMerchantPage } from '../cookie/manager.js';
+import { withRegisteredMerchantSession } from '../cookie/manager.js';
 import { pageToolResponse } from './browser-page.js';
 
 const platform = 'douyin_shop';
@@ -68,10 +68,11 @@ const validSort = ({ sort_order, sort_by }: { sort_order?: string; sort_by?: str
 function readFeige<A extends { tab_id?: string }, T extends object>(args: A,
   read: (page: PageProbe, shopId: string, clean: (text: string) => string, args: A, identity: PageIdentity) => Promise<T>,
   acceptsPage = isFeigeShopDataPage) {
-  return pageToolResponse(() => withRegisteredMerchantPage(platform, args.tab_id, async (page, tab_id, identity, stored) => {
+  return pageToolResponse(() => withRegisteredMerchantSession('douyin_feige', args.tab_id, async (page, tab_id, identity, stored) => {
     if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-    const { text } = createReportSanitizer(stored.cookies);
-    const result = await read(page, identity.storeId, text, args, identity);
+    const { text } = createReportSanitizer(stored.redactionCookies);
+    const result = await withFeigeReportAccess(page, identity, acceptsPage === isFeigeStaffDataPage,
+      authorized => read(page, identity.storeId!, text, args, authorized));
     return { platform, tab_id, account_id: identity.accountId, shop_id: identity.storeId, ...result };
   }, acceptsPage));
 }

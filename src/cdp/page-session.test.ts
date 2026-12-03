@@ -1,5 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readAuthorizedPage, readWithPageCookieSanitizer, type PageDefinition } from './page-session.js';
+import { pageUrlsEqual, readAuthorizedPage, readWithPageCookieSanitizer, type PageDefinition } from './page-session.js';
+
+describe('native router empty fragment policy', () => {
+  const url = 'https://example.test/report?aavid=123';
+  it('requires explicit opt-in for a bare fragment in either direction', () => {
+    expect(pageUrlsEqual(url, url)).toBe(true);
+    expect(pageUrlsEqual(url + '#', url)).toBe(false);
+    expect(pageUrlsEqual(url + '#', url, true)).toBe(true);
+    expect(pageUrlsEqual(url, url + '#', true)).toBe(true);
+  });
+  it.each([
+    url + '#report', url + '##', url.replace('123', '456') + '#',
+    url + '&aavid=456#', url.replace('/report', '/other') + '#',
+    url.replace('example.test', 'other.test') + '#', url + '?',
+  ])('still rejects a meaningful URL change: %s', changed => {
+    expect(pageUrlsEqual(changed, url, true)).toBe(false);
+  });
+  it('does not remove a trailing # from a nonempty fragment', () => {
+    expect(pageUrlsEqual(url + '#report#', url + '#report', true)).toBe(false);
+  });
+});
 
 const { getFrameTree, createIsolatedWorld, onPageEvent } = vi.hoisted(() => ({
   getFrameTree: vi.fn(),

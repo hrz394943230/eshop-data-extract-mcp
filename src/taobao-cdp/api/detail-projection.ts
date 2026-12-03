@@ -1,14 +1,7 @@
-import { readWithPageCookieSanitizer, type PageProbe } from '../../cdp/page-session.js';
 import { taobaoVerificationRet } from '../../cdp/taobao-page.js';
 import { taobaoDescriptionImages, taobaoDetailMediaUrl } from '../../taobao/api/detail.js';
 
-export interface DesktopItemSnapshot extends Record<string, unknown> {
-  item: { itemId: string };
-  skuBase?: { props: unknown[]; skus: Array<{ skuId?: string | number }> };
-  skuCore?: { sku2info: Record<string, { price?: { priceText?: string | number } }> };
-}
-
-// Keep desktop loader and MTop projections at the browser boundary.
+// Select only business fields from native MTop responses at the browser boundary.
 const productFields = String.raw`
   const taobaoDetailMediaUrl = (${taobaoDetailMediaUrl.toString()});
   function value(v) {
@@ -63,19 +56,6 @@ const productFields = String.raw`
   }
 `;
 
-const readDesktopSnapshot = String.raw`(() => {
-  ${productFields}
-  const details = window.__ICE_APP_CONTEXT__?.loaderData?.home?.data?.res;
-  if (!details || typeof details.item?.itemId !== 'string') return null;
-  const { item, seller, skuBase, skuCore, componentsVO } = details;
-  return {
-    item: productItem(item, componentsVO?.headImageVO),
-    seller: productSeller(seller, componentsVO?.storeCardVO),
-    displayPrice: value(componentsVO?.priceVO?.price?.priceText ?? skuCore?.sku2info?.['0']?.price?.priceText),
-    ...productSku(skuBase, skuCore),
-  };
-})()`;
-
 export const projectItemMtopResult = String.raw`(raw, api) => {
   ${productFields}
   const taobaoDescriptionImages = (${taobaoDescriptionImages.toString()});
@@ -96,10 +76,11 @@ export const projectItemMtopResult = String.raw`(raw, api) => {
       })) : undefined,
     } };
   }
-  const item = productItem(data.item);
-  const seller = productSeller(data.seller);
+  const item = productItem(data.item, data.componentsVO?.headImageVO);
+  const seller = productSeller(data.seller, data.componentsVO?.storeCardVO);
+  const displayPrice = value(data.componentsVO?.priceVO?.price?.priceText);
   if (api === 'mtop.taobao.pcdetail.data.get') {
-    return { ret, data: { ...itemIds, item, seller, ...productSku(data.skuBase, data.skuCore) } };
+    return { ret, data: { ...itemIds, item, seller, displayPrice, ...productSku(data.skuBase, data.skuCore) } };
   }
   const apiStack = Array.isArray(data.apiStack) ? data.apiStack.flatMap(row => {
     if (typeof row?.value !== 'string') return [];
@@ -116,10 +97,5 @@ export const projectItemMtopResult = String.raw`(raw, api) => {
       }) }];
     } catch { return []; }
   }) : undefined;
-  return { ret, data: { ...itemIds, item, seller, apiStack } };
+  return { ret, data: { ...itemIds, item, seller, displayPrice, ...productSku(data.skuBase, data.skuCore), apiStack } };
 }`;
-
-export async function readDesktopItemSnapshot(page: PageProbe): Promise<DesktopItemSnapshot | null> {
-  const { value, sanitizer } = await readWithPageCookieSanitizer(page, () => page.evaluate(readDesktopSnapshot, 'main', 2_000_000));
-  return value ? sanitizer.json(value) as DesktopItemSnapshot : null;
-}

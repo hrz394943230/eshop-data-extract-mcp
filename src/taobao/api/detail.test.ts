@@ -73,9 +73,9 @@ describe('parseItemDetail', () => {
   });
 
   it('补齐后仍能标记缺少 ID 或规格路径的 SKU', () => {
-    const desktop = { skuBase: { props: [{ pid: '1', name: '颜色' }], skus: [{}] } };
+    const primary = { skuBase: { props: [{ pid: '1', name: '颜色' }], skus: [{}] } };
     const data = { skuBase: { skus: [{ skuId: '101' }] }, skuCore: { sku2info: { '101': { price: { priceText: '19.90' } } } } };
-    expect(parseItemDetail(null, null, { data }, '123', desktop)).toMatchObject({
+    expect(parseItemDetail({ data: primary }, null, { data }, '123')).toMatchObject({
       skus: [{ sku_id: '101', price: '19.90' }], source_status: { sku: 'partial' },
     });
   });

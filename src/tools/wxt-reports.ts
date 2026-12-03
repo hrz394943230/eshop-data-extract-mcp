@@ -30,7 +30,7 @@ const sceneSummaryMode = z.enum(['realtime', 'settled']);
 const sceneSummaryQuery = z.strictObject({
   ...wxtGetAccountSchema,
   scene: z.enum(ALL_SCENES).optional().describe('推广场景，默认 onesite'),
-  startDate: wxtReportDate.optional().describe('开始日期，默认同步结束日期或标签本地今天'),
+  startDate: wxtReportDate.optional().describe('开始日期，默认同步结束日期或会话所在时区的今天'),
   endDate: wxtReportDate.optional().describe('结束日期，默认同开始日期'),
 });
 type SceneSummaryQuery = z.infer<typeof sceneSummaryQuery>;
@@ -107,16 +107,16 @@ export async function wxtCompareSceneSummaryTool(params: z.infer<typeof wxtCompa
 export const wxtListCampaignPageSchema = z.strictObject({
   ...wxtGetAccountSchema,
   scene: z.enum(ALL_SCENES).optional().describe('推广场景，默认 onesite'),
-  startDate: wxtReportDate.optional().describe('开始日期，默认标签本地今天'),
+  startDate: wxtReportDate.optional().describe('开始日期，默认会话所在时区的今天'),
   endDate: wxtReportDate.optional().describe('结束日期，默认同开始日期'),
   statusList: getWxtPlansSchema.statusList.describe('计划状态过滤，支持 start、pause、terminate 和 wait_pay，省略时使用 start，空数组查询全部状态'),
   expected_identity: wxtExpectedIdentitySchema.optional(),
   expected_mode: sceneSummaryMode.optional(),
   offset: z.int().min(0).max(Number.MAX_SAFE_INTEGER - PAGE_SIZE).optional()
     .describe('从 0 开始的偏移量，默认 0。翻页时使用 next_offset'),
-}).refine(({ offset, tab_id, scene, startDate, endDate, expected_identity, expected_mode }) =>
-  !offset || [tab_id, scene, startDate, endDate, expected_identity, expected_mode].every(value => value !== undefined), {
-  path: ['offset'], message: '续页须提供 tab_id、scene、startDate、endDate、expected_identity 和 expected_mode',
+}).refine(({ offset, scene, startDate, endDate, expected_identity, expected_mode }) =>
+  !offset || [scene, startDate, endDate, expected_identity, expected_mode].every(value => value !== undefined), {
+  path: ['offset'], message: '续页须提供 scene、startDate、endDate、expected_identity 和 expected_mode',
 });
 
 export async function wxtListCampaignPageTool(params: z.infer<typeof wxtListCampaignPageSchema>) {
@@ -178,9 +178,9 @@ export const wxtGetCampaignAdgroupsSchema = z.strictObject({
   expected_mode: sceneSummaryMode.optional(),
   max_pages: z.int().min(1).max(maxCampaignLookupPages).optional().describe('本次最多查询多少页计划，默认 3'),
 }).refine(validSceneSummaryWindow, invalidSummaryWindow)
-.refine(({ offset, tab_id, scene, startDate, endDate, expected_identity, expected_mode }) =>
-  !offset || [tab_id, scene, startDate, endDate, expected_identity, expected_mode].every(value => value !== undefined), {
-  path: ['offset'], message: '续页须提供 tab_id、scene、startDate、endDate、expected_identity 和 expected_mode',
+.refine(({ offset, scene, startDate, endDate, expected_identity, expected_mode }) =>
+  !offset || [scene, startDate, endDate, expected_identity, expected_mode].every(value => value !== undefined), {
+  path: ['offset'], message: '续页须提供 scene、startDate、endDate、expected_identity 和 expected_mode',
 });
 
 const adgroupOutput = z.strictObject({

@@ -1,0 +1,311 @@
+  it('数据银行资产流转核对期初和期末人群及可见流转指标', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-asset-flow-account';
+    const brand = '9007199254740131';
+    const categoryId = '9007199254740231';
+    const start = '2026-11-03';
+    const end = '2026-11-21';
+    const endCookie = 'fixture-asset-flow-sensitive-cookie';
+    const rows = [
+      { cat: 1, name: '认知', crowdId: 'final-aware-credential-check', cnt: 1200, unrelated: endCookie },
+      { cat: 0, name: '认知', crowdId: 'initial-aware', cnt: 1000 },
+      { cat: 0, name: '兴趣', crowdId: 'initial-interest', cnt: 0 },
+      { cat: 1, name: '兴趣', crowdId: 'final-interest', cnt: 15 },
+      { cat: 0, name: '购买', crowdId: 1231, cnt: '48' },
+      { cat: 1, name: '忠诚', crowdId: 1232, cnt: '--' },
+    ];
+    const requests: Array<Record<string, string>> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-asset-flow-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-asset-flow-snapshot') }, stderr: 'ignore',
+    });
+    const read = (args: { tab_id?: string } = { tab_id: target.id }) =>
+      client.callTool({ name: 'taobao_databank_read_current_asset_flow_cohorts', arguments: args });
+    const readTransitions = (args: { tab_id?: string } = { tab_id: target.id }) =>
+      client.callTool({ name: 'taobao_databank_read_current_asset_flow_transitions', arguments: args });
+    const unexpectedReportRequests: string[] = [];
+    const dateBand = `<div class="pannel-time-wrapper___1JPNJ"><div class="pannel-time-left___1VsoD"></div>
+      <div class="pannel-time-right___K3uvy"></div></div>`;
+    const cards = (stages: string[]) => stages.map(key => `<div data-card="${key}"><div class="pannel-left___1HmWB">
+      <div class="pannel-left-name___YCQYj"></div><div class="pannel-left-num___2I6_E"></div></div>
+      <div class="pannel-right____I4kc"></div></div>`).join('');
+    const html = `<!doctype html><meta charset="utf-8"><div class="link-flow-page___3rjgo">
+      <div class="dateBox___3CtQm"><input data-glog-id="topBar-startDatePicker" readonly>
+        <input data-glog-id="topBar-endDatePicker" readonly>
+        <div class="secondCategory___1a4tL"><div class="dt-oui-select"><span class="dt-oui-select-selection-item"></span></div></div></div>
+      <div class="link-flow-content___FS151"><div class="flowInfoBox___2ndHC">
+        <div>${dateBand}${cards(['aware', 'purchase'])}</div><div>${dateBand}${cards(['interest', 'loyal'])}</div>
+        <div class="retry-overlayer___1Bjka" hidden>系统繁忙</div>
+      </div></div></div>
+      <script>
+        const account = ${JSON.stringify(account)};
+        window.baseConfig = { nick: account, currentBrandId: ${JSON.stringify(brand)} };
+        window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: account } }) } };
+        const attach = (node, instance) => Object.defineProperty(node, '__reactInternalInstance$asset', {
+          value: { stateNode: node, return: { stateNode: instance } },
+        });
+        const owner = { render() {}, props: {} };
+        window.flowInfo = { render() {}, props: { flowData: {}, isSystemBusy: { status: false } }, state: {} };
+        window.flowSelect = { render() {}, props: { prefixCls: 'dt-oui-select', children: [
+          { props: { value: '-1', children: '全部' } }, { props: { value: ${JSON.stringify(categoryId)}, children: '办公用品' } },
+        ] } };
+        attach(document.querySelector('.link-flow-page___3rjgo'), owner);
+        attach(document.querySelector('.flowInfoBox___2ndHC'), window.flowInfo);
+        attach(document.querySelector('.dt-oui-select'), window.flowSelect);
+        const names = { aware: '认知', interest: '兴趣', purchase: '购买', loyal: '忠诚' };
+        const keys = Object.fromEntries(Object.entries(names).map(([key,name])=>[name,key]));
+        const cards = [...document.querySelectorAll('[data-card]')].map(node => {
+          const card = { render() {}, props: {} };
+          attach(node, card);
+          return { node, card, key: node.dataset.card };
+        });
+        const localDate = text => { const [year, month, day] = text.split('-').map(Number); return new Date(year, month - 1, day); };
+        window.setFlowScope = (start, end, id, name) => {
+          owner.props.pageDate = { startDate: localDate(start), endDate: localDate(end) };
+          window.flowInfo.props.pageDate = owner.props.pageDate;
+          owner.props.selectedCategoryData = { id, name };
+          window.flowSelect.props.value = id;
+          document.querySelector('.dt-oui-select-selection-item').textContent = name;
+          document.querySelector('[data-glog-id="topBar-startDatePicker"]').value = start;
+          document.querySelector('[data-glog-id="topBar-endDatePicker"]').value = end;
+          for (const node of document.querySelectorAll('.pannel-time-left___1VsoD')) node.textContent = start;
+          for (const node of document.querySelectorAll('.pannel-time-right___K3uvy')) node.textContent = end;
+        };
+        window.setFlowCohorts = (rows, compact = true) => {
+          const [from, to] = [0, 1].map(cat => rows.filter(row => row.cat === cat).map(row => ({ ...row, value: row.cnt })));
+          const byName = items => Object.fromEntries(items.map(row => [keys[row.name], row]));
+          const mapName = { from: byName(from), to: byName(to) };
+          window.flowInfo.props.crowdData = { ary: { from, to }, mapName };
+          window.flowInfo.state.isShowMore = compact;
+          for (const { node, card, key } of cards) {
+            const row = mapName.from[key];
+            const name = row || compact ? names[key] : '--';
+            const value = row ? row.cnt : compact ? null : '--';
+            card.props.data = { key, name, value };
+            node.querySelector('.pannel-left-name___YCQYj').textContent = name;
+            node.querySelector('.pannel-left-num___2I6_E').textContent = value ? value.toLocaleString() : '--';
+          }
+        };
+        window.setFlowTransitions = (current = {}, previous = {}) => {
+          window.flowInfo.props.flowData = current;
+          window.flowInfo.props.chainData = previous;
+          const compact = window.flowInfo.state.isShowMore;
+          const targetKeys = { aware: 'interest', interest: 'purchase', purchase: 'loyal', loyal: 'purchase' };
+          const rate = value => value ? String(value) + '%' : '--';
+          const rateBox = (label, value) => '<div class="pannel-rate-wrapper___S5x5X"><div class="rate-label___16Uv9">' +
+            label + '</div><div class="rate-num___2plCL">' + rate(value) + '</div></div>';
+          for (const { node, card, key } of cards) {
+            const source = current[key];
+            const prior = previous[key];
+            if (source) for (const [index, target] of source.interCrowdInfo.entries()) {
+              target.toChainCntPercent = prior ? prior.interCrowdInfo[index]?.toCntPercent : compact ? null : '--';
+            }
+            const list = !source ? [] : compact ? [source.interCrowdInfo.find(row => row.key === targetKeys[key])] :
+              [...source.interCrowdInfo, { key: 'loss', name: '流失', toCnt: source.runAwayCnt,
+                toCntPercent: source.runAwayCntPercent, toChainCntPercent: prior?.runAwayCntPercent }];
+            card.props.data.list = list;
+            const panel = node.querySelector('.pannel-right____I4kc');
+            panel.innerHTML = list.length ? list.map(row => '<div class="pannel-right-info___I6qrD">' +
+              '<div class="pannel-right-content-wrapper___3NDvX"><div class="pannel-right-content___68yeg"><div>' +
+              row.name + '</div><div class="pannel-right-content-num___1ekrQ">' +
+              (row.toCnt ? row.toCnt.toLocaleString() : '--') + '</div>' +
+              rateBox('流转率', row.toCntPercent) + rateBox('环比流<br>转率', row.toChainCntPercent) + '</div></div></div>').join('') :
+              '<div class="wait-caculate-wrapper___bTj3V"><div class="wait-caculate-tip___g75pZ">数据计算中...</div></div>';
+          }
+        };
+        window.setFlowScope(${JSON.stringify(start)}, ${JSON.stringify(end)}, '-1', '全部');
+        window.setFlowCohorts(${JSON.stringify(rows)});
+      </script>`;
+    let reply: unknown = { errCode: 0, data: rows };
+    let encodedReply: string | null = null;
+    let status = 200;
+    let onRequest = '';
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    try {
+      await page.Page.enable();
+      await page.Emulation.setTimezoneOverride({ timezoneId: 'Asia/Shanghai' });
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'flow-session', value: 'fixture-flow-cookie', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api', name: 'flow-source', value: endCookie, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && url.pathname === '/api/ecapi' && request.method === 'GET' &&
+            request.headers['x-custom-router'] === 'databank-linkflow') {
+          requests.push(Object.fromEntries(url.searchParams));
+          if (onRequest) await evaluate(onRequest);
+          await page.Fetch.fulfillRequest({ requestId, responseCode: status,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+            body: Buffer.from(encodedReply ?? JSON.stringify(reply)).toString('base64') });
+        } else {
+          if (url.pathname === '/api/ecapi') unexpectedReportRequests.push(request.method);
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/linkflow?spm=fixture` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(resultCode(await readTransitions())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
+      }))).toMatchObject({ success: true, accountId: account });
+      const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
+      const cohorts = [
+        { stage: 'awareness', initial_consumer_count: 1000, final_consumer_count: 1200 },
+        { stage: 'interest', initial_consumer_count: 0, final_consumer_count: 15 },
+        { stage: 'purchase', initial_consumer_count: 48, final_consumer_count: null },
+        { stage: 'loyalty', initial_consumer_count: null, final_consumer_count: null },
+      ];
+      const result = await read({});
+      expect(result.structuredContent).toEqual({ ...scope, status: 'results', start_date: start, end_date: end,
+        category: { id: null, name: '全部' }, cohorts });
+      const query = { path: '/databank/crowdFullLink/detail', beginTheDate: '20261103', endTheDate: '20261121' };
+      expect(requests).toEqual([query]);
+      for (const omitted of [endCookie, 'final-aware-credential-check', 'unrelated']) expect(JSON.stringify(result)).not.toContain(omitted);
+
+      await evaluate(`window.setFlowScope('${start}', '${end}', '${categoryId}', '办公用品');
+        window.setFlowCohorts(${JSON.stringify(rows)}, false); void 0`);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', category: { id: categoryId, name: '办公用品' }, cohorts });
+      expect(requests.at(-1)).toEqual({ ...query, cateId: categoryId });
+      const unrecognized = { ...scope, status: 'unrecognized', start_date: null, end_date: null, category: null, cohorts: [] };
+      encodedReply = JSON.stringify(reply).replace('"cnt":1200', '"cnt":1.20e3');
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', cohorts });
+      encodedReply = null;
+      const masked = rows.map((row, index) => ({ ...row,
+        cnt: index === 0 ? '1e-999' : index === 4 ? '1.00000000000000001' : row.cnt,
+      }));
+      await evaluate(`window.setFlowCohorts(${JSON.stringify(masked)}); void 0`);
+      reply = { errCode: 0, data: masked };
+      const maskedCounts = [
+        { ...cohorts[0], final_consumer_count: null }, cohorts[1], { ...cohorts[2], initial_consumer_count: null }, cohorts[3],
+      ];
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', cohorts: maskedCounts });
+      encodedReply = JSON.stringify(reply).replace('"cnt":0', '"cnt":1e-999');
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', cohorts: [
+        maskedCounts[0], { ...cohorts[1], initial_consumer_count: null }, ...maskedCounts.slice(2),
+      ] });
+      encodedReply = null;
+      await evaluate(`window.setFlowCohorts(${JSON.stringify(rows)}); void 0`);
+      const beforeBusy = requests.length;
+      await evaluate('window.flowInfo.props.isSystemBusy.status = true; void 0');
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      await evaluate(`window.flowInfo.props.isSystemBusy.status = false;
+        document.querySelector('.retry-overlayer___1Bjka').hidden = false; void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeBusy);
+      await evaluate("document.querySelector('.retry-overlayer___1Bjka').hidden = true; void 0");
+      reply = { errCode: 0, data: [{ ...rows[0], cnt: 999 }, ...rows.slice(1)] };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      reply = { errCode: 0, data: rows };
+      const beforeStaleCard = requests.length;
+      await evaluate(`document.querySelector('[data-card="aware"] .pannel-left-num___2I6_E').textContent = '2'; void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeStaleCard);
+      await evaluate(`window.setFlowCohorts(${JSON.stringify(rows)}); void 0`);
+
+      onRequest = `window.setFlowScope('${start}', '2026-11-20', '-1', '全部'); void 0`;
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      onRequest = '';
+      status = 403;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      status = 401;
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      status = 200;
+      reply = { errCode: 0, data: [] };
+      await evaluate('window.setFlowCohorts([]); void 0');
+      expect((await read()).structuredContent).toEqual({ ...scope, status: 'empty', start_date: start, end_date: '2026-11-20',
+        category: { id: null, name: '全部' }, cohorts: [] });
+
+      const complete = [...rows, { cat: 0, name: '忠诚', crowdId: 'initial-loyal', cnt: 17 },
+        { cat: 1, name: '购买', crowdId: 1231, cnt: 60 }];
+      const current = {
+        aware: { fromCrowdId: 'initial-aware', interCrowdInfo: [
+          { key: 'interest', name: '兴趣', toCrowdId: 'final-interest', toCnt: 1200, toCntPercent: '12.5' },
+          { key: 'purchase', name: '购买', toCrowdId: 1231, toCnt: 0, toCntPercent: '0' },
+        ], runAwayCnt: 4, runAwayCntPercent: '0.02', unexpected: endCookie },
+        interest: { fromCrowdId: 'initial-interest', interCrowdInfo: [
+          { key: 'purchase', name: '购买', toCrowdId: 1231, toCnt: '0', toCntPercent: 0 },
+        ], runAwayCntPercent: '99.99999999999999999' },
+        purchase: { fromCrowdId: 1231, interCrowdInfo: [
+          { key: 'loyal', name: '忠诚', toCrowdId: 1232, toCnt: 6, toCntPercent: 20 },
+        ], runAwayCntPercent: '100.00000000000000001' },
+        loyal: { fromCrowdId: 'initial-loyal', interCrowdInfo: [
+          { key: 'purchase', name: '<span>回退<br>购买</span>', toCrowdId: 1231, toCnt: 3, toCntPercent: 1e-7 },
+        ] },
+      };
+      const previous = { aware: { fromCrowdId: 'initial-aware', interCrowdInfo: [
+        { toCrowdId: 'final-interest', toCntPercent: '10.1' }, { toCrowdId: 'final-interest', toCntPercent: 50 },
+      ], runAwayCntPercent: 1 } };
+      const mountTransitions = (flows: Partial<typeof current> = current, compact = true) => evaluate(
+        `window.setFlowCohorts(${JSON.stringify(complete)}, ${compact});
+         window.setFlowTransitions(${JSON.stringify(flows)}, ${JSON.stringify(previous)}); void 0`,
+      );
+      reply = { errCode: 0, data: complete };
+      await evaluate(`window.setFlowScope('${start}', '${end}', '${categoryId}', '办公用品'); void 0`);
+      await mountTransitions({});
+      const period = { ...scope, selected_start_date: start, selected_end_date: end,
+        selected_category: { id: categoryId, name: '办公用品' } };
+      expect((await readTransitions({})).structuredContent).toEqual({ ...period, status: 'calculating', display_mode: 'compact',
+        data_period_status: null, calculating_stages: ['awareness', 'interest', 'purchase', 'loyalty'], transitions: [] });
+      await mountTransitions({ aware: current.aware });
+      const initial = { from_stage: 'awareness', to_stage: 'interest', consumer_count: 1200,
+        transfer_rate: 0.125, comparison_transfer_rate: 0.101 };
+      expect((await readTransitions()).structuredContent).toEqual({ ...period, status: 'partial', display_mode: 'compact',
+        data_period_status: 'unverified', calculating_stages: ['interest', 'purchase', 'loyalty'], transitions: [initial] });
+      await mountTransitions();
+      const compactResult = await readTransitions();
+      expect(compactResult.structuredContent).toMatchObject({ ...period, status: 'results', display_mode: 'compact',
+        data_period_status: 'unverified', calculating_stages: [], transitions: [initial,
+          { from_stage: 'interest', to_stage: 'purchase', consumer_count: 0, transfer_rate: null, comparison_transfer_rate: null },
+          { from_stage: 'purchase', to_stage: 'loyalty', consumer_count: 6, transfer_rate: 0.2 },
+          { from_stage: 'loyalty', to_stage: 'purchase', consumer_count: 3, transfer_rate: 1e-9 }] });
+      await mountTransitions(current, false);
+      const expanded = await readTransitions();
+      expect(expanded.structuredContent).toMatchObject({ status: 'results', display_mode: 'expanded' });
+      expect((expanded.structuredContent?.transitions as Array<unknown>).slice(0, 3)).toEqual([initial,
+        { from_stage: 'awareness', to_stage: 'purchase', consumer_count: null, transfer_rate: 0, comparison_transfer_rate: null },
+        { from_stage: 'awareness', to_stage: 'loss', consumer_count: 4, transfer_rate: 0.0002, comparison_transfer_rate: 0.01 },
+      ]);
+      expect(expanded.structuredContent?.transitions).toEqual(expect.arrayContaining([
+        expect.objectContaining({ from_stage: 'interest', to_stage: 'loss', transfer_rate: 1 }),
+        expect.objectContaining({ from_stage: 'purchase', to_stage: 'loss', transfer_rate: null }),
+      ]));
+      for (const privateValue of [endCookie, 'initial-loyal', 'unexpected', '回退<br>']) expect(JSON.stringify(expanded)).not.toContain(privateValue);
+      await evaluate(`document.querySelector('[data-card="aware"] .rate-num___2plCL').textContent = '8%'; void 0`);
+      const unrecognizedTransitions = { ...scope, status: 'unrecognized', selected_start_date: null, selected_end_date: null,
+        selected_category: null, data_period_status: null, display_mode: null, calculating_stages: [], transitions: [] };
+      expect((await readTransitions()).structuredContent).toEqual(unrecognizedTransitions);
+      await mountTransitions();
+      await evaluate(`window.flowInfo.props.flowData.aware.interCrowdInfo[0].toCrowdId = 'initial-interest'; void 0`);
+      expect((await readTransitions()).structuredContent).toEqual(unrecognizedTransitions);
+      await evaluate(`window.setFlowScope('${start}', '2026-11-22', '${categoryId}', '办公用品'); void 0`);
+      await mountTransitions();
+      const lateResult = (await readTransitions()).structuredContent;
+      expect(lateResult).toEqual({ ...compactResult.structuredContent, selected_end_date: '2026-11-22' });
+      expect(lateResult).not.toHaveProperty('end_date');
+      expect(requests.at(-1)).toEqual({ ...query, endTheDate: '20261122', cateId: categoryId });
+      await mountTransitions();
+      onRequest = `window.setFlowScope('${start}', '2026-11-20', '-1', '全部'); void 0`;
+      expect((await readTransitions()).structuredContent).toEqual(unrecognizedTransitions);
+      onRequest = '';
+      expect(requests.slice(-6).every(item => item.path === query.path)).toBe(true);
+      expect(unexpectedReportRequests).toEqual([]);
+      const beforeCookieChange = requests.length;
+      await page.Network.setCookie({ url: origin, path: '/api', name: 'flow-source', value: 'changed-source-cookie', secure: true });
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeCookieChange);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

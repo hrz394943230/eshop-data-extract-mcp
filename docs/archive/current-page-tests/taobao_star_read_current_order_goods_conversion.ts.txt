@@ -1,0 +1,253 @@
+  it('淘宝星河货品转化效率按当前子页读取任务商品和全店成交', async () => {
+    const origin = 'https://adstar.alimama.com', orderId = '9007199254741601', displayId = '9007199254741603';
+    const identity = { memberId: '71301', oaAssetAccountMemberId: '9007199254741611', noLogin: false };
+    const role = { assetAccountId: 'goods-asset', employeeId: '71303', roleType: 5 };
+    const order = { orderId, settleSeqId: displayId, media: 'DOUYIN', businessMode: 2,
+      buttonDetail: { orderFinalDataTab: { status: 1 } } };
+    const rootTab = 'goodsConversionAnalysisData';
+    const tabs = {
+      dailyTaskProductData: ['selfOfficial_umpOrderEventItemData_list', 'selfOfficial_umpOrderEventItemData_detail', 'day'],
+      summaryTaskProductData: ['selfOfficial_umpOrderEventItemData_summary', 'selfOfficial_umpOrderEventItemData_summary', 'summary'],
+      summaryTopItemData: ['selfOfficial_umpOrderShopTop50Item_summary', 'selfOfficial_umpOrderShopTop50Item_summary', 'summary'],
+    } as const;
+    const accountPath = '/openapi/param2/1/gateway.unionpub/union.adstar.userinfo.get.json';
+    const rolePath = '/openapi/param2/1/gateway.unionpub/union.oa.login.assetaccount.check';
+    const detailPath = '/api/one/order/get', tabsPath = '/api/report/multiscene/effect/tab/get';
+    const configPath = '/api/report/render/config/get', trendPath = '/api/report/multiscene/list/data/get';
+    const rowsPath = '/api/report/multiscene/detail/data/get';
+    const cookie = 'private-goods-detail-cookie', startTime = '2026-07-01', endTime = '2026-07-07';
+    const dateColumn = { title: '统计日期', dataIndex: 'ds' };
+    const metricColumn = { title: '成交金额', dataIndex: 'sales', dataType: 'toMoneyYuan',
+      tips: '订单成交', dataTypeProps: { unit: '元', fractionDigits: 2 } };
+    const columns = [{ title: '商品编号', dataIndex: 'itemId' }, metricColumn,
+      { title: '商品链接', dataIndex: 'itemUrl', dataType: 'url' }, { title: '隐藏凭据', dataIndex: 'passId' }];
+    const html = `<!doctype html><meta charset="utf-8"><header data-spm="portalLayoutHeader">星河</header><main></main>
+      <script>
+      const identity=${JSON.stringify(identity)}, role=${JSON.stringify(role)}, order=${JSON.stringify(order)};
+      const rootTab=${JSON.stringify(rootTab)}, tabs=${JSON.stringify(tabs)}, columns=${JSON.stringify(columns)};
+      const metric=${JSON.stringify(metricColumn)}, root={stateNode:{}}, orderContext={Provider:{}};
+      const roleContext={Provider:{}}, userContext={Provider:{}};
+      window.__umd_context_={RoleContext:roleContext,UserContext:userContext};
+      localStorage.setItem('__role__',JSON.stringify(role));
+      const link='/portal/v2/pages/myAdstar/order/list.htm';
+      window.mountGoods = ({ tab='dailyTaskProductData', muxTab=tab, current=2, pageSize=40, orderContextMatches=true,
+        show=true, filters={startTime:'${startTime}',endTime:'${endTime}',saleStatus:[0,'PAY']} }={}) => {
+        const main=document.querySelector('main'), header=document.querySelector('header');
+        main.innerHTML='<nav><a href="'+link+'">订单管理</a>订单详情</nav><section data-spm="closeCase"><article data-spm="'+rootTab+
+          '"><p>当前页</p><p>筛选</p><p>明细</p><p>页码</p><p>趋势</p></article></section>';
+        const user={tag:10,type:userContext.Provider,return:root,memoizedProps:{value:identity}};
+        const operator={tag:10,type:roleContext.Provider,return:user,memoizedProps:{value:role}};
+        const host=(node,parent)=>{
+          const fiber={tag:5,stateNode:node,return:parent};
+          node.__reactFiber$goods=fiber;
+          return fiber;
+        };
+        root.stateNode.current={child:user};
+        user.child=operator;
+        operator.child=host(header,operator);
+        const crumb={return:operator,memoizedProps:{listPageUrl:link,listLabel:'订单管理',detailLabel:'订单详情',data:order}};
+        operator.child.sibling=crumb;
+        crumb.child=host(main.querySelector('a'),crumb);
+        const outer=host(main.querySelector('section'),operator);
+        crumb.sibling=outer;
+        const owner={return:outer,memoizedProps:{data:order,tabsVisible:{[rootTab]:true}},memoizedState:{memoizedState:show?rootTab:'another'}};
+        outer.child=owner;
+        const provided={tag:10,type:orderContext.Provider,return:owner,
+          memoizedProps:{value:{enumInfo:{},orderInfo:orderContextMatches?order:{...order,orderId:'801'}}}};
+        owner.child=provided;
+        const pane=host(main.querySelector('article'),provided);
+        provided.child=pane;
+        pane.stateNode.hidden=!show;
+        const report={return:pane,memoizedState:{memoizedState:tab}};
+        const mux={return:report,memoizedProps:{activeValue:muxTab}};
+        pane.child=report;
+        report.child=mux;
+        const setFilter=()=>{};
+        const section={return:mux,memoizedState:{memoizedState:filters,queue:{dispatch:setFilter}}};
+        mux.child=section;
+        const control={return:section,memoizedProps:{filterValue:filters,onFilterChange:setFilter,bizType:tabs[tab][0],
+          extExtraParam:{orderId:order.orderId},extraParam:tab==='dailyTaskProductData'?undefined:{dataBatch:'summary'}}};
+        section.child=control;
+        control.child=host(pane.stateNode.children[1],control);
+        const pagination={current,pageSize,total:41};
+        const table={return:section,memoizedProps:{className:'report-table-body',columns,dataSource:[],
+          pagination:tab==='dailyTaskProductData'?pagination:undefined}};
+        control.sibling=table;
+        table.child=host(pane.stateNode.children[2],table);
+        const footer=tab==='dailyTaskProductData' ? {timeKey:'ds',list:[metric],listData:[]} :
+          {...pagination,className:'report-table-pagination'};
+        table.sibling={return:section,memoizedProps:footer};
+        table.sibling.child=host(pane.stateNode.children[3],table.sibling);
+        window.goodsTable=table;
+        window.mutateGoodsFilter=()=>filters.saleStatus.push('CHANGED');
+        window.changeGoodsDate=()=>{
+          const changed={...filters,startTime:'2026-07-02'};
+          control.memoizedProps.filterValue=changed;
+          section.memoizedState.memoizedState=changed;
+        };
+        window.changeGoodsTab=()=>{
+          report.memoizedState.memoizedState='summaryTopItemData';
+          mux.memoizedProps.activeValue='summaryTopItemData';
+          control.memoizedProps.bizType=tabs.summaryTopItemData[0];
+          control.memoizedProps.extraParam={dataBatch:'summary'};
+          table.sibling.memoizedProps={...pagination,className:'report-table-pagination'};
+        };
+      };
+      mountGoods();
+      </script>`;
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'taobao-star-goods-conversion-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'taobao-star-goods-conversion') }, stderr: 'ignore',
+    });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const call = () => client.callTool({ name: 'taobao_star_read_current_order_goods_conversion', arguments: { tab_id: target.id } });
+    const requests: Array<{ pathname: string; params: Record<string, string>; cookie: string }> = [];
+    let scenario: 'normal' | 'bad_order' | 'disabled_tab' | 'bad_config' | 'bad_date' | 'bad_page' | 'bad_filter' |
+      'bad_media' | 'empty' | 'null_empty' | 'bad_null_trend' | 'bad_null_detail' | 'drift' | 'drift_date' | 'drift_filter' |
+      'drift_tab' | 'verification' = 'normal';
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, path: rowsPath, name: 'goods-report-session', value: cookie, secure: true, httpOnly: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        const fulfill = (body: string, type: string) => page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: type }], body: Buffer.from(body).toString('base64') });
+        if (url.origin !== origin || request.method !== 'GET') return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        if (resourceType === 'Document') return fulfill(html, 'text/html; charset=utf-8');
+        const pathname = url.pathname, params = Object.fromEntries(url.searchParams);
+        if (![accountPath, rolePath, detailPath, tabsPath, configPath, trendPath, rowsPath].includes(pathname))
+          return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        const body: Record<string, unknown> = { success: true };
+        if (pathname !== accountPath && pathname !== rolePath) requests.push({ pathname, params,
+          cookie: Object.entries(request.headers).find(([name]) => name.toLowerCase() === 'cookie')?.[1] ?? '' });
+        switch (pathname) {
+          case accountPath: body.model = identity; break;
+          case rolePath: body.model = { checkResult: true }; break;
+          case detailPath: body.model = { ...order, orderId: scenario === 'bad_order' ? '701' : orderId }; break;
+          case tabsPath: body.model = { orderId, [rootTab]: scenario !== 'disabled_tab' }; break;
+          case configPath:
+            body.model = { bizType: params.bizType, columns: scenario === 'bad_config' ? columns.slice(1) :
+              params.bizType === tabs.dailyTaskProductData[0] ? [dateColumn, metricColumn] : columns };
+            break;
+          case trendPath:
+            if (scenario === 'drift_date') await evaluate('changeGoodsDate(); void 0');
+            if (scenario === 'drift_filter') await evaluate('mutateGoodsFilter(); void 0');
+            if (scenario === 'drift_tab') await evaluate('changeGoodsTab(); void 0');
+            if (scenario === 'verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            if (scenario === 'bad_null_trend') body.orderId = '701';
+            body.model = ['null_empty', 'bad_null_trend', 'bad_null_detail'].includes(scenario) ? null : scenario === 'empty' ? [] : [
+              { ds: scenario === 'bad_date' ? '2026-07-08' : '20260701', sales: 0 },
+              { ds: endTime, sales: 'wire-exact-sales' },
+            ];
+            break;
+          case rowsPath:
+            if (scenario === 'drift') await evaluate("goodsTable.memoizedProps.pagination.current=3; void 0");
+            if (scenario === 'bad_filter') body.saleStatus = ['NO'];
+            if (scenario === 'bad_media') body.mediaType = 'RED_BOOK';
+            if (scenario === 'bad_null_detail') body.orderId = '702';
+            body.model = scenario === 'null_empty' || scenario === 'bad_null_detail' ? null : {
+              orderId, pageNo: scenario === 'bad_page' ? 1 : Number(params.pageNo), pageSize: Number(params.pageSize),
+              totalCount: scenario === 'empty' ? 0 : 41, result: scenario === 'empty' ? [] : [
+                { itemId: 'wire-exact-item', sales: 0, ds: startTime, passId: cookie,
+                  itemUrl: 'https://item.taobao.com/item.htm?id=7&pass_id=private-value' },
+              ] };
+            break;
+          default: return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+        return fulfill(JSON.stringify(body).replaceAll('"wire-exact-item"', '9007199254741857')
+          .replaceAll('"wire-exact-sales"', '9007199254741607.125'), 'application/json');
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/portal/v2/pages/myAdstar/order/detail.htm?orderId=${orderId}` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await call())).toBe('SESSION_REQUIRED');
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      const day = await call();
+      expect(day.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: displayId, media: 'DOUYIN', view: 'dailyTaskProductData',
+        start_date: startTime, end_date: endTime, filters: { saleStatus: [0, 'PAY'] }, page: 2, page_size: 40, total: 41, has_next: false,
+        rows: [{ itemId: '9007199254741857', sales: '0', itemUrl: null }], trend: {
+          columns: [{ key: 'sales', display_unit: '元', fraction_digits: 2, definition: '订单成交' }],
+          rows: [{ date: startTime, values: { sales: '0' } }, { date: endTime, values: { sales: '9007199254741607.125' } }],
+        },
+      } });
+      expect(JSON.stringify(day)).not.toMatch(/private-goods|private-value|passId/);
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, configPath, configPath, trendPath, rowsPath]);
+      const [detailConfig, trendConfig, trendRequest, rowRequest] = requests.slice(2);
+      expect(detailConfig.params).toMatchObject({ bizType: tabs.dailyTaskProductData[1] });
+      expect(trendConfig.params).toMatchObject({ bizType: tabs.dailyTaskProductData[0] });
+      expect(detailConfig.params).not.toHaveProperty('dataBatch');
+      expect(trendConfig.params).not.toHaveProperty('dataBatch');
+      expect(trendRequest.params).not.toHaveProperty('pageNo');
+      expect(rowRequest.params).toMatchObject({ bizType: tabs.dailyTaskProductData[1], dataBatch: 'day', pageNo: '2', pageSize: '40' });
+      for (const entry of [trendRequest, rowRequest]) {
+        expect(JSON.parse(entry.params.ext)).toEqual({ orderId, startTime, endTime, saleStatus: [0, 'PAY'] });
+      }
+      expect(rowRequest.cookie).toContain(`goods-report-session=${cookie}`);
+      expect(trendRequest.cookie).not.toContain(cookie);
+
+      for (const tab of ['summaryTaskProductData', 'summaryTopItemData'] as const) {
+        requests.length = 0;
+        await evaluate(`mountGoods({tab:'${tab}',current:1,pageSize:20}); void 0`);
+        expect((await call()).structuredContent).toMatchObject({ status: 'results', report: { view: tab, page: 1,
+          page_size: 20, has_next: true, trend: null, rows: [{ itemId: '9007199254741857', sales: '0' }] } });
+        expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, configPath, rowsPath]);
+        expect(requests[2].params).toMatchObject({ bizType: tabs[tab][1], dataBatch: 'summary' });
+        expect(requests[3].params).toMatchObject({ bizType: tabs[tab][1], dataBatch: 'summary', pageNo: '1', pageSize: '20' });
+      }
+      for (const tab of Object.keys(tabs)) {
+        requests.length = 0;
+        await evaluate(`mountGoods({tab:'${tab}',filters:{saleStatus:['PAY']}}); void 0`);
+        expect((await call()).structuredContent).toMatchObject({ status: 'results', report: { view: tab, start_date: null,
+          end_date: null, filters: { saleStatus: ['PAY'] } } });
+        expect(JSON.parse(requests.at(-1)?.params.ext ?? '{}')).toEqual({ orderId, saleStatus: ['PAY'] });
+      }
+
+      for (const mount of ["mountGoods({orderContextMatches:false})", "mountGoods({muxTab:'summaryTopItemData'})",
+        "mountGoods({show:false})", "mountGoods({filters:{}})", "mountGoods({filters:{startTime:'2026-02-30'}})",
+        `mountGoods({filters:{startTime:'${startTime}',endTime:'${endTime}',saleStatus:'${cookie}'}})`]) {
+        requests.length = 0;
+        await evaluate(mount + '; void 0');
+        expect((await call()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+        expect(requests).toHaveLength(0);
+      }
+      await evaluate('mountGoods(); void 0');
+      for (const [next, failure, end] of [['bad_order', 'IDENTITY_MISMATCH', detailPath],
+        ['disabled_tab', 'PERMISSION_DENIED', tabsPath], ['bad_date', 'IDENTITY_MISMATCH', trendPath],
+        ['bad_page', 'IDENTITY_MISMATCH', rowsPath], ['bad_filter', 'IDENTITY_MISMATCH', rowsPath], ['bad_media', 'IDENTITY_MISMATCH', rowsPath],
+        ['bad_null_trend', 'IDENTITY_MISMATCH', trendPath], ['bad_null_detail', 'IDENTITY_MISMATCH', rowsPath],
+        ['drift', 'PAGE_CHANGED', rowsPath], ['drift_date', 'PAGE_CHANGED', trendPath], ['drift_filter', 'PAGE_CHANGED', trendPath],
+        ['drift_tab', 'PAGE_CHANGED', trendPath]] as const) {
+        await evaluate('mountGoods(); void 0');
+        requests.length = 0;
+        scenario = next;
+        expect(resultCode(await call()), next).toBe(failure);
+        expect(requests.at(-1)?.pathname, next).toBe(end);
+      }
+      await evaluate('mountGoods(); void 0');
+      scenario = 'bad_config';
+      expect((await call()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.at(-1)?.pathname).toBe(configPath);
+      scenario = 'empty';
+      expect((await call()).structuredContent).toMatchObject({ status: 'empty', report: { rows: [], total: 0, trend: { rows: [] } } });
+      scenario = 'null_empty';
+      expect((await call()).structuredContent).toMatchObject({ status: 'empty', report: { rows: [], total: 0, trend: { rows: [] } } });
+      scenario = 'verification';
+      expect(resultCode(await call())).toBe('PLATFORM_VERIFICATION');
+      expect(requests.at(-1)?.pathname).toBe(trendPath);
+    } finally {
+      await client.close().catch(() => {});
+      await page.close().catch(() => {});
+      await CDP.Close({ port, id: target.id }).catch(() => {});
+    }
+  }, 20_000);

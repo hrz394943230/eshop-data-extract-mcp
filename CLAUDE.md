@@ -23,7 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - `src/index.ts` — MCP server entry point, tool definitions
 - Transport: stdio (for use with Claude Desktop, Claude Code, etc.)
-- Tools are registered via `server.tool()` with Zod schemas for input validation
+- Tools are registered via `BusinessMcpServer.registerTool()` with Zod schemas. The shared boundary preserves business validation and hides browser target handles from public inputs and outputs.
 
 ### Merchant platform sessions
 

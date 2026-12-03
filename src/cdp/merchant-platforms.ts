@@ -1,3 +1,5 @@
+import { taobaoAffiliatePageDefinition } from './taobao-affiliate-session.js';
+import { sycmSessionDefinition } from './sycm-session.js';
 import { databankOrigin, databankPageDefinition } from './databank-page.js';
 import { compassPageDefinition, compassOrigin } from './douyin-compass.js';
 import { feigeOrigin, feigePageDefinition } from './douyin-feige.js';
@@ -10,6 +12,7 @@ import type { PageDefinition } from './page-session.js';
 import { pddAdsOrigin, pddAdsPageDefinition } from './pdd-ads.js';
 import { pddShopOrigin, pddShopPageDefinition } from './pdd-shop.js';
 import { qianchuanMaterialPageDefinition, qianchuanOrigin } from './qianchuan-material.js';
+import { taobaoLivePageDefinition } from './taobao-live-session.js';
 import { taobaoPageDefinition } from './taobao-page.js';
 import { taobaoStarOrigin, taobaoStarPageDefinition } from './taobao-star.js';
 import { lingxiOrigin, lingxiPageDefinition } from './xhs-lingxi.js';
@@ -33,8 +36,9 @@ export const merchantPlatforms = {
   } },
   douyin_compass: { name: '抖音电商罗盘', origins: [compassOrigin], reportTitles: ['商品榜单', '商品排行', '流量来源', '经营概况'],
     entityStoreReports: ['商品榜单', '商品排行'] },
-  douyin_shop: { name: '抖店', origins: [fxgOrigin, feigeOrigin], reportTitles: ['经营概况', '商品排行', '店铺数据'] },
+  douyin_shop: { name: '抖店', origins: [fxgOrigin], reportTitles: ['经营概况', '商品排行', '店铺数据'] },
   douyin_qianchuan: { name: '巨量千川', origins: [qianchuanOrigin], reportTitles: ['投放报表', '素材报表', '素材分析'] },
+  douyin_feige: { name: '抖店飞鸽', origins: [feigeOrigin], reportTitles: [] },
   jd_shangzhi: { name: '京东商智', origins: [shangzhiOrigin],
     reportTitles: ['经营概况', '流量概况', '流量来源'] },
   jd_jzt: { name: '京准通', origins: [jztOrigin], reportTitles: ['投放报表'] },
@@ -58,7 +62,6 @@ export const merchantPlatformIds = Object.keys(merchantPlatforms) as MerchantPla
 const alibabaSessionPlatforms = new Set<MerchantPlatformId>([
   'sycm', 'taobao_databank', 'taobao_live', 'taobao_affiliate_merchant', 'taobao_affiliate_partner',
 ]);
-const liveReportPaths = new Set(['/restful/index/live/data', '/restful/index/live/data/']);
 
 function withTaobaoLoginRedirect(
   definition: PageDefinition,
@@ -88,10 +91,12 @@ const definitions = Object.fromEntries(merchantPlatformIds.map(id => {
     id === 'sycm',
     id === 'sycm',
   );
+  if (id === 'sycm') return [id, sycmSessionDefinition(definition)];
   if (id === 'taobao_databank') return [id, databankPageDefinition(definition)];
   if (id === 'taobao_star') return [id, taobaoStarPageDefinition(definition)];
   if (id === 'douyin_compass') return [id, compassPageDefinition(definition)];
-  if (id === 'douyin_shop') return [id, feigePageDefinition(fxgShopPageDefinition(definition))];
+  if (id === 'douyin_shop') return [id, fxgShopPageDefinition(definition)];
+  if (id === 'douyin_feige') return [id, feigePageDefinition(definition)];
   if (id === 'douyin_qianchuan') return [id, qianchuanMaterialPageDefinition(definition)];
   if (id === 'jd_jzt') return [id, jztPageDefinition(definition)];
   if (id === 'jd_shop') return [id, jdShopPageDefinition(definition)];
@@ -100,14 +105,10 @@ const definitions = Object.fromEntries(merchantPlatformIds.map(id => {
   if (id === 'pdd_shop') return [id, pddShopPageDefinition(definition)];
   if (id === 'xhs_lingxi') return [id, lingxiPageDefinition(definition)];
   if (id === 'xhs_pgy') return [id, pgyPageDefinition(definition)];
-  if (id === 'taobao_live') return [id, withTaobaoLoginRedirect({ ...definition,
-    classify(url) {
-      const state = definition.classify(url);
-      if (state === 'verification' || taobaoPageDefinition.classify(url) === 'verification') return 'verification';
-      return liveReportPaths.has(url.pathname) ? state : undefined;
-    },
-  })];
-  if (id === 'taobao_affiliate_partner') return [id, withTaobaoLoginRedirect(definition, url => url.pathname === '/myunion.htm')];
+  if (id === 'taobao_live') return [id, withTaobaoLoginRedirect(taobaoLivePageDefinition(definition))];
+  if (id === 'taobao_affiliate_merchant' || id === 'taobao_affiliate_partner') {
+    return [id, withTaobaoLoginRedirect(taobaoAffiliatePageDefinition(definition, id))];
+  }
   return [id, definition];
 }));
 

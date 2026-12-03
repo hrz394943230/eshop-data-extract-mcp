@@ -28,10 +28,9 @@
 | 工具 | 描述 |
 |------|------|
 | `tb_search` | 淘宝关键词搜索，支持排序（综合/销量/价格）和价格筛选 |
-| `tb_item_detail` | 按商品 ID 或从当前商品页获取详情、店铺、销量、SKU 和媒体 |
+| `tb_item_detail` | 按商品 ID 请求详情、店铺、销量、SKU 和媒体接口 |
 | `tb_item_reviews` | 获取商品评论，支持好/中/差评和有图筛选，自动翻页（最多100条） |
 | `tb_item_qa` | 获取最多 50 个「问大家」问题，支持展开每个问题的回答 |
-| `tb_search_current_page` | 读取当前淘宝搜索结果页，包括已确认的广告展示图 |
 
 详见[淘宝／天猫消费者工具契约](docs/tool-contracts/taobao-consumer.md)。
 
@@ -74,7 +73,7 @@
 | `wxt_list_potential_keywords` | 读取推广单元流量智选的潜力词及效果 |
 | `wxt_list_crowd_report_page` | 按计划或推广单元分页读取推广人群的状态、出价、溢价和效果指标 |
 
-这些工具从已登录的万相台 Chrome 标签取数，支持指定 `tab_id`。详见[万相台工具契约](docs/tool-contracts/wxt.md)。
+这些工具复用已登记的万相台会话请求接口，无需提供或选择浏览器标签。详见[万相台工具契约](docs/tool-contracts/wxt.md)。
 
 #### 达摩盘（DMP）
 - **店铺管理**：商品类目列表、商品筛选（按类目/关键词/生命周期）
@@ -99,17 +98,13 @@
 - `dmp_insight_get_related_audience` 读取单品关联人群占比和二级类目兴趣度
 - `dmp_list_benchmark_pools` 读取商品或 SPU 标杆池目录及自定义配额
 
-达摩盘数据从同一个已登录的 Chrome 标签读取，现有入参与返回口径见[达摩盘 CDP 兼容说明](docs/tool-contracts/dmp-cdp.md)。
+达摩盘数据通过已登记商家会话请求接口，无需选择或保持浏览器标签，现有入参与返回口径见[达摩盘 CDP 兼容说明](docs/tool-contracts/dmp-cdp.md)。
 
-#### 多平台当前页报表
+#### 商家业务接口
 
-当前开放生意参谋、抖音，以及天猫品牌数据引擎、淘宝直播中控台和淘宝联盟的部分后台入口。当前页报表要求页面可以核验已登录账号。各入口的验证状态和调用方式见[多平台当前页报表契约](docs/tool-contracts/merchant-current-report.md)。
-
-通用当前页报表在页面给出明确统计周期时同时返回日期，淘宝联盟商家中心支持账户明细的支出列。
+当前开放淘宝／天猫和抖音的商家业务工具。“读取当前页”类入口已移除；保留的接口工具见[商家报表契约](docs/tool-contracts/merchant-current-report.md)。
 
 `douyin_compass_list_activities` 读取罗盘经营版活动大屏的活动目录，`douyin_compass_get_activity_overview` 读取当前店铺的累计支付金额、商品曝光人数和成交订单数。两者使用 `login` 登记的商家会话。 [罗盘活动大屏契约](docs/tool-contracts/merchant-current-report.md#抖音罗盘活动大屏)
-
-`douyin_compass_read_current_product_ranking` 读取经营版商品榜单当前页的商品、筛选、周期、排序和分页，并保留页面展示的指标区间。 [罗盘商品榜单契约](docs/tool-contracts/merchant-current-report.md#抖音罗盘当前商品榜单)
 
 `douyin_compass_get_shop_transactions` 读取店铺成交与退款指标，`douyin_compass_get_product_traffic` 和 `douyin_compass_get_product_traffic_trend` 读取商品流量概览和趋势。日期与指标范围按各报表的罗盘配置核对。 [成交与商品流量契约](docs/tool-contracts/merchant-current-report.md#抖音罗盘店铺成交与商品流量)
 
@@ -129,9 +124,9 @@
 
 `douyin_compass_list_short_videos` 分页读取自营和合作短视频及店铺配置的指标，支持按发布时间、挂车和投放属性筛选。 [罗盘短视频契约](docs/tool-contracts/merchant-current-report.md#抖音罗盘短视频列表)
 
-`douyin_shop_get_customer_service_overview`、`douyin_shop_get_customer_service_daily` 和 `douyin_shop_get_customer_service_hourly` 读取飞鸽店铺的客服概览、每日和小时明细。通过 `login` 登记飞鸽店铺数据页，默认统计最近七个完整日。当天小时报表需要当前店铺开通。 [飞鸽客服报表契约](docs/tool-contracts/merchant-current-report.md#抖店飞鸽店铺客服数据)
+`douyin_shop_get_customer_service_overview`、`douyin_shop_get_customer_service_daily` 和 `douyin_shop_get_customer_service_hourly` 读取飞鸽店铺的客服概览、每日和小时明细。通过 `login({"platform":"douyin"})` 或选择子平台 `douyin_feige` 独立登记飞鸽会话，默认统计最近七个完整日。当天小时报表需要当前店铺开通。 [飞鸽客服报表契约](docs/tool-contracts/merchant-current-report.md#抖店飞鸽店铺客服数据)
 
-登记飞鸽客服数据页后，可读取客服分组目录、人员绩效、分组绩效和含接待漏斗与在线时长的绩效总览。绩效默认统计当天，仅本人权限的账号可查询个人绩效与可见分组。 [飞鸽客服绩效契约](docs/tool-contracts/merchant-current-report.md#飞鸽客服人员和分组) · [绩效总览](docs/tool-contracts/merchant-current-report.md#飞鸽客服绩效总览)
+登记 `douyin_feige` 会话后，可读取客服分组目录、人员绩效、分组绩效和含接待漏斗与在线时长的绩效总览。绩效默认统计当天，仅本人权限的账号可查询个人绩效与可见分组。 [飞鸽客服绩效契约](docs/tool-contracts/merchant-current-report.md#飞鸽客服人员和分组) · [绩效总览](docs/tool-contracts/merchant-current-report.md#飞鸽客服绩效总览)
 
 <details>
 <summary>待验证平台实现（京东、拼多多、小红书，当前不对外开放）</summary>
@@ -184,9 +179,9 @@
 
 </details>
 
-`douyin_qianchuan_list_materials` 读取千川广告账户的视频、图片、标题和图文素材及投放指标，`douyin_qianchuan_list_material_related_plans` 查询素材关联的直播与商品计划。全域投放工具读取素材与直播画面，并分页查询关联计划与商品。这些工具共用商家登录。旧版全域页面传 `version: "v2"`。 [千川素材报表契约](docs/tool-contracts/merchant-current-report.md#巨量千川素材与关联计划)
+`douyin_qianchuan_list_materials` 读取千川广告账户的视频、图片、标题和图文素材及投放指标，`douyin_qianchuan_list_material_related_plans` 查询素材关联的直播与商品计划。全域投放工具读取素材与直播画面，并分页查询关联计划与商品。这些工具共用商家登录。旧版全域报表传 `version: "v2"`。 [千川素材报表契约](docs/tool-contracts/merchant-current-report.md#巨量千川素材与关联计划)
 
-`douyin_qianchuan_get_promotion_account_effect` 读取新版乘方数据的账户总计、对照周期及分日或分时指标。`douyin_qianchuan_list_promotion_product_plans` 分页读取商品推广计划的筛选目录，`douyin_qianchuan_list_promotion_product_plan_effects` 读取这些计划的投放指标及时间下钻。 [千川账户效果和商品计划契约](docs/tool-contracts/merchant-current-report.md#千川乘方账户效果和商品推广计划)
+`douyin_qianchuan_get_promotion_account_effect` 读取乘方账户总计、对照周期及分日或分时指标。`douyin_qianchuan_list_promotion_product_plans` 分页读取商品推广计划的筛选目录，`douyin_qianchuan_list_promotion_product_plan_effects` 读取这些计划的投放指标及时间下钻。 [千川账户效果和商品计划契约](docs/tool-contracts/merchant-current-report.md#千川乘方账户效果和商品推广计划)
 
 `douyin_qianchuan_list_roi2_products` 按千川全域投放商品分析的独立产出日读取商品指标和总计，支持官网商品搜索、排序和分页。 [千川全域商品报表契约](docs/tool-contracts/merchant-current-report.md#千川全域投放商品分析)
 
@@ -202,29 +197,7 @@
 
 `douyin_qianchuan_get_roi2_live_funnel` 读取指定抖音号的流量承接漏斗，返回平台定义的阶段指标、转化率和取值来源。 [千川直播流量承接契约](docs/tool-contracts/merchant-current-report.md#千川直播流量承接)
 
-`taobao_affiliate_merchant_read_current_account_detail`、`taobao_affiliate_merchant_read_current_settled_orders` 和 `taobao_affiliate_merchant_read_current_refund_orders` 分别读取当前页的按日账户支出、结算订单和维权退款订单。金额以整数分返回。
-
-`taobao_databank_list_brands` 提供数据银行的品牌目录，`taobao_databank_read_current_consumer_assets` 读取当前品牌的消费者资产总量和 AIPL 卡片，`taobao_databank_read_current_consumer_asset_trend` 读取逐日趋势，`taobao_databank_read_current_consumer_value_kline` 读取消费者价值预测的周 K 或月 K，`taobao_databank_read_current_category_assets` 分页读取二级类目资产表，`taobao_databank_read_current_category_asset_detail` 读取当前展开类目的概况、所选趋势和同行对标。
-
-`taobao_databank_read_current_category_asset_volumes` 读取类目矩形图的资产规模，`taobao_databank_read_current_category_consumer_overlap` 读取所选类目和其他类目的活跃消费者重合度。`taobao_databank_read_current_opportunity_audiences` 读取品牌增长机会的三类人群、细分指标和小样本状态。`taobao_databank_read_current_industry_ranking` 分页读取当前消费者资产卡片的行业和名次。`taobao_databank_read_current_value_forecast_context` 读取价值预测弹窗的日期、所选行业、行业目录和可核对的下降提示。数据银行工具均沿用 `login` 的商家会话。 [数据银行契约](docs/tool-contracts/merchant-current-report.md#天猫品牌数据银行)
-
-`taobao_databank_read_current_journey_trend` 读取链路分析中标准 AIPL 当前品类和人群阶段的消费者变化趋势。`taobao_databank_read_current_asset_flow_cohorts` 读取资产流转报表中当前日期和品类的期初、期末人群规模。 [链路分析契约](docs/tool-contracts/merchant-current-report.md#链路分析标准-aipl-消费者变化趋势) · [资产流转人群契约](docs/tool-contracts/merchant-current-report.md#资产流转期初和期末人群规模)
-
-`taobao_databank_read_current_asset_flow_transitions` 读取当前资产流转卡片的流转人数、流转率及环比流转率。展开卡片后可一并读取流失。 [资产流转卡片契约](docs/tool-contracts/merchant-current-report.md#资产流转卡片人数和流转率)
-
-`taobao_databank_read_current_campaign_crowds` 读取营销活动沉淀人群列表当前页的人群名称、活动类型、覆盖人数、计算状态、创建日期及可查看的直播短视频报告。 [活动人群列表契约](docs/tool-contracts/merchant-current-report.md#营销活动沉淀人群列表)
-
-`taobao_databank_read_current_marketing_crowd_insight` 读取营销沉淀人群透视的活动日期、三类消费者覆盖人数、各自数据截止日和可分析状态。 [营销沉淀人群透视契约](docs/tool-contracts/merchant-current-report.md#营销沉淀人群透视)
-
-`taobao_databank_read_current_campaign_crowd_source` 读取已保存的直播和短视频来源，以及营销平台每条圈选规则的触点与日期。 [活动人群来源详情契约](docs/tool-contracts/merchant-current-report.md#活动人群来源详情)
-
-`taobao_databank_read_current_live_video_report` 读取直播／短视频报告的编号、创建日期，以及经核对的活动人群、圈选范围和来源编号。 [直播短视频报告契约](docs/tool-contracts/merchant-current-report.md#直播和短视频报告)
-
-`taobao_databank_read_current_campaign_calendar` 读取大促复盘的全年活动日历，返回当前筛选、活动阶段、预热期、正式活动期及报告编号。 [大促活动日历契约](docs/tool-contracts/merchant-current-report.md#大促活动日历)
-
-`taobao_databank_read_current_campaign_report` 读取当前大促活动报告的统计截止日、分析区间、阶段和目标人群对比开关。 [大促活动报告契约](docs/tool-contracts/merchant-current-report.md#大促活动报告)
-
-生意参谋支持当前报表、实时和历史经营、同行基准、流量及商品表现，以及市场普惠版的类目、排行、属性和竞店数据。所有工具复用同一个已登记的 Chrome 商家会话。 [生意参谋工具契约](docs/tool-contracts/merchant-current-report.md#生意参谋当前经营看板) · [真实店铺验收范围](docs/tool-contracts/platform-validation.md#生意参谋-9)
+生意参谋支持实时和历史经营、同行基准、流量及商品表现，以及市场普惠版的类目、排行、属性和竞店数据。所有工具复用同一个已登记的 Chrome 商家会话。 [生意参谋工具契约](docs/tool-contracts/merchant-current-report.md#生意参谋原生接口) · [真实店铺验收范围](docs/tool-contracts/platform-validation.md#生意参谋-9)
 
 ### 🐍 数据分析
 - **run_python_on_data**：在 E2B 隔离沙箱中执行 Python 代码（预装 pandas/numpy/matplotlib 等）
@@ -398,9 +371,9 @@ eshop-mcp/
    - 过期后重新调用对应登录工具即可
    - 消费者工具使用已登录页面或受控工作页。旧配置中的 `TAOBAO_BACKEND` 可以删除。显式登录和刷新由登录工具管理。
 
-### 读取当前 Chrome 页面
+### 接口会话取数
 
-在目标标签页登录并切到前台，然后调用对应的平台取数工具，例如 `tb_item_detail {}` 或 `tb_search_current_page {}`。存在多个候选页面且无法确定目标时，关闭多余的同平台标签后重试。具体字段和状态见[消费者工具契约](docs/tool-contracts/taobao-consumer.md)和[商家报表工具契约](docs/tool-contracts/merchant-current-report.md)。
+先通过 `login` 登记对应平台身份，再以业务参数调用工具。工具自动管理内部接口会话，无需提供 `tab_id` 或维持业务标签；例如 `tb_item_detail {"item_id":"123"}`。实现及验证范围见[原生接口会话迁移](docs/api-session-migration.md)。
 
 ### DMP 工具使用顺序
 

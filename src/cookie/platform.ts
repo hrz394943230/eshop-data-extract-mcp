@@ -1,5 +1,5 @@
 import type { BrowserCookieSnapshot, CookieEntry, StoredCookie } from './types.js';
-import type { PageDefinition } from '../cdp/page-session.js';
+import type { PageDefinition, PageIdentity } from '../cdp/page-session.js';
 
 export interface PlatformAccessContext {
   stored?: StoredCookie;
@@ -13,6 +13,12 @@ export interface PlatformDef {
 
   /** Official landing page used to establish a session in the existing browser profile. */
   loginEntry?: { group: 'douyin' | 'taobao_tmall'; url: string };
+
+  /** Fixed official pages used only as API execution contexts, never as report data. */
+  apiEntryUrls?: readonly string[];
+  /** Bind a native execution route to an already verified business identity. */
+  /** Resolve a trusted native entry; the selected pathname remains fixed during execution. */
+  apiEntryForIdentity?: (entry: URL, identity: PageIdentity) => URL | Promise<URL>;
 
   /** 独立商家后台使用已打开的核验页面登记会话。 */
   merchantPage?: PageDefinition;

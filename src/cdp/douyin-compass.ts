@@ -3,7 +3,7 @@ import { pageReadMarkerHeader, type PageRequestGuard } from './page-request-guar
 import { browserHasVerificationNotice, browserHasVerificationPayload, CdpPageError,
   isBrowserOpaqueRedirect, isBrowserVerificationResult } from './page-errors.js';
 import { visibleFunctions } from './merchant-page.js';
-import type { PageDefinition, PageProbe } from './page-session.js';
+import { evaluateUntilVerification, type PageDefinition, type PageProbe } from './page-session.js';
 
 export const compassOrigin = 'https://compass.jinritemai.com';
 const activityPath = '/screen/activity';
@@ -23,6 +23,8 @@ const videoPaths = { self: ['/shop/video/self', '/shop/video/self/'], partner: [
 const allVideoPaths = [...videoPaths.self, ...videoPaths.partner];
 const sessionPaths = [...activityPaths, ...compassProductRankPaths, ...shopHomePaths, ...trafficPaths, ...productPaths,
   ...productDetailPaths, ...livePaths, ...allVideoPaths];
+export const compassApiEntryUrls = [shopHomePaths[0], activityPaths[0], trafficPaths[0], productPaths[0],
+  productDetailPaths[0], livePaths[0], videoPaths.self[0], videoPaths.partner[0]].map(path => compassOrigin + path);
 
 export const isCompassActivityPage = (url: URL) => url.origin === compassOrigin && activityPaths.includes(url.pathname);
 export const isCompassProductRankPage = (url: URL) => url.origin === compassOrigin && compassProductRankPaths.includes(url.pathname);
@@ -190,24 +192,59 @@ export function readCompassBusinessReport(page: PageProbe, route: BusinessRoute,
 }
 
 export function compassPageDefinition(definition: PageDefinition): PageDefinition {
+  const identify = async (page: PageProbe) => {
+    const pathname = await page.evaluate('location.pathname');
+    if (typeof pathname !== 'string' || !sessionPaths.includes(pathname)) throw new CdpPageError('PAGE_UNSUPPORTED');
+    const accountId = identifier(object((await get(page, 'account', { login_source: 'compass' })).data)?.account_id);
+    if (!accountId) throw new CdpPageError('AUTH_UNVERIFIED');
+    const storeId = identifier(object((await get(page, 'shop')).data)?.shop_id);
+    if (!storeId) throw new CdpPageError('AUTH_UNVERIFIED');
+    if (storeId !== accountId) throw new CdpPageError('IDENTITY_MISMATCH');
+    return { accountId, storeId };
+  };
   return {
     ...definition,
+    classify(url) {
+      const state = definition.classify(url);
+      if (state !== 'supported') return state;
+      return url.origin === compassOrigin && sessionPaths.includes(url.pathname) ? 'supported' : undefined;
+    },
+    async prepare(page) {
+      try { await identify(page); }
+      catch (error) {
+        if (!(error instanceof CdpPageError) || !['AUTH_UNVERIFIED', 'AUTH_EXPIRED'].includes(error.code)) throw error;
+        // The official page may still be completing SSO after document load.
+        // Observe its callback once; never construct or replay an SSO ticket.
+        const finished = await evaluateUntilVerification(page, compassSsoReadyExpression, 'main', 1024);
+        if (finished !== true) throw error;
+        // readManagedSessionPage independently verifies the resulting native identity.
+      }
+    },
     acceptsImplicitTab(url) {
       const state = definition.classify(url);
       return sessionPaths.includes(url.pathname) || state === 'login' || state === 'verification';
     },
-    async identify(page) {
-      const pathname = await page.evaluate('location.pathname');
-      if (typeof pathname !== 'string' || !sessionPaths.includes(pathname)) return definition.identify(page);
-      const accountId = identifier(object((await get(page, 'account', { login_source: 'compass' })).data)?.account_id);
-      if (!accountId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const storeId = identifier(object((await get(page, 'shop')).data)?.shop_id);
-      if (!storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      if (storeId !== accountId) throw new CdpPageError('IDENTITY_MISMATCH');
-      return { accountId, storeId };
-    },
+    identify,
   };
 }
+
+export const compassSsoReadyExpression = `new Promise(resolve => {
+  let observer;
+  let timer;
+  const finish = value => { observer?.disconnect(); clearTimeout(timer); readSignal.removeEventListener('abort', aborted); resolve(value); };
+  const aborted = () => finish(false);
+  const completed = entries => entries.some(entry => {
+    try { const url = new URL(entry.name); return url.origin === 'https://compass.jinritemai.com' &&
+      url.pathname === '/ecomauth/loginv1/callback' && entry.responseStatus >= 200 && entry.responseStatus < 300; }
+    catch { return false; }
+  });
+  if (readSignal.aborted) return finish(false);
+  readSignal.addEventListener('abort', aborted, { once: true });
+  observer = new PerformanceObserver(list => { if (completed(list.getEntries())) finish(true); });
+  observer.observe({ type: 'resource', buffered: true });
+  timer = setTimeout(() => finish(false), 12000);
+  if (completed(performance.getEntriesByType('resource'))) finish(true);
+})`;
 
 const phases = { 10: 'not_started', 30: 'ongoing', 31: 'awaiting_data', 40: 'ended' } as const;
 type PhaseCode = keyof typeof phases;

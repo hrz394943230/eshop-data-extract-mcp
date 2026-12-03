@@ -12,8 +12,8 @@
 import type CDP from 'chrome-remote-interface';
 import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
 import { readTaobaoIdentityFromClient, taobaoVerificationLocation, waitForTaobaoMtop } from '../cdp/taobao-page.js';
-import { connectBrowserTarget, ensureCdpAvailable } from '../cookie/cdp.js';
-import { connectPageTarget, createOwnedBrowserContext, disposeOwnedBrowserContext, isCdpAvailable } from '../cookie/cdp-browser.js';
+import { createOwnedBrowserContext, disposeOwnedBrowserContext } from '../cookie/cdp-browser.js';
+import { openBuyerChrome, connectBuyerPageTarget } from '../cookie/taobao-buyer-login.js';
 import { loadLatestTaobaoBuyerCookie } from '../cookie/manager.js';
 import type { StoredCookie } from '../cookie/types.js';
 import { TaobaoError } from '../taobao/api/errors.js';
@@ -25,7 +25,10 @@ export interface WorkerSession {
   client: CDP.Client;
   targetId: string;
   browserContextId: string;
+  verifyIdentity(): Promise<void>;
 }
+
+const pendingVerification = new WeakSet<WorkerSession>();
 
 let cached: { buyer: StoredCookie; promise: Promise<WorkerSession> } | undefined;
 let selectionRequest = 0;
@@ -35,14 +38,13 @@ let lastSelectedRequest = 0;
  * 获取 worker session（懒创建 + 缓存）。
  * 买家快照变化、健康检查失败或 target 丢失时重建。
  */
-export async function ensureWorkerTab(): Promise<WorkerSession> {
+export async function ensureWorkerTab(background = false): Promise<WorkerSession> {
   const selection = ++selectionRequest;
   const buyer = await loadLatestTaobaoBuyerCookie();
-  if (selection < lastSelectedRequest) return ensureWorkerTab();
+  if (selection < lastSelectedRequest) return ensureWorkerTab(background);
   lastSelectedRequest = selection;
   if (!buyer) {
     await disposeWorkerTab();
-    if (!await isCdpAvailable()) throw new CdpPageError('CDP_UNAVAILABLE');
     throw new TaobaoError(
       'AUTH_EXPIRED',
       '淘宝买家 cookie 不可用或来源不明确，请先调用 login（platform=taobao） 登录个人淘宝账号。login（platform=taobao_tmall） 保存的商家账号不会用于淘宝 C 端详情采集。',
@@ -54,6 +56,10 @@ export async function ensureWorkerTab(): Promise<WorkerSession> {
       previous.buyer.cookieString === buyer.cookieString) {
     try {
       const existing = await previous.promise;
+      if (pendingVerification.has(existing)) {
+        await initializeWorker(existing, buyer);
+        if (cached === previous) return existing;
+      }
       if (await isHealthy(existing, buyer) && cached === previous) return existing;
     } catch (error) {
       if (isPlatformVerification(error)) throw error;
@@ -64,16 +70,17 @@ export async function ensureWorkerTab(): Promise<WorkerSession> {
   }
 
   const promise = previous
-    ? closeSessionQuiet(previous.promise).then(() => createSession(buyer))
-    : createSession(buyer);
+    ? closeSessionQuiet(previous.promise).then(() => createSession(buyer, background))
+    : createSession(buyer, background);
   const next = { buyer, promise };
   cached = next;
   try {
     const session = await promise;
     if (cached !== next) throw buyerSessionChanged();
+    if (pendingVerification.has(session)) throw new CdpPageError('PLATFORM_VERIFICATION');
     return session;
   } catch (err) {
-    if (cached === next) cached = undefined;
+    if (!isPlatformVerification(err) && cached === next) cached = undefined;
     throw err;
   }
 }
@@ -92,24 +99,24 @@ export async function disposeWorkerTab(): Promise<void> {
 // ── internals ─────────────────────────────────────────────
 
 async function createSession(buyer: StoredCookie, background = false): Promise<WorkerSession> {
-  if (background ? !await isCdpAvailable() : !await ensureCdpAvailable()) throw new CdpPageError('CDP_UNAVAILABLE');
-
   const { browserContextId, targetId } = await createIsolatedWorkerTargetWithCookies(buyer, background);
 
   let client: CDP.Client | undefined;
 
   try {
-    client = await connectPageTarget(targetId);
+    client = await connectBuyerPageTarget(targetId);
     await client.Runtime.enable();
     await client.Network.enable();
     await client.Page.enable();
 
-    // target 创建时已直接落到 taobao 域；这里只等待 lib.mtop 就绪。
-    await waitForTaobaoMtop(client);
-    await verifyWorkerBuyer(client, buyer);
-    await markWorkerTab(client);
-
-    return { client, targetId, browserContextId };
+    const session = { client, targetId, browserContextId, verifyIdentity: () => verifyWorkerBuyer(client!, buyer) };
+    try {
+      await initializeWorker(session, buyer);
+    } catch (err) {
+      if (!isPlatformVerification(err)) throw err;
+      pendingVerification.add(session);
+    }
+    return session;
   } catch (err) {
     await client?.close().catch(() => {});
     await disposeBrowserContext(browserContextId).catch(() => {});
@@ -117,21 +124,24 @@ async function createSession(buyer: StoredCookie, background = false): Promise<W
   }
 }
 
-/** Verify a saved buyer in a short-lived background context without opening a login page. */
+async function initializeWorker(session: WorkerSession, buyer: StoredCookie): Promise<void> {
+  await waitForTaobaoMtop(session.client);
+  await verifyWorkerBuyer(session.client, buyer);
+  await markWorkerTab(session.client);
+  pendingVerification.delete(session);
+}
+
+/** Check the same managed buyer session; a verification challenge must remain resumable. */
 export async function verifyStoredTaobaoBuyer(buyer: StoredCookie): Promise<void> {
-  const session = createSession(buyer, true);
-  try {
-    await session;
-  } finally {
-    await closeSessionQuiet(session);
-  }
+  const session = await ensureWorkerTab(true);
+  await verifyWorkerBuyer(session.client, buyer);
 }
 
 async function createIsolatedWorkerTargetWithCookies(buyer: StoredCookie, background: boolean): Promise<{
   browserContextId: string;
   targetId: string;
 }> {
-  const client = await connectBrowserTarget();
+  const client = await openBuyerChrome(!background);
   try {
     const { browserContextId } = await createOwnedBrowserContext(client);
     if (!browserContextId) throw new TaobaoError('NETWORK', 'Chrome 未创建隔离的淘宝工作环境');
@@ -190,7 +200,7 @@ async function verifyWorkerBuyer(client: CDP.Client, buyer: StoredCookie): Promi
 }
 
 async function disposeBrowserContext(browserContextId: string): Promise<void> {
-  const client = await connectBrowserTarget();
+  const client = await openBuyerChrome(false);
   try {
     await disposeOwnedBrowserContext(client, browserContextId);
   } finally {
@@ -208,7 +218,8 @@ async function isHealthy(s: WorkerSession, buyer: StoredCookie): Promise<boolean
   try {
     const { result } = await s.client.Runtime.evaluate({
       expression: `${taobaoVerificationLocation} ? 'verification' :
-        location.href === ${JSON.stringify(WORKER_TAB_URL)} && typeof window.lib?.mtop?.request === 'function'`,
+        location.origin === 'https://www.taobao.com' && ['/', '/index.php'].includes(location.pathname) &&
+        typeof window.lib?.mtop?.request === 'function'`,
       returnByValue: true,
     });
     if (result.value === 'verification') throw new CdpPageError('PLATFORM_VERIFICATION');

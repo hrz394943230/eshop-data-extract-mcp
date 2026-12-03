@@ -102,7 +102,7 @@ export async function dmpNewProductCategoriesTool(args: z.infer<z.ZodObject<type
   : Promise<z.infer<typeof dmpNewProductCategoriesOutput>> {
   if (args.order && !args.sort_by) throw new CdpPageError('REPORT_FILTER_INVALID');
   const page = args.page ?? 1;
-  if (page > 1 && (!args.tab_id || !args.expected_identity || !args.end_date || !args.period)) {
+  if (page > 1 && (!args.expected_identity || !args.end_date || !args.period)) {
     throw new CdpPageError('REPORT_FILTER_INVALID');
   }
   const { filters, meta } = await monitorScope(args, args.expected_identity);

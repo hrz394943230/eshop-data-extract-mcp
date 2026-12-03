@@ -1,5 +1,4 @@
-import { compassIdentifier, isCompassProductDetailPage, readCompassBusinessReport } from './douyin-compass.js';
-import { visibleFunctions } from './merchant-page.js';
+import { compassIdentifier, readCompassBusinessReport } from './douyin-compass.js';
 import { CdpPageError } from './page-errors.js';
 import type { PageProbe } from './page-session.js';
 
@@ -244,21 +243,10 @@ function availableMetrics<T extends { value: number | null; value_text: string |
   return metrics.some(metric => metric.value !== null || metric.value_text !== null) ? metrics : [];
 }
 
-function shopDashboard(page: PageProbe) {
-  return page.evaluate(`(() => {
-    ${visibleFunctions}
-    const attribute = 'data-dynamic-module-component';
-    const selector = '[data-dynamic-module-component="main_data_dashboard_v1"], [data-dynamic-module-component="main_data_dashboard_v3"]';
-    const dashboards = [...document.querySelectorAll(selector)].filter(visible);
-    if (dashboards.length !== 1) return null;
-    return dashboards[0].getAttribute(attribute) === 'main_data_dashboard_v1' ? 'v2' : 'v3';
-  })()`);
-}
-
 export async function readCompassShopTransactions(page: PageProbe, shopId: string, clean: CleanText,
-  args: PeriodArgs & { operate_type?: typeof compassOperateTypes[number] }) {
-  const variant = await shopDashboard(page);
-  if (variant !== 'v2' && variant !== 'v3') throw new CdpPageError('PAGE_READ_FAILED');
+  args: PeriodArgs & { operate_type?: typeof compassOperateTypes[number]; version?: keyof typeof dashboards }) {
+  const variant = args.version ?? 'v3';
+  if (!Object.hasOwn(dashboards, variant)) throw new CdpPageError('REPORT_FILTER_INVALID');
   const dashboard = dashboards[variant];
   const { query, period } = await reportPeriod(page, dashboard, shopId, args);
   const available = (await readIndicators(page, dashboard.indexScene, shopId, clean, variant === 'v2'))
@@ -267,8 +255,7 @@ export async function readCompassShopTransactions(page: PageProbe, shopId: strin
   const metrics = available.length ? await readTransactionMetrics(page, dashboard, shopId, clean, available, {
     ...query, [dashboard.indexParam]: available.map(metric => metric.code).join(','), operate_type: operateTypeCodes[operate_type],
   }) : [];
-  if (await shopDashboard(page) !== variant) throw new CdpPageError('PAGE_CHANGED');
-  return { ...period, operate_type, status: metrics.length ? 'results' as const : 'empty' as const, metrics };
+  return { ...period, version: variant, operate_type, status: metrics.length ? 'results' as const : 'empty' as const, metrics };
 }
 
 async function readTransactionMetrics(page: PageProbe, dashboard: typeof dashboards[keyof typeof dashboards], shopId: string,
@@ -737,21 +724,9 @@ export async function listCompassProducts(page: PageProbe, shopId: string, clean
   return { ...scope, status: rows.length ? 'results' as const : 'empty' as const, pagination, rows };
 }
 
-async function productDetailPageId(page: PageProbe) {
-  const href = await page.evaluate('location.href');
-  if (typeof href !== 'string') throw new CdpPageError('PAGE_READ_FAILED');
-  const url = new URL(href);
-  if (!isCompassProductDetailPage(url)) throw new CdpPageError('PAGE_UNSUPPORTED');
-  const ids = url.searchParams.getAll('product_id');
-  if (ids.length !== 1 || !compassIdentifier.test(ids[0])) throw new CdpPageError('REPORT_FILTER_INVALID');
-  return ids[0];
-}
-
-async function checkedProductId(page: PageProbe, clean: CleanText, requested?: string) {
-  const id = await productDetailPageId(page);
-  if (clean(id) !== id) throw new CdpPageError('REPORT_FILTER_INVALID');
-  if (requested !== undefined && requested !== id) throw new CdpPageError('IDENTITY_MISMATCH');
-  return id;
+function checkedProductId(clean: CleanText, requested: string) {
+  if (!compassIdentifier.test(requested) || clean(requested) !== requested) throw new CdpPageError('REPORT_FILTER_INVALID');
+  return requested;
 }
 
 function safeProductCover(value: unknown, clean: CleanText) {
@@ -764,12 +739,11 @@ function safeProductCover(value: unknown, clean: CleanText) {
   } catch { return null; }
 }
 
-export async function readCompassProductDetails(page: PageProbe, shopId: string, clean: CleanText, requested?: string) {
-  const product_id = await checkedProductId(page, clean, requested);
+export async function readCompassProductDetails(page: PageProbe, shopId: string, clean: CleanText, requested: string) {
+  const product_id = checkedProductId(clean, requested);
   const params = { product_id };
   const response = await readCompassBusinessReport(page, 'productBase', params);
   verifyReport(response, shopId, params);
-  if (await productDetailPageId(page) !== product_id) throw new CdpPageError('PAGE_CHANGED');
   const data = record(response.data);
   if (!data && response.data !== null) throw new CdpPageError('PAGE_READ_FAILED');
   if (!data) return { product_id, status: 'empty' as const, product: null };
@@ -787,14 +761,14 @@ export async function readCompassProductDetails(page: PageProbe, shopId: string,
 }
 
 type ProductCoreArgs = PeriodArgs & {
-  product_id?: string; content?: typeof compassProductContent[number]; terminal?: typeof compassProductTerminals[number];
+  product_id: string; content?: typeof compassProductContent[number]; terminal?: typeof compassProductTerminals[number];
   metric_codes?: string[];
 };
 
 async function productReportScope(page: PageProbe, shopId: string, clean: CleanText, args: ProductCoreArgs) {
   const { content = 'all', terminal = 'all' } = args;
   if (content !== 'all' && terminal !== 'all') throw new CdpPageError('REPORT_FILTER_INVALID');
-  const product_id = await checkedProductId(page, clean, args.product_id);
+  const product_id = checkedProductId(clean, args.product_id);
   const requestPeriod = !args.start_date && !args.period ? { ...args, period: 'last_7_days' as const } : args;
   const { query, period } = await reportPeriod(page, productDetailReport, shopId, requestPeriod);
   const dimensions = { content_type: productDetailContentCodes[content], terminal_type: String(compassProductTerminals.indexOf(terminal)),
@@ -808,14 +782,12 @@ export async function readCompassProductCore(page: PageProbe, shopId: string, cl
   const available = await productIndicators(page, shopId, clean, productDetailMetricKey, dimensions);
   const requested = args.metric_codes ?? available.map(metric => metric.code);
   if (requested.some(code => !available.some(metric => metric.code === code))) throw new CdpPageError('REPORT_FILTER_INVALID');
-  if (await productDetailPageId(page) !== product_id) throw new CdpPageError('PAGE_CHANGED');
   if (!requested.length) return { ...scope, status: 'empty' as const, metrics: [] };
   const params = { ...query, ...dimensions, product_id, index_selected: requested.join(',') };
   const response = await readCompassBusinessReport(page, 'productCore', params);
   verifyReport(response, shopId, params);
   const row = firstReportRow(response.data);
   if (row) verifyReport(row, shopId, params);
-  if (await productDetailPageId(page) !== product_id) throw new CdpPageError('PAGE_CHANGED');
   if (row && !Array.isArray(response.attributes)) throw new CdpPageError('PAGE_READ_FAILED');
   const metrics = record(row?.metrics);
   const metadata = indicators(list(response.attributes), clean, 'traffic');
@@ -851,7 +823,6 @@ export async function listCompassProductSalesBreakdown(page: PageProbe, shopId: 
   const pageNumber = args.page ?? 1;
   const pageSize = args.page_size ?? 10;
   const output = { ...scope, group, sort: sortMetric ? { metric: sortMetric, direction } : null };
-  if (await productDetailPageId(page) !== product_id) throw new CdpPageError('PAGE_CHANGED');
   if (!sortMetric) return { ...output, status: 'empty' as const, pagination: readReportPagination({}, 0, shopId, {}, pageNumber, pageSize), rows: [] };
   const params = { ...query, content_type: dimensions.content_type, sale_type: dimensions.sale_type,
     user_type: dimensions.user_type, author_id: dimensions.author_id, product_id, sales_volume_type: group === 'sku' ? '0' : '1',
@@ -859,7 +830,6 @@ export async function listCompassProductSalesBreakdown(page: PageProbe, shopId: 
     sort_field: sortMetric, is_asc: String(direction === 'ascending'), add_ratio: 'true' };
   const response = await readCompassBusinessReport(page, 'productSalesBreakdown', params);
   verifyReport(response, shopId, params);
-  if (await productDetailPageId(page) !== product_id) throw new CdpPageError('PAGE_CHANGED');
   if (response.data === undefined) throw new CdpPageError('PAGE_READ_FAILED');
   const items = list(response.data);
   const pagination = readReportPagination(response, items.length, shopId, params, pageNumber, pageSize);
@@ -905,7 +875,6 @@ export async function readCompassProductSkuTrend(page: PageProbe, shopId: string
   const catalog = await readIndicators(page, 'compass_shop_product_detail_core_data_sku_list', shopId, clean);
   const codes = args.metric_codes ?? catalog.slice(0, 1).map(metric => metric.code);
   if (codes.some(code => !catalog.some(metric => metric.code === code))) throw new CdpPageError('REPORT_FILTER_INVALID');
-  if (await productDetailPageId(page) !== product_id) throw new CdpPageError('PAGE_CHANGED');
   const output = { ...scope, sku_id, metric_codes: codes };
   if (!codes.length) return { ...output, status: 'empty' as const, series: [] };
   const params = { ...query, content_type: dimensions.content_type, sale_type: dimensions.sale_type,
@@ -913,7 +882,6 @@ export async function readCompassProductSkuTrend(page: PageProbe, shopId: string
     index_selected: codes[0], ...(codes[1] ? { index_compare: codes[1] } : {}) };
   const response = await readCompassBusinessReport(page, 'productSkuTrend', params);
   verifyReport(response, shopId, params);
-  if (await productDetailPageId(page) !== product_id) throw new CdpPageError('PAGE_CHANGED');
   const data = record(response.data);
   if (!data && response.data !== null) throw new CdpPageError('PAGE_READ_FAILED');
   const chart = record(data?.trend);

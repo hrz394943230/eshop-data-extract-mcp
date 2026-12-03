@@ -2,6 +2,7 @@ const messages = {
   CDP_UNAVAILABLE: '无法连接本机 Chrome 调试端口',
   TAB_NOT_FOUND: '找不到指定的页面标签',
   TAB_REQUIRED: '无法唯一确定当前页面，请切到目标标签页，或关闭多余的同平台标签后重试',
+  LOGIN_IN_PROGRESS: '商家登录正在进行，请在已打开的官方窗口完成当前登录后重试',
   REPORT_REQUIRED: '当前页有多个匹配报表，请缩小选择范围或切换到只含目标报表的页面',
   PAGE_UNSUPPORTED: '当前页面不在支持的取数范围内',
   PAGE_CHANGED: '读取期间标签或页面已变化，请重新选择页面',

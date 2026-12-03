@@ -1,8 +1,12 @@
-# 多平台当前页报表
+# 商家报表工具契约
 
 > 当前版本仅对外开放淘宝／天猫前后台及抖音工具。京东、拼多多、小红书暂不注册到 MCP，登录与 Cookie／登录状态查询也不接受这些平台；相关实现和契约保留，待真实平台验证后再开放。
 
 ## 统一商家登录
+
+公开的淘宝／天猫及抖音业务工具通过已登记会话请求平台接口，不接受或返回浏览器标签标识。会话层自动建立内部执行页；零标签或多个后台标签不改变业务调用方式。以下历史章节中标记为已移除的当前页入口不再可调用。
+
+
 
 平台接入与后续修改必须遵守[官方 SSO 认证规范](../authentication.md)。真实浏览器互通结果及当前适配器待办见其中的实测基线；以下状态枚举描述现有公开契约。
 
@@ -11,16 +15,15 @@
 | platform | 子平台 | 默认主入口 | 方式 |
 |---|---|---|---|
 | taobao_tmall | sycm、wxt、dmp、taobao_databank、taobao_live、taobao_affiliate_merchant、taobao_affiliate_partner、taobao_star | sycm | 官方 SSO 联动并逐平台核验 |
-| douyin | douyin_shop、douyin_compass、douyin_qianchuan | douyin_shop | 官方 SSO 联动并逐平台核验 |
+| douyin | douyin_shop、douyin_compass、douyin_qianchuan、douyin_feige | douyin_shop | 官方 SSO 联动并逐平台核验 |
 | taobao | taobao | taobao | 独立买家配置与存储 |
 
 ```json
 {"platform":"taobao_tmall","primary_platform":"wxt","platforms":["wxt","dmp","sycm"]}
 ```
 
-内部记住扫码标签，人工操作后用相同参数重试；不接受 `tab_id`、`tab_ids`。标签有歧义时关闭多余的同平台标签后重试。各后台身份独立，不要求相同店铺；已成功后台可继续使用。关联访问结束后按各平台身份复核并更新快照，不复制或改写跨域凭据。免扫码范围仍取决于官方 SSO 与账号授权。
+内部记住扫码标签，人工操作后用相同参数重试；不接受 `tab_id`、`tab_ids`。同平台有多个标签时，由工具建立官方登录入口。各后台身份独立，不要求相同店铺；已成功后台可继续使用。关联访问结束后按各平台身份复核并更新快照，不复制或改写跨域凭据。免扫码范围仍取决于官方 SSO 与账号授权。
 
-在项目管理的 Chrome 中登录目标后台，切到目标报表页面并保持在前台；报表工具可传入 `tab_id`，登录工具无法确定目标时关闭多余的同平台标签后重试。
 
 生意参谋、天猫品牌数据引擎、淘宝直播中控台和淘宝联盟两类后台用页面内的淘宝会话检查核对当前账号。抖音罗盘活动大屏、商品榜单、经营首页和商品流量分析用平台会话接口核对当前店铺。飞鸽店铺数据及客服数据页用抖店飞鸽会话核对客服账号及店铺。千川素材分析使用广告账户会话核对当前广告账户及已绑定抖店。小红书蒲公英和灵犀用各自页面的会话接口核对当前账号及相应报表权限。拼多多商家后台和推广中心分别用各自的官网会话核对操作者及当前店铺。未核验身份时返回 `AUTH_UNVERIFIED`。
 
@@ -30,99 +33,13 @@
 
 将以上请求交给 `login`。登录工具从内部选择的标签识别当前账号并登记项目共用的本机会话文件。群组内各平台和各后台分别登记。会话就绪后，调用对应的报表工具。
 
-```json
-{"tab_id":"浏览器标签 ID","report_title":"流量来源","max_rows":50}
-```
+“读取当前页”入口已移除。登录后请使用下文仍保留的专用业务工具；旧通用报表契约仅保留于历史归档。
 
-| 后台 | 工具 | 页面来源 |
-|---|---|---|
-| 生意参谋 | `sycm_read_current_report` | `sycm.taobao.com` |
-| 抖音电商罗盘 | `douyin_compass_read_current_report` | `compass.jinritemai.com` |
-| 抖店 | `douyin_shop_read_current_report` | `fxg.jinritemai.com`、飞鸽店铺数据及客服数据页 `im.jinritemai.com` |
-| 巨量千川 | `douyin_qianchuan_read_current_report` | `qianchuan.jinritemai.com` |
-| 京东商智 | `jd_shangzhi_read_current_report` | `jdsz.jd.com` 新版商智已支持的页面 |
-| 京准通 | `jd_jzt_read_current_report` | `jzt.jd.com` 首页及本页列出的已支持报表入口 |
-| 京东商家工作台 | `jd_shop_read_current_report` | `shop.jd.com` |
-| 拼多多商家后台 | `pdd_shop_read_current_report` | `mms.pinduoduo.com` |
-| 拼多多推广中心 | `pdd_ads_read_current_report` | `yingxiao.pinduoduo.com` 已支持的直管推广报表入口 |
-| 小红书蒲公英 | `xhs_pgy_read_current_report` | `pgy.xiaohongshu.com` |
-| 小红书灵犀 | `xhs_lingxi_read_current_report` | [idea.xiaohongshu.com](https://idea.xiaohongshu.com/) |
-| 天猫品牌数据引擎 | `taobao_databank_read_current_report` | `databank.tmall.com` |
-| 淘宝直播中控台 | `taobao_live_read_current_report` | [直播数据页](https://liveplatform.taobao.com/restful/index/live/data/) |
-| 淘宝联盟商家中心 | `taobao_affiliate_merchant_read_current_report` | `ad.alimama.com` |
-| 淘宝联盟生态伙伴 | `taobao_affiliate_partner_read_current_report` | `pub.alimama.com` |
-
-登录参数按上表选择体系和子平台；报表工具的 `tab_id` 参数保持不变。
-
-报表工具的最小请求为 `{}`。当前页面有多张支持的表格时，传入报告标题 `report_title` 精确选择。可选的 `max_rows` 默认 50，接受 1 至 200。日期、店铺及其他筛选取自页面当前状态，在浏览器中调整后重新调用。
-
-| 出参 | 含义 |
-|---|---|
-| `platform`、`tab_id` | 本次读取的平台和标签 |
-| `account_id`、`store_id` | 页面中已确认的账号标识及店铺标识，页面无店铺标识时 `store_id` 为 `null` |
-| `report_title` | 识别到的页面报表标题，未识别时为 `null` |
-| `status` | `results` 有可读数据，`empty` 是可识别的空表或空数据状态，`unrecognized` 表示当前视图尚无法识别 |
-| `columns`、`rows` | 支持的可见指标列和当前已加载的行。金额、百分比、日期、千位分隔符保留页面文本，空单元格保留空字符串 |
-| `truncated` | 达到行列上限，略过未登记的列或未对齐的行，或裁剪过长单元格时为 `true` |
-| `pagination` | 当前表格所属区域的分页导航通过 `aria-controls` 指向当前表格时，返回当前页 `page`（整数）和是否可到下一页 `has_next`（布尔值）。不可核对、信号冲突或页码命中已知凭据时，相关字段为 `null`。全部未知时整个对象为 `null`。 |
-| `period_text`、`start_date`、`end_date` | 可选字段，三项随可确认的统计周期一起返回。`period_text` 保留可识别的周期文字，或由成对的起止日期组合。绝对日期为 `YYYY-MM-DD` 字符串，只有相对周期文字时两个日期均为 `null`。日期缺失、冲突、脱敏或无法归属到当前报表时，省略这三项。 |
-
-读取范围为当前主内容区域内已登记业务标题和指标列的语义表格，最多 30 列。生意参谋支持「流量来源」「店铺来源」「商品来源」「实时来源分析」「流量概况」「商品排行」「经营概况」「整体看板」「交易总览」「SKU销售详情」「市场商品排行」「市场店铺排行」「搜索词排行」「竞店监控」「竞品流失」「价格带」「属性分析」。有多个标题匹配时，可传实际 `report_title` 消歧。生意参谋只采用当前打开且完成加载的报表，会核对表格明确声明的店铺。复杂或未知表格结构返回 `unrecognized`。超过 240 字符的单元格用空字符串表示，并将 `truncated` 标为 `true`。已加载行随页面分页和虚拟滚动范围变化。工具读取当前分页状态，切换下一页后再次调用可读取新页面。逐平台业务指标、时间窗及完整分页以各报表独立契约为准。
-
-周期从同一报表区的可见成对标签与值中读取，支持「统计周期」「统计时间」「数据日期」「日期范围」，或一起显示的「开始日期」「结束日期」。页面用 `aria-controls` 明示归属时，目标需唯一指向当前表或其所在报表区。只读取标签和值本身的内容。识别不到周期的页面仍按原有结构返回列与行。同一区有不同标题、多张表、重复或冲突的周期标签、只有单边的日期等情形均省略周期。日期行的日期是该行维度，周期独立取自报表区。
-
-罗盘、抖店和千川的通用当前页工具同时核对报表的明确店铺归属。千川核对当前报表所属广告账号，广告账号绑定店铺时同时核对店铺。另一广告账号的报表会返回 `IDENTITY_MISMATCH`。当前表缺少足以核对的归属时返回 `unrecognized`，可使用各平台的专用报表工具。
-
-飞鸽客服绩效页使用仅本人权限时，通用当前页工具返回 `PERMISSION_DENIED`。可通过 `douyin_shop_get_customer_service_staff_performance` 读取本人绩效，该工具会核对结果的客服身份。
-
-```json
-{
-  "douyin_compass_read_current_report":{"platform":"douyin_compass","tab_id":"tab","account_id":"9007199254740993",
-    "store_id":"9007199254740993","report_title":"经营概况","status":"results","columns":["日期","成交金额"],
-    "rows":[["2026-11-26","¥0.00"]],"truncated":false,"pagination":null},
-  "douyin_shop_read_current_report":{"platform":"douyin_shop","tab_id":"tab","account_id":"9007199254740993007",
-    "store_id":"7601299999999999995","report_title":"店铺数据","status":"results","columns":["日期","支付金额"],
-    "rows":[["2026-11-26","¥0.00"]],"truncated":false,"pagination":null},
-  "douyin_qianchuan_read_current_report":{"platform":"douyin_qianchuan","tab_id":"tab","account_id":"9007199254740993021",
-    "store_id":"7601299999999999988","report_title":"素材分析","status":"results","columns":["素材名称","消耗"],
-    "rows":[["试用素材","¥0.00"]],"truncated":false,"pagination":null}
-}
-```
-
-三个京东后台的通用报表出参示例。京麦示例中的库存来自归属已核对的商品库存表。
-
-商智核对当前报表明确声明的店铺及业务主体。京准通核对报表明确声明的所有者，并保留表内获授权的下级账号维度。归属冲突返回 `IDENTITY_MISMATCH`。已声明的归属无法核实时返回 `unrecognized`。支持原生身份核验的页面可以使用已核验的账号或业务主体。
-
-旧版商智入口可在 Chrome 中打开新版对应报表后登记。新版身份核验覆盖流量概况、流量来源及其详情、交易概况和大促作战室。
-
-京准通和京麦的只读接口在已识别的人工验证跳转处停止，返回 `PLATFORM_VERIFICATION`。网关明确拒绝访问或会话失效时，分别返回 `PERMISSION_DENIED` 或 `AUTH_EXPIRED`。
-
-```json
-{
-  "jd_shangzhi_read_current_report":{"platform":"jd_shangzhi","tab_id":"tab","account_id":"jd_example","store_id":"10001","report_title":"流量概况","status":"results","columns":["日期","访客数"],"rows":[["2026-11-28","7"]],"truncated":false,"pagination":null},
-  "jd_jzt_read_current_report":{"platform":"jd_jzt","tab_id":"tab","account_id":"jd_example","store_id":null,"report_title":"投放报表","status":"results","columns":["计划名称","花费"],"rows":[["搜索计划","¥12.35"]],"truncated":false,"pagination":null},
-  "jd_shop_read_current_report":{"platform":"jd_shop","tab_id":"tab","account_id":"jd_example","store_id":"10001","report_title":"商品库存","status":"results","columns":["SKU ID","可售库存"],"rows":[["10002","7"]],"truncated":false,"pagination":null}
-}
-```
-
-读取时以所选标签的账号、店铺或品牌匹配本机登记快照，并核对当前报表 URL 生效的 Cookie。身份字段含有已知凭据时返回 `AUTH_UNVERIFIED`。生意参谋还需明确的当前店铺标识。会话变更后，在实际要读取的页面重新登记。多个账号分别登记。同一账号的登记快照记录最近一次选中的店铺或品牌和来源。
-
-罗盘、飞鸽和千川在登记及读取时检查身份接口与报表主机的路径 Cookie。若同名 Cookie 在身份和报表路径携带不同值，返回 `IDENTITY_MISMATCH`。遇到页面验证提示、业务响应中的验证要求或可确认的验证重定向时，相关读取以 `PLATFORM_VERIFICATION` 停止。大响应出现验证要求时也会立即停止分段查询。请在 Chrome 中完成平台要求的人工验证后重试。
-
-| 错误码 | 含义 |
-|---|---|
-| `SESSION_REQUIRED` | 需要登记该平台的已登录标签 |
-| `AUTH_EXPIRED`、`AUTH_UNVERIFIED` | 登录失效，或工具无法在页面核验登录会话和账号 |
-| `IDENTITY_MISMATCH` | 页面账号、店铺或品牌与登记的会话不一致 |
-| `PERMISSION_DENIED`、`PLATFORM_VERIFICATION` | 当前报表权限不足，或需在浏览器内完成人工验证 |
-| `REPORT_REQUIRED` | 有多个匹配的报表，需要更明确的标题或切换到单表页面 |
-| `TAB_REQUIRED`、`TAB_NOT_FOUND`、`PAGE_UNSUPPORTED` | 需选择正确且仍打开的后台标签 |
-| `PLATFORM_RISK_CONTROL` | 平台明确以当前环境风险拒绝读取；停止本次操作，在官网查看提示并等待平台恢复，不假定存在验证码。罗盘 `10001010A` 使用此状态。 |
-| `CDP_UNAVAILABLE`、`PAGE_CHANGED`、`PAGE_READ_FAILED`、`PAGE_RESULT_TOO_LARGE` | Chrome 连接或读页失败 |
+淘宝直播以原生用户接口的 `userNumId` 作为 `account_id`，并独立核对直播菜单接口的会话状态；空菜单不代表未登录。联盟商家端与推广者端分别核对自身原生用户接口的 `site`、`memberId` 及目标会话接口，不要求两端账号相等。已识别但官方准入拒绝返回 `PERMISSION_DENIED`；目的地会话尚未建立返回 `AUTH_UNVERIFIED`，明确失效才返回 `AUTH_EXPIRED`。这些检查不读取 DOM 身份文本。当前官网直播登记与状态核验通过；联盟两端当前子账号准入受限，正向登记仅有受控回归证据。详见[迁移验证记录](../api-session-migration.md)。
 
 ## 验证范围
 
-本地 Chrome 和 MCP 回归覆盖平台登记、当前表格、空表、跨平台拒绝、账号和店铺变更、过期会话重登拒绝、权限不足及人工验证。生意参谋和淘宝联盟商家中心覆盖完整的受控读取。上述后台仍需分别用授权账号验证实际页面的身份标识、报表布局和数据口径。天猫品牌数据引擎和淘宝联盟入口依据平台官网。 [天猫品牌数据引擎](https://databank.tmall.com/welcome) · [淘宝联盟](https://aff.alimama.com/)
+本次范围内的 Chrome＋MCP 回归使用受控原生接口响应，覆盖平台登记、空结果、分页和筛选、账号及店铺变更、过期会话、权限不足和人工验证。业务取数不读取 DOM 表格或界面筛选。官网代表性结果及当前账号的权限、角色和未核验限制分别记录在[迁移验证记录](../api-session-migration.md)，受控测试不替代官网验收。天猫品牌数据引擎和淘宝联盟入口依据平台官网。 [天猫品牌数据引擎](https://databank.tmall.com/welcome) · [淘宝联盟](https://aff.alimama.com/)
 
 ## 小红书蒲公英内容广场
 
@@ -1079,74 +996,26 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘活动大屏
 
-在项目管理的 Chrome 中打开经营版活动大屏，选择店铺，再调用 `login`，传入 `{"platform":"douyin","primary_platform":"douyin_compass","platforms":["douyin_compass"]}`。登记时核对经营版账号接口返回的店铺 ID 与活动大屏的店铺 ID，再由项目共用 Cookie 管理器保存会话。登记结果中的 `accountId` 是罗盘活动大屏的店铺 ID。切换店铺或 Cookie 变更后，在所用标签重新登记。 [罗盘经营版活动大屏](https://compass.jinritemai.com/screen/activity) · [经营版账号组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/static/js/2935.7fc04d4c.js)
+通过 `login` 登记罗盘商家会话，传入 `{"platform":"douyin","primary_platform":"douyin_compass","platforms":["douyin_compass"]}`。登记时通过经营版账号接口核对店铺 ID，由项目共用会话管理器保存身份。内部执行页按工具所需入口建立，不依赖用户打开活动大屏。切换店铺后重新登记；正常 Cookie 轮换由原生身份复核。 [罗盘经营版活动大屏](https://compass.jinritemai.com/screen/activity) · [经营版账号组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/static/js/2935.7fc04d4c.js)
 
-`douyin_compass_list_activities` 的最小请求为 `{}`，可传 `tab_id`。返回 `platform`、`tab_id`、`shop_id` 和 `activities`。目录保持平台顺序，每项包含 `activity_id`、`activity_name`、`start_at` 和 `end_at`。ID 为十进制字符串，时间为 UTC ISO 8601。不可用的名称或时间为 `null`。目录为空时返回 `[]`，超过 200 项时返回 `PAGE_RESULT_TOO_LARGE`。 [经营版公开活动目录](https://compass.jinritemai.com/compass_api/config_center/activity_list?scene_id=101)
+`douyin_compass_list_activities` 的最小请求为 `{}`。返回 `platform`、`shop_id` 和 `activities`。目录保持平台顺序，每项包含 `activity_id`、`activity_name`、`start_at` 和 `end_at`。ID 为十进制字符串，时间为 UTC ISO 8601。不可用的名称或时间为 `null`。目录为空时返回 `[]`，超过 200 项时返回 `PAGE_RESULT_TOO_LARGE`。 [经营版公开活动目录](https://compass.jinritemai.com/compass_api/config_center/activity_list?scene_id=101)
 
 ```json
-{"platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","activities":[
+{"platform":"douyin_compass","shop_id":"9007199254740993","activities":[
   {"activity_id":"11260831000090","activity_name":"示例活动","start_at":"2026-11-01T00:00:00.000Z","end_at":"2026-11-12T00:00:00.000Z"}]}
 ```
 
-`douyin_compass_get_activity_overview` 的最小请求为 `{"activity_id":"11260831000090"}`，可传 `tab_id`。从活动目录选择 ID。工具读取该活动的当前阶段和所选店铺的累计指标。`phase` 可为 `not_started`、`ongoing`、`awaiting_data` 或 `ended`。活动尚未开始时，`status` 为 `not_started`，`metrics` 和 `updated_at` 均为 `null`。读取到任一指标时，`status` 为 `results`。指标缺失时对应字段为 `null`，可核对的零值保留。全部指标缺失时 `status` 为 `empty`，`metrics` 为 `null`。 [活动大屏报表及阶段处理](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/ecom/compass/screen/activities/pages/index/index.84574df7.js)
+`douyin_compass_get_activity_overview` 的最小请求为 `{"activity_id":"11260831000090"}`。从活动目录选择 ID。工具读取该活动的当前阶段和所选店铺的累计指标。`phase` 可为 `not_started`、`ongoing`、`awaiting_data` 或 `ended`。活动尚未开始时，`status` 为 `not_started`，`metrics` 和 `updated_at` 均为 `null`。读取到任一指标时，`status` 为 `results`。指标缺失时对应字段为 `null`，可核对的零值保留。全部指标缺失时 `status` 为 `empty`，`metrics` 为 `null`。 [活动大屏报表及阶段处理](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/ecom/compass/screen/activities/pages/index/index.84574df7.js)
 
-`paid_amount_fen` 为活动累计用户支付金额，单位为人民币分。进行中和等待数据时读取累计金额 `gmv`，结束后读取结算视图的累计金额 `pay_amt`。`exposed_users` 和 `paid_orders` 从页面独立指标组读取，分别为商品曝光人数和成交订单数。`updated_at` 由该报表的平台更新时间转换为 UTC ISO 8601，缺失时为 `null`。目录或概览遇到权限拒绝时返回 `PERMISSION_DENIED`，店铺或活动归属错配时返回 `IDENTITY_MISMATCH`。详情明确返回空值时，概览返回 `REPORT_FILTER_INVALID`。 [活动大屏的阶段和指标分组](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/ecom/compass/screen/activities/pages/index/index.84574df7.js)
+`paid_amount_fen` 为活动累计用户支付金额，单位为人民币分。进行中和等待数据时读取累计金额 `gmv`，结束后读取结算视图的累计金额 `pay_amt`。`exposed_users` 和 `paid_orders` 从原生接口独立指标组读取，分别为商品曝光人数和成交订单数。`updated_at` 由该报表的平台更新时间转换为 UTC ISO 8601，缺失时为 `null`。目录或概览遇到权限拒绝时返回 `PERMISSION_DENIED`，店铺或活动归属错配时返回 `IDENTITY_MISMATCH`。详情明确返回空值时，概览返回 `REPORT_FILTER_INVALID`。 [活动大屏的阶段和指标分组](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/ecom/compass/screen/activities/pages/index/index.84574df7.js)
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993",
+  "platform":"douyin_compass","shop_id":"9007199254740993",
   "activity_id":"11260831000090","activity_name":"示例活动",
   "start_at":"2026-11-01T00:00:00.000Z","end_at":"2026-11-12T00:00:00.000Z",
   "phase":"ended","status":"results","updated_at":"2026-11-12T00:05:00.000Z",
   "metrics":{"paid_amount_fen":12345,"exposed_users":240,"paid_orders":10}
-}
-```
-
-## 抖音罗盘当前商品榜单
-
-支持官网旧版 Ecom 与新版 Aurora 表格、筛选和分页组件。`item_name` 是商品名：当明确可见的商品名称纯文本叶节点仅由 CSS 单行省略号截断时，取该字段的完整原文并检查凭据脱敏；隐藏节点或其他裁剪不使用此方式。金额、比例、区间等指标仍只读取完整可见文案。新版行业类目选择框仅在可见纯文本叶节点自身横向省略、文字高度完整且祖先未额外裁剪时，核对原生 `title` 与文本一致后回显完整类目；其他筛选字段不使用此回退。
-
-打开经营版「商品排行」或「商品榜单」页面，用 `login` 传入 `{"platform":"douyin","primary_platform":"douyin_compass","platforms":["douyin_compass"]}` 和页面的 `tab_id`。工具沿用活动大屏使用的店铺校验及 Cookie 快照。登记同时核对两类报表的固定页面和接口路径。`shop_id` 是观看榜单的店铺，行内 `shop_name` 是上榜商品的来源。 [商品排行](https://compass.jinritemai.com/shop/chance/product-rank) · [商品榜单](https://compass.jinritemai.com/shop/chance/rank-product) · [官方页面路由](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_market/static/js/main.4a2e8063.js)
-
-`douyin_compass_read_current_product_ranking` 的最小请求为 `{}`，可传 `tab_id` 指定已登记标签。活动大屏和商品榜单可以同时打开，省略 `tab_id` 时各工具会选择支持本报表的标签。支持九种榜单。先在页面选择筛选和排序，翻页或加载更多后再次调用。工具读取页面上已加载的表格或实时播报卡片。 [官方榜单表格和筛选组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_market/static/js/1244.bc8014f2.js)
-
-| 出参 | 含义 |
-|---|---|
-| `platform`、`tab_id`、`shop_id` | 本次读取的平台、标签和已核验的店铺 ID。 |
-| `status` | `results` 有可读商品，`empty` 是可确认的空表，`unrecognized` 是未加载或无法确定页面结构及榜单时的结果。 |
-| `board`、`mode` | `board` 可为 `total`、`search`、`live`、`product_card`、`creator`、`short_video`、`real_time_hot_products`（实时爆品挖掘榜）、`post_refund_purchase`（退后购买榜）或 `peer_low_refund`（同行低退榜）。表格显示「排名」或实时播报时，`mode` 为 `ranking`。表格显示「序号」时为 `search_results`。不明确时对应字段为 `null`。 |
-| `period_text`、`start_date`、`end_date` | 日期组件可确认的周期文字和日期。绝对日期格式为 `YYYY-MM-DD`，只给出相对周期时两个日期均为 `null`。 |
-| `filters` | `industry_category`、`brand_type`、`product_carrier`、`price_band` 分别是页面已选择的行业类目、品牌类型、商品载体及价格带标签。各筛选无选择或无法确认时为 `null`。自定义价格带的已提交边界无法从榜单控件核对，`price_band` 为 `null`。 |
-| `sort` | 由表头声明的业务指标 `column` 和方向 `direction`，缺少明确方向时为 `null`。 |
-| `pagination` | `page` 为当前分页控件显示的正整数。`total` 为明确的整数总条数，`10000+` 等非精确总数为 `null`。`has_next` 取下一页控件可用状态。页面未显示确认当前页的控件时，整个字段为 `null`。 |
-| `rows` | 保持页面展示顺序。每行有 `item_name`、`item_id`、`rank`、`price_band`、`shop_name` 和 `metrics`。仅在页面表格行键可确认时返回十进制字符串 `item_id`。无法确认名次或当前为搜索结果时，`rank` 为 `null`。价格带或来源店铺缺失时为 `null`。 |
-| `rows[].metrics` | 已识别业务列的 `label` 和 `display`，包括支付金额、点击、成交件数、退款率、流失人数和各载体的业务指标。实时卡片可提供播报时间、上榜动态、上榜内容和上榜达人。沿用平台显示的区间、单位、脱敏或占位文本，显示不可读的列从当前行省略。 |
-| `skipped_rows`、`truncated` | 已检查的行中，商品不可读、行结构不一致或两处名次冲突的行数。页面最多读取 200 行，超过上限时 `truncated` 为 `true`。 |
-
-页面正在加载时返回 `unrecognized`，两次读取之间可见内容发生变化时返回 `PAGE_CHANGED`。读取前后分别核对商家会话。权限拒绝或需要人工验证时使用项目统一错误码。实时播报没有固定统计期和分页控件，相关字段为 `null`。搜索词和自定义价格带的提交值需用授权页确认是否与已加载结果稳定对应。 [官方榜单页面组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_market/static/js/1244.bc8014f2.js)
-
-```json
-{
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993",
-  "status":"results","board":"total","mode":"ranking","period_text":"2026/11/01-2026/11/07",
-  "start_date":"2026-11-01","end_date":"2026-11-07",
-  "filters":{"industry_category":"家居 / 家居用品","brand_type":"知名品牌","product_carrier":null,"price_band":"50-100元"},
-  "sort":{"column":"用户支付金额","direction":"descending"},"pagination":{"page":2,"total":22,"has_next":true},
-  "rows":[{"rank":11,"item_id":"9007199254740995","item_name":"样本商品","price_band":"50-100元",
-    "shop_name":"样本店铺","metrics":[{"label":"用户支付金额","display":"¥1万~2万"}]}],
-  "skipped_rows":0,"truncated":false
-}
-```
-
-搜索榜空态示例。
-
-```json
-{
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993",
-  "status":"empty","board":"search","mode":null,"period_text":"2026/11/01-2026/11/07",
-  "start_date":"2026-11-01","end_date":"2026-11-07",
-  "filters":{"industry_category":"家居 / 家居用品","brand_type":"不限","product_carrier":"短视频","price_band":"不限"},
-  "sort":null,"pagination":null,"rows":[],"skipped_rows":0,"truncated":false
 }
 ```
 
@@ -1156,31 +1025,31 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 金额指标按平台编码区分：`income_amt` 为成交金额，`pay_amt` 为用户支付金额；`refund_amt` 为成交退款金额（退款时间），`rfndsuc_amt` 为退款金额（退款时间）。金额保留 `currency_fen` 单位，展示人民币元时除以 100。2026-12-02 授权新版首页核对了这些字段的昨日金额；编码与数值保持不变，仅纠正无展示名时的标签回退，避免把不同口径误认为同一指标。
 
-在项目管理的 Chrome 中打开罗盘经营首页或商品流量分析页，选择店铺，通过 `login` 登记 `douyin_compass` 会话。工具与活动大屏和商品榜单共用店铺及 Cookie 快照，各自选择匹配的报表标签。新报表路径的 Cookie 与本机快照不一致时，在对应标签重新登记。 [罗盘经营首页](https://compass.jinritemai.com/shop) · [商品流量分析](https://compass.jinritemai.com/shop/commodity/traffic-analysis)
+在项目管理的 Chrome 中打开罗盘经营首页或商品流量分析页，选择店铺，通过 `login` 登记 `douyin_compass` 会话。工具与活动大屏和商品榜单共用店铺及 Cookie 快照，各自建立匹配的内部接口会话，并核对请求路径凭据作用域与原生身份。 [罗盘经营首页](https://compass.jinritemai.com/shop) · [商品流量分析](https://compass.jinritemai.com/shop/commodity/traffic-analysis)
 
-三个工具的最小请求是 `{}`。可传 `tab_id` 指定对应报表标签。`period` 可选 `last_day`、`last_7_days`、`last_30_days`，默认 `last_day`。也可成对提供 `start_date`、`end_date` 指定同一自然日或获该报表支持的自定义范围。明确日期使用 `YYYY-MM-DD`，与 `period` 二选一。统计日按北京时间计算。自定义范围的人数指标按平台规则逐日相加。各报表独立查询可用日期和周期，越界或平台未开放的周期返回 `REPORT_FILTER_INVALID`。 [经营首页周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=homepage_core_data_qianchuan&path=%2Fshop) · [新版经营首页周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=shop_transaction_overview_v3&path=%2Fshop) · [商品流量周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=product_flow_analysis&path=%2Fshop%2Fcommodity%2Ftraffic-analysis)
+三个工具的最小请求是 `{}`。`period` 可选 `last_day`、`last_7_days`、`last_30_days`，默认 `last_day`。也可成对提供 `start_date`、`end_date` 指定同一自然日或获该报表支持的自定义范围。明确日期使用 `YYYY-MM-DD`，与 `period` 二选一。统计日按北京时间计算。自定义范围的人数指标按平台规则逐日相加。各报表独立查询可用日期和周期，越界或平台未开放的周期返回 `REPORT_FILTER_INVALID`。 [经营首页周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=homepage_core_data_qianchuan&path=%2Fshop) · [新版经营首页周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=shop_transaction_overview_v3&path=%2Fshop) · [商品流量周期配置](https://compass.jinritemai.com/compass_api/config_center/data_range_v2?data_type=product_flow_analysis&path=%2Fshop%2Fcommodity%2Ftraffic-analysis)
 
 | 工具 | 入参和指标 |
 |---|---|
-| `douyin_compass_get_shop_transactions` | 可选 `operate_type` 为 `all`、`self_operated` 或 `partner`，默认 `all`。读取普通经营概况中的成交、曝光点击、退款、补贴及预售指标。V2 从看板已选项和店铺指标分组中取支持的指标，V3 使用看板已选项。服务商专用指标配置留待对应页面核对。 |
+| `douyin_compass_get_shop_transactions` | 可选 `operate_type` 为 `all`、`self_operated` 或 `partner`，默认 `all`。`version` 默认 `v3`，可传 `v2` 读取旧版；版本由请求决定，不依赖页面中的看板。读取普通经营概况中的成交、曝光点击、退款、补贴及预售指标。V2 从看板已选项和店铺指标分组中取支持的指标，V3 使用看板已选项。服务商专用指标配置留待对应页面核对。 |
 | `douyin_compass_get_product_traffic` | 按店铺配置请求指标，返回商品流量分析在该周期实际提供的指标及其值，保留报表的指标名称和顺序。`trend_metrics` 给出平台为该周期提供的趋势指标目录，每项含 `code` 和 `label`。 |
 | `douyin_compass_get_product_traffic_trend` | 可选 `metric_codes`，接受一到两个来自同一周期流量概览 `trend_metrics` 的 `code`，默认读取该目录的前两项。点位 `label` 沿用平台图表横轴。平台提供扩展刻度时，序列也保留这些点。 |
 
-经营概况根据首页唯一可见的看板标记选择 V2 或 V3。调用时没有可见标记或同时出现两个，返回 `PAGE_READ_FAILED`。读取中途标记变化，返回 `PAGE_CHANGED`。经营概况、流量卡片、流量趋势、指标目录和日期配置均为只读。 [经营首页报表实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_home/static/js/async/shop_home.2b4b57d6.js) · [商品流量页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_flow_analysis.63c8088a.js)
+经营概况通过显式 `version` 选择 V2 或 V3，默认 V3，不读取首页看板标记。经营概况、流量卡片、流量趋势、指标目录和日期配置均为只读。 [经营首页报表实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/shop_home/static/js/async/shop_home.2b4b57d6.js) · [商品流量页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_flow_analysis.63c8088a.js)
 
-共同出参含 `platform`、`tab_id`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `period_type`。`timezone` 为 `Asia/Shanghai`，`period_type` 为相对周期、`day` 或 `custom`。成交报表同时返回 `operate_type`。成交和流量概览的 `metrics` 每项含 `code`、`label`、`unit`、`value`、`value_text`。趋势返回 `series`，每项含 `code`、`label`、`points`，点含 `label`、`unit`、`value`、`value_text`。
+共同出参含 `platform`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `period_type`。`timezone` 为 `Asia/Shanghai`，`period_type` 为相对周期、`day` 或 `custom`。成交报表同时返回 `operate_type` 和实际使用的 `version`。成交和流量概览的 `metrics` 每项含 `code`、`label`、`unit`、`value`、`value_text`。趋势返回 `series`，每项含 `code`、`label`、`points`，点含 `label`、`unit`、`value`、`value_text`。
 
 `currency_fen` 为人民币分，`ratio` 是比例小数，例如 `0.04` 对应 4%，`number` 为罗盘数值单位，`text` 为平台文本，`time` 为平台时间单位。单位不明时为 `null`。可确认的零值保留为 `0`，脱敏区间等平台文本放在 `value_text`。无可读数据时，`status` 为 `empty` 且 `metrics` 或 `series` 为空数组。图表允许空点。页面会话变化、数据权限、人工验证和返回的店铺或日期不一致使用项目统一错误码。 [平台指标格式化实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/1618.895908a2.js)
 
 ```json
-{"platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results","operate_type":"all",
+{"platform":"douyin_compass","shop_id":"9007199254740993","status":"results","version":"v3","operate_type":"all",
   "start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","timezone":"Asia/Shanghai",
   "period_type":"last_day","metrics":[{"code":"pay_amt","label":"用户支付金额","unit":"currency_fen","value":19900,"value_text":null}]}
 ```
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-20","end_date":"2026-11-26","latest_available_date":"2026-11-26",
   "timezone":"Asia/Shanghai","period_type":"last_7_days",
   "metrics":[{"code":"product_show_ucnt","label":"商品曝光人数","unit":"number","value":120,"value_text":null}],
@@ -1190,7 +1059,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"empty",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"empty",
   "start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26",
   "timezone":"Asia/Shanghai","period_type":"last_day","series":[]
 }
@@ -1200,21 +1069,21 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "douyin_compass_get_product_traffic_trend":{"platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","period_type":"last_day","timezone":"Asia/Shanghai","status":"results","series":[{"code":"product_pay_ucnt","label":"商品成交人数","points":[{"label":"11/26","unit":"number","value":1,"value_text":null}]}]}
+  "douyin_compass_get_product_traffic_trend":{"platform":"douyin_compass","shop_id":"9007199254740993","start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","period_type":"last_day","timezone":"Asia/Shanghai","status":"results","series":[{"code":"product_pay_ucnt","label":"商品成交人数","points":[{"label":"11/26","unit":"number","value":1,"value_text":null}]}]}
 }
 ```
 
 ### 抖音罗盘商品流量来源
 
-两个工具都在罗盘经营版商品流量分析页使用已登记的 `douyin_compass` 会话。最小请求都是 `{}`，共用商品流量报表的 `tab_id`、`period`、`start_date` 与 `end_date`。`source` 可选 `all`、`self_live`、`self_product_card`、`self_short_video` 或 `partner_creator`，默认为 `all`。自营商品卡可传 `split` 为 `promotion`（推广时间段，默认）或 `channel`（渠道），其余来源省略该字段。 [来源报表组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/890.32c5f5a0.js) · [只读接口定义](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
+两个工具都在罗盘经营版商品流量分析页使用已登记的 `douyin_compass` 会话。最小请求都是 `{}`，共用商品流量报表的 `period`、`start_date` 与 `end_date`。`source` 可选 `all`、`self_live`、`self_product_card`、`self_short_video` 或 `partner_creator`，默认为 `all`。自营商品卡可传 `split` 为 `promotion`（推广时间段，默认）或 `channel`（渠道），其余来源省略该字段。 [来源报表组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/890.32c5f5a0.js) · [只读接口定义](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
 
-共同出参沿用商品流量的 `platform`、`tab_id`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `period_type`，另返回实际 `source` 与 `split`。其他来源的 `split` 为 `null`。指标保持罗盘顺序，含 `code`、`label`、`unit`、`value` 与 `value_text`。显式零值和平台遮蔽文本保留，缺值语义沿用流量概览。
+共同出参沿用商品流量的 `platform`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `period_type`，另返回实际 `source` 与 `split`。其他来源的 `split` 为 `null`。指标保持罗盘顺序，含 `code`、`label`、`unit`、`value` 与 `value_text`。显式零值和平台遮蔽文本保留，缺值语义沿用流量概览。
 
 `douyin_compass_get_product_traffic_source_funnel` 返回 `stages` 与 `conversions`。各最多三项，取平台漏斗定义的阶段与对应转化指标，顺序与罗盘一致。分母取平台原始统计口径。缺少可用值时 `status` 为 `empty`。
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","timezone":"Asia/Shanghai",
   "period_type":"last_day","source":"all","split":null,
   "stages":[{"code":"product_show_ucnt","label":"商品曝光人数","unit":"number","value":130,"value_text":null}],
@@ -1228,7 +1097,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","timezone":"Asia/Shanghai",
   "period_type":"last_day","source":"self_short_video","split":null,
   "sort":{"metric":"product_show_ucnt","direction":"descending"},
@@ -1240,13 +1109,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 抖音罗盘商品流量去向
 
-工具沿用商品流量分析页的罗盘登录登记和周期校验。三个工具的最小请求均为 `{}`，可传同一组 `tab_id`、`period`、`start_date` 和 `end_date`。共同出参为 `platform`、`tab_id`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `period_type`。 [流量去向官方视图](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/4989.5db1130a.js) · [去向专用只读接口](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
+工具沿用商品流量分析页的罗盘登录登记和周期校验。三个工具的最小请求均为 `{}`，可传同一组 `period`、`start_date` 和 `end_date`。共同出参为 `platform`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `period_type`。 [流量去向官方视图](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/4989.5db1130a.js) · [去向专用只读接口](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
 
 `douyin_compass_get_product_traffic_loss` 返回整体流失人数 `metric`、相对上周期的 `change_from_previous` 和平台指标说明 `hint`。`metric` 包含流量指标的 `code`、`label`、`unit`、`value` 与 `value_text`，对照值只有后三项。平台缺项时对应字段为 `null`。保留零值和负的环比，比例单位为小数。整体流失及上周期对照采用罗盘口径。
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-20","end_date":"2026-11-26","latest_available_date":"2026-11-26","timezone":"Asia/Shanghai",
   "period_type":"last_7_days","metric":{"code":"flow_out_ucnt","label":"流失人数","unit":"number","value":0,"value_text":null},
   "change_from_previous":{"unit":"ratio","value":-0.04,"value_text":null},"hint":null
@@ -1257,7 +1126,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","timezone":"Asia/Shanghai",
   "period_type":"last_day","categories":[{"id":"10","name":"家居","parent_id":null},
     {"id":"900719925474099309","name":"家居用品","parent_id":"10"}]
@@ -1270,7 +1139,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","timezone":"Asia/Shanghai",
   "period_type":"last_day","category_ids":["900719925474099309"],"sort_direction":"ascending",
   "pagination":{"page":2,"page_size":5,"total_rows":6,"has_next":false},
@@ -1282,13 +1151,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 抖音罗盘商品流量转化
 
-在商品流量分析页共用已登记的罗盘商家会话和报表周期。两个工具均接受 `tab_id`、`period` 或成对的 `start_date`、`end_date`，返回 `platform`、`tab_id`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `period_type`。两者额外返回实际 `source` 与 `delivery_period`。 [转化组件及筛选](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/209.789b3b7b.js) · [原生只读请求](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
+在商品流量分析页共用已登记的罗盘商家会话和报表周期。两个工具均接受 `period` 或成对的 `start_date`、`end_date`，返回 `platform`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `period_type`。两者额外返回实际 `source` 与 `delivery_period`。 [转化组件及筛选](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/209.789b3b7b.js) · [原生只读请求](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
 
 `douyin_compass_list_product_traffic_conversion_filters` 查询当前转化视图可到达的对象，最小请求 `{"source":"self_product_card"}`。`source` 接受 `self_live`、`self_product_card`、`self_short_video` 或 `partner_creator`。直播、短视频、达人查询需要 1 至 80 字符的名称或 ID `keyword`。商品卡省略关键词，可选 `delivery_period` 为 `all` 或 `no_delivery`（非投放时段），默认 `all`。返回最多 200 个 `filters`。每项含当前报表的可复用编码 `id`、标签 `label` 和可为空的附加说明 `detail`。空结果时 `filters` 为 `[]`。
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","timezone":"Asia/Shanghai",
   "period_type":"last_day","source":"self_product_card","delivery_period":"all",
   "filters":[{"id":"channel:recommend","label":"猜你喜欢","detail":null}]
@@ -1301,7 +1170,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-26","end_date":"2026-11-26","latest_available_date":"2026-11-26","timezone":"Asia/Shanghai",
   "period_type":"last_day","source":"all","delivery_period":"all","filter_id":null,"sort":null,
   "pagination":{"page":1,"page_size":5,"total_rows":1,"has_next":false},
@@ -1312,7 +1181,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘商品列表
 
-打开罗盘经营版「商品 → 商品列表」，在项目管理的 Chrome 中用 `login` 登记 `douyin_compass`。`douyin_compass_list_products` 最小请求为 `{}`。可用 `tab_id` 指定商品列表标签。周期默认 `last_7_days`，另支持日和近 30 日预设，或使用该报表日历配置允许的绝对日期范围。周期及最新产出日取商品列表自己的日期配置。 [商品列表](https://compass.jinritemai.com/shop/commodity/product-list) · [商品列表原生实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_list.140646ec.js)
+打开罗盘经营版「商品 → 商品列表」，在项目管理的 Chrome 中用 `login` 登记 `douyin_compass`。`douyin_compass_list_products` 最小请求为 `{}`。周期默认 `last_7_days`，另支持日和近 30 日预设，或使用该报表日历配置允许的绝对日期范围。周期及最新产出日取商品列表自己的日期配置。 [商品列表](https://compass.jinritemai.com/shop/commodity/product-list) · [商品列表原生实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_list.140646ec.js)
 
 | 入参 | 取值和默认值 |
 |---|---|
@@ -1327,7 +1196,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-23","end_date":"2026-11-29","latest_available_date":"2026-11-29","timezone":"Asia/Shanghai",
   "period_type":"last_7_days","sale":"self","content":"all","terminal":"douyin_lite","keyword":"水杯",
   "sort":{"metric":"trans_amt","direction":"descending"},
@@ -1339,13 +1208,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘商品详情
 
-打开对应商品的罗盘详情页，用 `login` 登记 `douyin_compass`。各工具可提供 `tab_id` 和 `product_id`。省略商品 ID 时沿用当前详情标签的商品。提供时须与当前标签匹配。工具在读取前后核对商品和店铺，并检查报表响应中的商品回显。同标签切换商品时结束读取。商品资料、核心指标和销售明细的最小请求为 `{}`。 [商品详情页实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_detail.5c0920ac.js) · [只读资料和指标请求](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
+先用 `login` 登记罗盘商家会话。商品详情、核心指标、销售明细和 SKU 趋势均要求显式 `product_id`，不从用户标签页获取商品选择。会话层自动建立原生接口执行环境。工具在读取前后核验店铺身份，并检查响应中的商品回显；商品 ID 不匹配时拒绝返回。商品资料、核心指标和销售明细的最小请求为 `{"product_id":"商品ID"}`，SKU 趋势还需 `sku_id`。 [商品详情页实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/shop_product_detail.5c0920ac.js) · [只读资料和指标请求](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/merchandise/static/js/async/5498.0b8a1891.js)
 
-`douyin_compass_get_product_details` 返回 `platform`、`tab_id`、`shop_id`、`product_id`、`status` 和 `product`。商品资料含标题 `title`、状态 `state`、类目 `category_path`、平台上架时间文本 `first_listed_at_text` 和安全的 HTTPS 封面 `cover_url`。状态可为 `on_sale`、`blocked`、`off_shelf`、`deleted` 或 `unknown`，缺失或未识别时为 `null`。类目按平台顺序保留，缺失时为 `[]`。缺项或无法安全返回的封面为 `null`。平台返回空资料时 `status` 为 `empty`、`product` 为 `null`。
+`douyin_compass_get_product_details` 返回 `platform`、`shop_id`、`product_id`、`status` 和 `product`。商品资料含标题 `title`、状态 `state`、类目 `category_path`、平台上架时间文本 `first_listed_at_text` 和安全的 HTTPS 封面 `cover_url`。状态可为 `on_sale`、`blocked`、`off_shelf`、`deleted` 或 `unknown`，缺失或未识别时为 `null`。类目按平台顺序保留，缺失时为 `[]`。缺项或无法安全返回的封面为 `null`。平台返回空资料时 `status` 为 `empty`、`product` 为 `null`。
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","product_id":"900719925474099318",
+  "platform":"douyin_compass","shop_id":"9007199254740993","product_id":"900719925474099318",
   "status":"results","product":{"title":"样本水杯","state":"on_sale","category_path":["家居","餐具"],
     "first_listed_at_text":"2026-11-20 08:30","cover_url":null}
 }
@@ -1357,7 +1226,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","product_id":"900719925474099318",
+  "platform":"douyin_compass","shop_id":"9007199254740993","product_id":"900719925474099318",
   "status":"results","start_date":"2026-11-24","end_date":"2026-11-30","latest_available_date":"2026-11-30",
   "timezone":"Asia/Shanghai","period_type":"last_7_days","content":"all","terminal":"all",
   "metrics":[{"code":"pay_cnt","label":"成交订单数","unit":"number","value":0,"value_text":null,
@@ -1371,7 +1240,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","product_id":"900719925474099318",
+  "platform":"douyin_compass","shop_id":"9007199254740993","product_id":"900719925474099318",
   "status":"results","start_date":"2026-11-24","end_date":"2026-11-30","latest_available_date":"2026-11-30",
   "timezone":"Asia/Shanghai","period_type":"last_7_days","content":"all","terminal":"all","group":"sku",
   "sort":{"metric":"pay_cnt","direction":"descending"},"pagination":{"page":1,"page_size":10,"total_rows":1,"has_next":false},
@@ -1384,7 +1253,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 `douyin_compass_get_product_sku_trend` 的最小请求为 `{"sku_id":"900719925474099350"}`。`sku_id` 取自当前商品的 SKU 销售明细。日期和 `content` 沿用 SKU 销售明细。可选 `metric_codes` 接受一到两个不同的原生销售指标编码，默认取首项。结果包含同一报表范围、`sku_id`、`metric_codes` 和 `series`。每条序列有 `code`、`label` 和最多 366 个 `points`，每个点含平台原始横轴 `label`、`unit`、`value`、`value_text`。返回的 SKU 回显或读取期间的商品切换会触发范围检查。平台没有可用趋势时，`status` 为 `empty`，`series` 为空。
 
 ```json
-{"platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","product_id":"900719925474099318",
+{"platform":"douyin_compass","shop_id":"9007199254740993","product_id":"900719925474099318",
   "sku_id":"900719925474099350","status":"results","start_date":"2026-11-24","end_date":"2026-11-30",
   "latest_available_date":"2026-11-30","timezone":"Asia/Shanghai","period_type":"last_7_days","content":"all","terminal":"all",
   "metric_codes":["pay_cnt"],"series":[{"code":"pay_cnt","label":"成交订单数",
@@ -1393,7 +1262,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘直播概览
 
-在项目管理的 Chrome 打开「罗盘经营版 → 直播 → 直播概览」，用 `login` 登记 `douyin_compass`。两个工具都可传 `tab_id`，最小请求均为 `{}`。共同返回 `platform`、`tab_id`、`shop_id`、`status`，`status` 为 `results` 或 `empty`。继续沿用商家 Cookie、店铺身份和人工验证检查。 [罗盘直播概览](https://compass.jinritemai.com/shop/live-overview) · [直播概览组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_live_overview.7c8af95e.js)
+在项目管理的 Chrome 打开「罗盘经营版 → 直播 → 直播概览」，用 `login` 登记 `douyin_compass`。两个工具都最小请求均为 `{}`。共同返回 `platform`、`shop_id`、`status`，`status` 为 `results` 或 `empty`。继续沿用商家 Cookie、店铺身份和人工验证检查。 [罗盘直播概览](https://compass.jinritemai.com/shop/live-overview) · [直播概览组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_live_overview.7c8af95e.js)
 
 `douyin_compass_list_current_live_rooms` 按罗盘显示范围读取七天内开播且仍在直播的自营场次及已授权合作场次。`page` 默认 1，上限 10000。`page_size` 可为 6、8（默认）或 10。结果包含 `pagination`、`rooms`。每个房间含 `id`、可为空的 `author`、UTC ISO 8601 `start_at` 与 `metrics`。`author` 内含可空的后台 `id`、展示 `display_id`、`nickname`。分页总数、是否有下一页和缺失语义沿用商品来源分页规则。 [正在直播卡片和原生页大小](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/1029.99a5186d.js)
 
@@ -1403,7 +1272,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "pagination":{"page":1,"page_size":8,"total_rows":1,"has_next":false},
   "rooms":[{"id":"900719925474099301","author":{"id":"900719925474099302","display_id":"douyin-example","nickname":"样本主播"},
     "start_at":"2026-11-20T11:00:00.000Z","metrics":[{"code":"watch_cnt","label":"观看次数","unit":"number","value":200,"value_text":null}]}]
@@ -1412,7 +1281,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "room":{"id":"900719925474099301","title":"样本直播","state":"ended","author":null,
     "start_at":"2026-11-20T11:00:00.000Z","end_at":"2026-11-20T12:00:00.000Z","duration_seconds":3600,
     "metrics":[{"code":"pay_amt","label":"用户支付金额","unit":"currency_fen","value":19900,"value_text":null}]}
@@ -1421,13 +1290,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 抖音罗盘直播历史报表
 
-以下工具均从已登记的罗盘直播概览页读取，最小请求都是 `{}`，可传 `tab_id`。账号筛选 `account_type` 可为 `all`（默认）、`self` 或 `partner`。日期工具接受 `period`（默认 `last_7_days`，另有 `last_day` 或 `last_30_days`）或一对北京时间的 `start_date`、`end_date`。核心数据和场次列表各取自己的产出日及允许的周期。可传目录中的 `author_id`，报表先在所选账号类型中确认该授权账号，缺省为所选类型的全部可见账号。 [直播概览原生报表](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_live_overview.7c8af95e.js) · [账号选择与趋势实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/1774.582ffde8.js)
+以下工具均通过已登记的罗盘会话请求原生直播接口，最小请求都是 `{}`。账号筛选 `account_type` 可为 `all`（默认）、`self` 或 `partner`。日期工具接受 `period`（默认 `last_7_days`，另有 `last_day` 或 `last_30_days`）或一对北京时间的 `start_date`、`end_date`。核心数据和场次列表各取自己的产出日及允许的周期。可传目录中的 `author_id`，报表先在所选账号类型中确认该授权账号，缺省为所选类型的全部可见账号。 [直播概览原生报表](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_live_overview.7c8af95e.js) · [账号选择与趋势实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/1774.582ffde8.js)
 
-`douyin_compass_list_live_authors` 可用 `keyword` 搜索昵称或抖音号，允许 1 至 100 字符。返回 `platform`、`tab_id`、`shop_id`、实际 `account_type`、`keyword`、`status` 和 `authors`。每个账号含字符串形式的后台 `id`、可空的展示 `display_id`、`nickname` 及 `account_type`。平台未提供明确类型时，行内 `account_type` 为 `null`。目录为空时返回 `empty` 和空数组。
+`douyin_compass_list_live_authors` 可用 `keyword` 搜索昵称或抖音号，允许 1 至 100 字符。返回 `platform`、`shop_id`、实际 `account_type`、`keyword`、`status` 和 `authors`。每个账号含字符串形式的后台 `id`、可空的展示 `display_id`、`nickname` 及 `account_type`。平台未提供明确类型时，行内 `account_type` 为 `null`。目录为空时返回 `empty` 和空数组。
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "account_type":"all","keyword":null,"authors":[{"id":"900719925474099302","display_id":"sample-author",
     "nickname":"样本主播","account_type":"self"}]
 }
@@ -1439,7 +1308,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "account_type":"all","author_id":null,"start_date":"2026-11-16","end_date":"2026-11-22",
   "latest_available_date":"2026-11-22","timezone":"Asia/Shanghai","period_type":"last_7_days",
   "metrics":[{"code":"watch_cnt","label":"观看次数","unit":"number","value":0,"value_text":null}],
@@ -1451,7 +1320,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "account_type":"all","author_id":null,"start_date":"2026-11-16","end_date":"2026-11-22",
   "latest_available_date":"2026-11-22","timezone":"Asia/Shanghai","period_type":"last_7_days","metric_code":"watch_cnt",
   "series":[{"code":"watch_cnt","label":"本店观看次数","points":[{"label":"11/21","unit":"number","value":0,"value_text":null}]}]
@@ -1462,7 +1331,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "account_type":"all","author_id":null,"start_date":"2026-11-16","end_date":"2026-11-22",
   "latest_available_date":"2026-11-22","timezone":"Asia/Shanghai","period_type":"last_7_days",
   "metric":{"code":"watch_cnt","label":"观看次数"},
@@ -1477,7 +1346,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "account_type":"partner","author_id":"900719925474099302","start_date":"2026-11-15","end_date":"2026-11-21",
   "latest_available_date":"2026-11-21","timezone":"Asia/Shanghai","period_type":"last_7_days",
   "sort":null,"pagination":{"page":1,"page_size":10,"total_rows":1,"has_next":false},
@@ -1489,11 +1358,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖音罗盘短视频列表
 
-打开罗盘自营或合作视频页面，在项目管理的 Chrome 中通过 `login` 登记 `douyin_compass`。`douyin_compass_list_short_videos` 最小请求为 `{}`，默认自营。`tab_id` 可省略，下表列出其他筛选。历史统计期默认 `last_7_days`，可用 `last_day`、`last_30_days` 或本报表日历开放的明确日期区间。 [自营视频页面](https://compass.jinritemai.com/shop/video/self) · [合作视频页面](https://compass.jinritemai.com/shop/video/cooperate) · [列表及自营筛选](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_video_self.486c8a51.js) · [合作报表组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_video_cooperate.cd0a1876.js)
+打开罗盘自营或合作视频页面，在项目管理的 Chrome 中通过 `login` 登记 `douyin_compass`。`douyin_compass_list_short_videos` 最小请求为 `{}`，默认自营。下表列出业务筛选。历史统计期默认 `last_7_days`，可用 `last_day`、`last_30_days` 或本报表日历开放的明确日期区间。 [自营视频页面](https://compass.jinritemai.com/shop/video/self) · [合作视频页面](https://compass.jinritemai.com/shop/video/cooperate) · [列表及自营筛选](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_video_self.486c8a51.js) · [合作报表组件](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/shop_video_cooperate.cd0a1876.js)
 
 | 入参 | 取值和默认值 |
 |---|---|
-| `view` | `self`（默认自营）或 `partner`（合作），与所用标签对应。 |
+| `view` | `self`（默认自营）或 `partner`（合作），由该业务参数决定。 |
 | `publication` | `all`（不限，默认）、`published_in_period` 或 `published_before_period`。 |
 | `cart` | `cart`（挂车，默认）或 `non_cart`（非挂车）。 |
 | `ad_type` | `all`（默认）、`advertised`（投放）或 `unadvertised`（非投放）。 |
@@ -1501,11 +1370,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 | `page` | 正整数，默认 1，上限 10000，每页 10 条。 |
 | `sort_metric`、`sort_direction` | 按选中指标编码或发布时间 `publish_ts` 排序。默认保留平台排序。选择指标时默认降序 `descending`，可传 `ascending`。 |
 
-返回 `platform`、`tab_id`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone`、`period_type` 及五个实际筛选。`sort` 返回显式指标和方向，未指定时为 `null`。`pagination` 含 `page`、`page_size`、`total_rows` 和 `has_next`。逐行返回十进制视频 `id`、标题 `title`、UTC ISO 8601 `published_at`、作者 `author`、带货 `product_id` 和已配置 `metrics`。`author` 由可空的作者后台 `id`、展示 `display_id` 和 `nickname` 组成。仅确认视频 ID 的行可返回。无可读数据时 `status: "empty"` 且 `rows: []`。实为零的指标保留，模糊显示通过 `value_text` 返回。罗盘按日期窗、挂车和视频授权范围提供可见数据。 [短视频原生请求及分页](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/2279.a3c81341.js) · [报告周期视图](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/168.3df6b9d5.js)
+返回 `platform`、`shop_id`、`status`、`start_date`、`end_date`、`latest_available_date`、`timezone`、`period_type` 及五个实际筛选。`sort` 返回显式指标和方向，未指定时为 `null`。`pagination` 含 `page`、`page_size`、`total_rows` 和 `has_next`。逐行返回十进制视频 `id`、标题 `title`、UTC ISO 8601 `published_at`、作者 `author`、带货 `product_id` 和已配置 `metrics`。`author` 由可空的作者后台 `id`、展示 `display_id` 和 `nickname` 组成。仅确认视频 ID 的行可返回。无可读数据时 `status: "empty"` 且 `rows: []`。实为零的指标保留，模糊显示通过 `value_text` 返回。罗盘按日期窗、挂车和视频授权范围提供可见数据。 [短视频原生请求及分页](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/2279.a3c81341.js) · [报告周期视图](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/cmp/ecom/compass/content/static/js/async/168.3df6b9d5.js)
 
 ```json
 {
-  "platform":"douyin_compass","tab_id":"tab","shop_id":"9007199254740993","status":"results",
+  "platform":"douyin_compass","shop_id":"9007199254740993","status":"results",
   "start_date":"2026-11-17","end_date":"2026-11-23","latest_available_date":"2026-11-23","timezone":"Asia/Shanghai",
   "period_type":"last_7_days","view":"self","publication":"all","cart":"cart","ad_type":"all","keyword":null,"sort":null,
   "pagination":{"page":1,"page_size":10,"total_rows":1,"has_next":false},
@@ -1517,31 +1386,37 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 抖店商品库存
 
-在「商品 → 库存管理 → 商品库存管理」打开 `fxg.jinritemai.com/ffa/g/stock-manage/list`，用 `login` 登记 `douyin_shop`。`douyin_shop_list_sku_inventory` 的最小入参为 `{}`。可传 `tab_id` 固定标签，传字符串 `product_id`、`sku_id` 按单个编号筛选。`page` 从 1 开始，`page_size` 可取 10 或 20，默认 20。查询采用抖店库存列表的初始商品创建时间排序，默认包含全部库存类型和商品状态。 [抖店库存操作手册](https://school.jinritemai.com/doudian/web/articlev0/aHdSiCdhurHj?from=wc_dydsxxzx_meum&from_school=1&should_full_screen=1&should_hide_bottom_nav=1) · [库存列表原生客户端](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/doudian/ffa-goods/async/stock-manage-list.a777414b.js)
+用 `login` 登记抖音组中的 `douyin_shop`。登录及取数复用商家浏览器的抖店首页会话，无需打开库存页或提供标签编号。`douyin_shop_list_sku_inventory` 的最小入参为 `{}`。可传字符串 `product_id`、`sku_id` 按单个编号筛选。`page` 从 1 开始，`page_size` 可取 10 或 20，默认 20。查询采用抖店库存列表的初始商品创建时间排序，默认包含全部库存类型和商品状态。 [抖店库存操作手册](https://school.jinritemai.com/doudian/web/articlev0/aHdSiCdhurHj?from=wc_dydsxxzx_meum&from_school=1&should_full_screen=1&should_hide_bottom_nav=1) · [库存列表原生客户端](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/doudian/ffa-goods/async/stock-manage-list.a777414b.js)
 
-返回 `platform`、`tab_id`、`account_id`、`shop_id` 和实际请求的筛选及页码。`account_id` 来自抖店页面当前操作者，`shop_id` 来自同次平台身份响应。`total_rows` 和 `has_next` 基于平台总数。总数与本页行数不一致时两项均为 `null`。平台省略总数且当前页无行时，`has_next` 为 `false`。`status` 为 `results` 或 `empty`。每行返回商品及 SKU 编号、`product_name`、`sku_name`，以及以件为单位的 `total_stock`（SKU 总库存）、`sellable_stock`（平台的可售数量）和 `reserved_stock`（平台的预留数量）。平台隐藏库存分布、标记口径不适用或未提供名称或库存时，对应字段为 `null`。在适用范围内保留零值和负数。列表按平台返回的 SKU 行输出。汇总与仓库拆分需用实际店铺对账。页面、身份请求和库存请求的 Cookie 范围须一致。抖店签发的请求令牌仅用于当前浏览器内的原生库存查询。发现平台要求验证时停止，等待人工完成。
+返回 `platform`、`account_id`、`shop_id` 和实际请求的筛选及页码。`account_id` 来自抖店页面当前操作者，`shop_id` 来自同次平台身份响应。`total_rows` 和 `has_next` 基于平台总数。总数与本页行数不一致时两项均为 `null`。平台省略总数且当前页无行时，`has_next` 为 `false`。`status` 为 `results` 或 `empty`。每行返回商品及 SKU 编号、`product_name`、`sku_name`，以及以件为单位的 `total_stock`（SKU 总库存）、`sellable_stock`（平台的可售数量）和 `reserved_stock`（平台的预留数量）。平台隐藏库存分布、标记口径不适用或未提供名称或库存时，对应字段为 `null`。在适用范围内保留零值和负数。列表按平台返回的 SKU 行输出。汇总与仓库拆分需用实际店铺对账。请求前及结果返回前核对同一浏览器 Cookie 快照中的域和路径作用域，拒绝同名不同值的身份凭据冲突，允许正常轮换及新增非冲突 Cookie。抖店签发的请求令牌仅用于当前浏览器内的原生库存查询。发现平台要求验证时停止，等待人工完成。
 
 ```json
-{"platform":"douyin_shop","tab_id":"tab","account_id":"20001","shop_id":"10001","product_id":null,"sku_id":null,"page":1,"page_size":20,"total_rows":1,"has_next":false,"status":"results","rows":[{"product_id":"900719925474099303","sku_id":"900719925474099304","product_name":"示例商品","sku_name":"红色/S","total_stock":120,"sellable_stock":0,"reserved_stock":120}]}
+{"platform":"douyin_shop","account_id":"20001","shop_id":"10001","product_id":null,"sku_id":null,"page":1,"page_size":20,"total_rows":1,"has_next":false,"status":"results","rows":[{"product_id":"900719925474099303","sku_id":"900719925474099304","product_name":"示例商品","sku_name":"红色/S","total_stock":120,"sellable_stock":0,"reserved_stock":120}]}
 ```
+
+身份与业务权限分别核验：`/common/index/index` 确认操作者和店铺，`/byteshop/menu/list/v2` 的对应功能状态 `2`（子账号无权限）或 `6`（权限被撤回）使业务工具返回 `PERMISSION_DENIED`，不影响已核验登录状态。菜单无匹配项时仍由业务接口判权，不能当作授权成功；旧新路径状态冲突时返回 `AUTH_UNVERIFIED`。官网请求令牌错误 `10010`／`6xxxx0902` 返回 `AUTH_UNVERIFIED`，与登录无效／过期 `10005`、`10008`／`6xxxx0901` 分开。
+
+2026-12-02 当前授权账号实测：MCP 登录登记 `ready`、登录状态 `VALID`；库存与售后查询均为 `PERMISSION_DENIED`。无权限数据未验收，不能将权限分类通过表述为报表取数通过。官方错误枚举和菜单状态依据 [抖店原生客户端](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/doudian/shopfxg3/modern/vendor_init~795f3202.ae91b396.js) 与 [原生初始化客户端](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/doudian/shopfxg3/modern/src_init.702c74ea.js)。
 
 ## 抖店售后工作台
 
-在抖店「售后 → 售后工作台」打开 `/ffa/merchant-aftersale-workbench/aftersale/list`，用 `login` 登记 `douyin_shop`。也可使用 `/ffa/maftersale/aftersale/list`。`douyin_shop_list_after_sales` 的最小入参是 `{}`。可传 `tab_id` 指定标签，或传一个字符串 `after_sale_id` 或 `order_id` 精确筛选售后单或主订单。可成对传入 `apply_start_date`、`apply_end_date`，按工作台开放的申请时间筛选北京时间的完整自然日。省略日期时由平台应用默认范围，工作台标注为最近六个月。查询按平台工作台默认的处理截止时间顺序分页，`page` 从 1 开始，`page_size` 可取 10、20、50 或 100，默认 10。 [抖店订单管理指南](https://school.jinritemai.com/doudian/web/articlev0/aHz4Rb6T2GLz?from=shop_dyh&from_school=1&hide_nav_bar=1&should_full_screen=1) · [售后工作台客户端](https://lf-ecom-gr-sourcecdn.bytegecko.com/obj/byte-gurd-source-gr/ecom/doudian-pigeon-desk/resource/ecommerce_maftersale_pc/resource/js/async/list_pc.83aaa302.js)
+登记 `douyin_shop` 后，工具复用托管首页会话调用售后接口，无需打开售后工作台。`douyin_shop_list_after_sales` 的最小入参是 `{}`。或传一个字符串 `after_sale_id` 或 `order_id` 精确筛选售后单或主订单。可成对传入 `apply_start_date`、`apply_end_date`，按工作台开放的申请时间筛选北京时间的完整自然日。省略日期时由平台应用默认范围，工作台标注为最近六个月。查询按平台工作台默认的处理截止时间顺序分页，`page` 从 1 开始，`page_size` 可取 10、20、50 或 100，默认 10。 [抖店订单管理指南](https://school.jinritemai.com/doudian/web/articlev0/aHz4Rb6T2GLz?from=shop_dyh&from_school=1&hide_nav_bar=1&should_full_screen=1) · [售后工作台客户端](https://lf-ecom-gr-sourcecdn.bytegecko.com/obj/byte-gurd-source-gr/ecom/doudian-pigeon-desk/resource/ecommerce_maftersale_pc/resource/js/async/list_pc.83aaa302.js)
 
-返回 `platform`、`tab_id`、`account_id`、`shop_id`、所用筛选、`timezone`、`page`、`page_size`、`total_rows`、`has_next`、`status` 和 `rows`。每行是一张售后单，含 `after_sale_id`、主订单号 `order_id`、原生 `after_sale_type_code` 和 `after_sale_status_code`、工作台展示的 `status_text`、含北京时间偏移的申请时间 `applied_at`、平台多次退款标记 `is_multi_refund` 和商品明细 `items`。类型、状态、时间和多次退款标记缺失时为 `null`。同一主订单可有多张售后单。总数和页内行数不一致时，`total_rows` 和 `has_next` 为 `null`。平台省略总数且当前页为空时，`has_next` 为 `false`。
+返回 `platform`、`account_id`、`shop_id`、所用筛选、`timezone`、`page`、`page_size`、`total_rows`、`has_next`、`status` 和 `rows`。每行是一张售后单，含 `after_sale_id`、主订单号 `order_id`、原生 `after_sale_type_code` 和 `after_sale_status_code`、工作台展示的 `status_text`、含北京时间偏移的申请时间 `applied_at`、平台多次退款标记 `is_multi_refund` 和商品明细 `items`。类型、状态、时间和多次退款标记缺失时为 `null`。同一主订单可有多张售后单。总数和页内行数不一致时，`total_rows` 和 `has_next` 为 `null`。平台省略总数且当前页为空时，`has_next` 为 `false`。
 
-`items` 中每个商品返回 `sku_order_id`、`product_id`、`requested_quantity` 和页面「售后退款」的整数分 `refund_amount_fen`。商品明细字段缺失时为 `null`。保留明示的零，工作台隐藏的换货退款金额使用 `null`。金额按商品列示。售后单保留平台原生状态，包括售后关闭和退款成功。实际到账与款项去向在授权账号验收时对账。页面、身份请求、配置请求和列表请求的 Cookie 范围须一致。当前筛选或店铺与平台响应冲突时停止，平台要求验证时等待人工完成。
+`items` 中每个商品返回 `sku_order_id`、`product_id`、`requested_quantity` 和页面「售后退款」的整数分 `refund_amount_fen`。商品明细字段缺失时为 `null`。保留明示的零，工作台隐藏的换货退款金额使用 `null`。金额按商品列示。售后单保留平台原生状态，包括售后关闭和退款成功。实际到账与款项去向在授权账号验收时对账。取数前及返回结果前核验身份和 Cookie 作用域，不把正常 Cookie 轮换视作过期。当前筛选或店铺与平台响应冲突时停止，平台要求验证时等待人工完成。
 
 ```json
-{"platform":"douyin_shop","tab_id":"tab","account_id":"20001","shop_id":"10001","after_sale_id":null,"order_id":null,"apply_start_date":null,"apply_end_date":null,"timezone":"Asia/Shanghai","page":1,"page_size":10,"total_rows":1,"has_next":false,"status":"results","rows":[{"after_sale_id":"900719925474099303","order_id":"900719925474099305","after_sale_type_code":2,"after_sale_status_code":"audit_refunded","status_text":"退款成功","applied_at":"2026-11-27T03:01:09+08:00","is_multi_refund":false,"items":[{"sku_order_id":"900719925474099306","product_id":"900719925474099307","requested_quantity":1,"refund_amount_fen":12345}]}]}
+{"platform":"douyin_shop","account_id":"20001","shop_id":"10001","after_sale_id":null,"order_id":null,"apply_start_date":null,"apply_end_date":null,"timezone":"Asia/Shanghai","page":1,"page_size":10,"total_rows":1,"has_next":false,"status":"results","rows":[{"after_sale_id":"900719925474099303","order_id":"900719925474099305","after_sale_type_code":2,"after_sale_status_code":"audit_refunded","status_text":"退款成功","applied_at":"2026-11-27T03:01:09+08:00","is_multi_refund":false,"items":[{"sku_order_id":"900719925474099306","product_id":"900719925474099307","requested_quantity":1,"refund_amount_fen":12345}]}]}
 ```
 
 ## 抖店飞鸽店铺客服数据
 
-在项目管理的 Chrome 中登录抖店，进入飞鸽「数据 → 店铺数据」，用 `login` 登记 `douyin_shop`。有多个抖店相关标签时传 `tab_id` 指定飞鸽数据页。飞鸽会话按 `CustomerServiceInfo.id` 识别客服账号、按 `ShopId` 识别当前店铺。工具在读取前后校验身份、项目的 Cookie 快照和店铺数据权限。飞鸽菜单明确授予店铺数据权限后，工具通过官网第一方网关执行固定查询。 [飞鸽店铺数据](https://im.jinritemai.com/pc_seller_v2/main/data/shopData/index) · [飞鸽客服系统使用说明](https://school.jinritemai.com/doudian/web/articlev0/103160)
+用 `login({"platform":"douyin"})` 联动登记，或用 `login({"platform":"douyin","primary_platform":"douyin_feige","platforms":["douyin_feige"]})` 单独登记飞鸽。无需先打开店铺数据标签。飞鸽使用独立的 `douyin_feige` 会话目录，与抖店 `douyin_shop` 分开核验及存储；即使两端账号编号相同也不会覆盖。飞鸽会话按 `CustomerServiceInfo.id` 识别客服账号、按 `ShopId` 识别当前店铺。工具在读取前后校验身份、项目的 Cookie 快照和店铺数据权限。飞鸽菜单明确授予店铺数据权限后，工具通过官网第一方网关执行固定查询。 [飞鸽店铺数据](https://im.jinritemai.com/pc_seller_v2/main/data/shopData/index) · [飞鸽客服系统使用说明](https://school.jinritemai.com/doudian/web/articlev0/103160)
 
-三个工具的最小请求都是 `{}`。可选 `tab_id` 为当前飞鸽店铺数据页的浏览器标签 ID。`period` 可取 `today`、`yesterday`、`last_7_days`、`last_30_days`，默认最近七个完整日。也可成对提供 `start_date` 和 `end_date`，格式 `YYYY-MM-DD`，与 `period` 二选一。历史连续区间最多 30 天，按当前网页版日期选择器保留范围及 `2025-01-01` 下限校验。今天单独选取，未来日期返回 `DATE_IN_FUTURE`。成功与空结果都返回 `platform`、`tab_id`、`account_id`、`shop_id`、`status`、`start_date`、`end_date`、`mode` 和 `timezone`。时区为 `Asia/Shanghai`，`mode` 为 `today` 或 `historical`。 [飞鸽报表页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/shopData.305ddfa0.js)
+飞鸽业务工具名称和结果中的 `platform: "douyin_shop"` 保持兼容；登录与状态查询使用 `douyin_feige`。显式只选 `platforms:["douyin_shop"]` 仅登记抖店，不覆盖飞鸽。旧混合目录里的飞鸽快照不自动改名或复制，需经上述官方入口独立登记。身份有效不要求拥有店铺报表权限；客服本人／全店范围在业务查询前后核验。
+
+三个工具的最小请求都是 `{}`。`period` 可取 `today`、`yesterday`、`last_7_days`、`last_30_days`，默认最近七个完整日。也可成对提供 `start_date` 和 `end_date`，格式 `YYYY-MM-DD`，与 `period` 二选一。历史连续区间最多 30 天，按当前网页版日期选择器保留范围及 `2025-01-01` 下限校验。今天单独选取，未来日期返回 `DATE_IN_FUTURE`。成功与空结果都返回 `platform`、`account_id`、`shop_id`、`status`、`start_date`、`end_date`、`mode` 和 `timezone`。时区为 `Asia/Shanghai`，`mode` 为 `today` 或 `historical`。 [飞鸽报表页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/shopData.305ddfa0.js)
 
 `douyin_shop_get_customer_service_overview` 返回 `groups`，按咨询接待 `consult_serve`、服务响应 `serve_response`、销售转化 `sale_convert` 组织。每组含 `group` 和 `indicators`，每个指标含 `code`、`label`、`unit`、`value`、`value_text`。`count` 为计数，`ratio` 为比例小数，`currency_yuan` 为人民币元，`seconds` 为秒。未知单位和缺失值为 `null`，平台的非数值展示状态保存在 `value_text`。`value` 保留零。 [飞鸽指标格式化实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/557.d0cebd82.js)
 
@@ -1549,7 +1424,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_shop","tab_id":"tab","account_id":"9007199254740993007","shop_id":"7601299999999999995",
+  "platform":"douyin_shop","account_id":"9007199254740993007","shop_id":"7601299999999999995",
   "start_date":"2026-11-27","end_date":"2026-11-28","mode":"historical","timezone":"Asia/Shanghai","status":"results",
   "groups":[{"group":"serve_response","indicators":[{"code":"reply_rate","label":"回复率","unit":"ratio","value":0.94,"value_text":null}]}]
 }
@@ -1557,13 +1432,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_shop","tab_id":"tab","account_id":"9007199254740993007","shop_id":"7601299999999999995",
+  "platform":"douyin_shop","account_id":"9007199254740993007","shop_id":"7601299999999999995",
   "start_date":"2026-11-28","end_date":"2026-11-28","mode":"historical","timezone":"Asia/Shanghai","status":"empty","rows":[]
 }
 ```
 
 ```json
-{"douyin_shop_get_customer_service_daily":{"platform":"douyin_shop","tab_id":"tab","account_id":"9007199254740993007","shop_id":"7601299999999999995",
+{"douyin_shop_get_customer_service_daily":{"platform":"douyin_shop","account_id":"9007199254740993007","shop_id":"7601299999999999995",
  "start_date":"2026-11-28","end_date":"2026-11-28","mode":"historical","timezone":"Asia/Shanghai","status":"results",
  "rows":[{"date":"2026-11-28","metrics":[{"code":"reply_rate","label":"回复率","value":0.94,"value_text":"94.00%"}]}]}}
 ```
@@ -1574,7 +1449,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_shop","tab_id":"tab","account_id":"9007199254740993007","shop_id":"7601299999999999995",
+  "platform":"douyin_shop","account_id":"9007199254740993007","shop_id":"7601299999999999995",
   "start_date":"2026-11-28","end_date":"2026-11-28","mode":"historical","timezone":"Asia/Shanghai","status":"results",
   "rows":[{"time":"2026-11-28 08:00","time_text":"2026-11-28 08:00~09:00",
     "metrics":[{"code":"consult_count","label":"咨询接待人数","value":0,"value_text":"0"}]}]
@@ -1583,9 +1458,9 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 飞鸽客服人员和分组
 
-打开飞鸽「数据 → 客服数据」，通过 `login` 登记 `douyin_shop`。三个工具的最小请求均为 `{}`，也可用 `tab_id` 指定客服数据标签。每个结果包含 `platform`、`tab_id`、`account_id`、`shop_id`、`status`、`access_scope` 和 `rows`。`access_scope` 为 `shop` 或 `self`，分别对应全店和仅本人权限。 [飞鸽客服数据页](https://im.jinritemai.com/pc_seller_v2/main/data/customerService/index) · [飞鸽绩效页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/customerData.d51ac5a5.js)
+通过 `login` 登记独立的 `douyin_feige` 会话，无需打开客服数据标签。三个工具的最小请求均为 `{}`，每个结果包含 `platform`、`account_id`、`shop_id`、`status`、`access_scope` 和 `rows`。`access_scope` 为 `shop` 或 `self`，分别对应全店和仅本人权限。 [飞鸽客服数据页](https://im.jinritemai.com/pc_seller_v2/main/data/customerService/index) · [飞鸽绩效页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/customerData.d51ac5a5.js)
 
-较早的登记快照可能缺少客服绩效请求路径上的 Cookie。浏览器仍登录而工具返回 `AUTH_EXPIRED` 时，可在原浏览器会话重新调用 `login` 登记。读取完成时再次核对账号、店铺和客服权限，权限变化返回 `PERMISSION_DENIED`。
+飞鸽在自身目的地独立核验身份，不能以抖店已登录推定飞鸽认证成功。原生身份明确失效才返回 `AUTH_EXPIRED`，权限不足返回 `PERMISSION_DENIED`，无法确认身份返回 `AUTH_UNVERIFIED`。读取完成时再次核对账号、店铺和客服权限，权限变化返回 `PERMISSION_DENIED`。
 
 `douyin_shop_list_customer_service_groups` 返回可见分组，每行含 `group_id` 和可空的 `name`。可将分组 ID 用于两种绩效查询。仅本人权限时调用平台的本人分组目录。
 
@@ -1601,14 +1476,14 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform": "douyin_shop", "tab_id": "feige-tab", "account_id": "101", "shop_id": "201",
+  "platform": "douyin_shop", "account_id": "101", "shop_id": "201",
   "access_scope": "shop", "status": "results", "rows": [{ "group_id": "301", "name": "夜班组" }]
 }
 ```
 
 ```json
 {
-  "platform": "douyin_shop", "tab_id": "feige-tab", "account_id": "101", "shop_id": "201",
+  "platform": "douyin_shop", "account_id": "101", "shop_id": "201",
   "status": "empty", "access_scope": "self", "start_date": "2026-11-29", "end_date": "2026-11-29",
   "mode": "historical", "timezone": "Asia/Shanghai", "page": 1, "page_size": 20, "total_count": 0,
   "has_more": false, "nickname": "客服甲", "group_id": null, "staff_status": null, "alert": null,
@@ -1620,7 +1495,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform": "douyin_shop", "tab_id": "feige-tab", "account_id": "101", "shop_id": "201",
+  "platform": "douyin_shop", "account_id": "101", "shop_id": "201",
   "status": "results", "access_scope": "shop", "start_date": "2026-11-29", "end_date": "2026-11-29",
   "mode": "historical", "timezone": "Asia/Shanghai", "page": 1, "page_size": 20, "total_count": 1,
   "has_more": false, "nickname": null, "group_id": null, "staff_status": null, "alert": null,
@@ -1635,21 +1510,21 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "douyin_shop_get_customer_service_staff_performance":{"platform":"douyin_shop","tab_id":"tab","account_id":"9007199254740993007","shop_id":"7601299999999999995","start_date":"2026-12-02","end_date":"2026-12-02","mode":"today","timezone":"Asia/Shanghai","access_scope":"self","status":"results","page":1,"page_size":20,"total_count":1,"has_more":false,"nickname":"客服 & 本人","group_id":null,"staff_status":null,"alert":null,"sort_by":null,"sort_order":null,"shop_total":null,"shop_average":null,"rows":[{"kind":"staff","staff_id":"9007199254740993007","nickname":"客服 & 本人","rank":1,"staff_status":"online","account_status":1,"online_days":null,"online_duration_text":null,"break_duration_text":null,"metrics":[{"code":"consult_count","label":"接待人数","value":0,"value_text":"0","below_target":null},{"code":"reply_rate","label":"回复率","value":null,"value_text":"94.00%","below_target":null},{"code":"wait_time","label":"响应时长","value":null,"value_text":null,"below_target":true},{"code":"sensitive","label":"内部值","value":null,"value_text":null,"below_target":null},{"code":"inChatNum","label":"会话中","value":7,"value_text":"7","below_target":null}]}]}
+  "douyin_shop_get_customer_service_staff_performance":{"platform":"douyin_shop","account_id":"9007199254740993007","shop_id":"7601299999999999995","start_date":"2026-12-02","end_date":"2026-12-02","mode":"today","timezone":"Asia/Shanghai","access_scope":"self","status":"results","page":1,"page_size":20,"total_count":1,"has_more":false,"nickname":"客服 & 本人","group_id":null,"staff_status":null,"alert":null,"sort_by":null,"sort_order":null,"shop_total":null,"shop_average":null,"rows":[{"kind":"staff","staff_id":"9007199254740993007","nickname":"客服 & 本人","rank":1,"staff_status":"online","account_status":1,"online_days":null,"online_duration_text":null,"break_duration_text":null,"metrics":[{"code":"consult_count","label":"接待人数","value":0,"value_text":"0","below_target":null},{"code":"reply_rate","label":"回复率","value":null,"value_text":"94.00%","below_target":null},{"code":"wait_time","label":"响应时长","value":null,"value_text":null,"below_target":true},{"code":"sensitive","label":"内部值","value":null,"value_text":null,"below_target":null},{"code":"inChatNum","label":"会话中","value":7,"value_text":"7","below_target":null}]}]}
 }
 ```
 
 ### 飞鸽客服绩效总览
 
-`douyin_shop_get_customer_service_performance_overview` 读取飞鸽「数据 → 客服数据」绩效表上方的接待漏斗、平均在线和平均小休时长。须有全店客服数据权限，沿用已登记的 `douyin_shop` 会话。该权限在报表读取前后核对。仅本人权限的总览归属需在授权环境对账，当前返回 `PERMISSION_DENIED`。 [飞鸽绩效页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/customerData.d51ac5a5.js)
+`douyin_shop_get_customer_service_performance_overview` 读取飞鸽「数据 → 客服数据」绩效表上方的接待漏斗、平均在线和平均小休时长。须有全店客服数据权限，沿用已登记的 `douyin_feige` 会话。该权限在报表读取前后核对。仅本人权限的总览归属需在授权环境对账，当前返回 `PERMISSION_DENIED`。 [飞鸽绩效页面实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/im-sub/data/customerData.d51ac5a5.js)
 
-最小请求为 `{}`，默认北京时间当天、按客服人员查看。`view` 可选 `staff` 或 `group`，两种视图均可传 `group_id` 选择目录中的分组。可传 `tab_id` 选择飞鸽客服数据页，也可用 `period` 或成对的 `start_date` 和 `end_date` 查询历史日期，日期规则与人员绩效相同。例如 `{"view":"group","period":"last_7_days"}` 读取最近七个完整日的分组总览。
+最小请求为 `{}`，默认北京时间当天、按客服人员查看。`view` 可选 `staff` 或 `group`，两种视图均可传 `group_id` 选择目录中的分组。例如 `{"view":"group","period":"last_7_days"}` 读取最近七个完整日的分组总览。
 
-输出含 `platform`、`tab_id`、`account_id`、`shop_id`、`access_scope`、`view`、`group_id`、`status`、`start_date`、`end_date`、`mode` 和 `timezone`。`funnel` 按平台顺序返回阶段，每项含 `code`、可空的 `label`、`value` 和 `value_text`。`average_online` 和 `average_break` 含同样的指标属性，另含 `unit` 及 `trend`，缺失的卡片为 `null`。`unit` 按平台口径提供，时长为 `seconds`。多日趋势每点含北京时间 `date`、`value` 和 `value_text`，保留平台提供的日期，单日趋势返回空数组。数字和零值保存在 `value`，可见的文本状态保存在 `value_text`。负数时长、占位及缺值返回 `null`。没有可读指标或趋势点时 `status` 为 `empty`。 [飞鸽指标单位实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/557.d0cebd82.js)
+输出含 `platform`、`account_id`、`shop_id`、`access_scope`、`view`、`group_id`、`status`、`start_date`、`end_date`、`mode` 和 `timezone`。`funnel` 按平台顺序返回阶段，每项含 `code`、可空的 `label`、`value` 和 `value_text`。`average_online` 和 `average_break` 含同样的指标属性，另含 `unit` 及 `trend`，缺失的卡片为 `null`。`unit` 按平台口径提供，时长为 `seconds`。多日趋势每点含北京时间 `date`、`value` 和 `value_text`，保留平台提供的日期，单日趋势返回空数组。数字和零值保存在 `value`，可见的文本状态保存在 `value_text`。负数时长、占位及缺值返回 `null`。没有可读指标或趋势点时 `status` 为 `empty`。 [飞鸽指标单位实现](https://lf3-fe.ecombdstatic.com/obj/ecom-cdn-default/pigeon_data/static/js/557.d0cebd82.js)
 
 ```json
 {
-  "platform": "douyin_shop", "tab_id": "feige-tab", "account_id": "101", "shop_id": "201",
+  "platform": "douyin_shop", "account_id": "101", "shop_id": "201",
   "status": "results", "access_scope": "shop", "view": "group", "group_id": null,
   "start_date": "2026-11-23", "end_date": "2026-11-29", "mode": "historical", "timezone": "Asia/Shanghai",
   "funnel": [{ "code": "servConvCnt", "label": "接待会话数", "value": 9, "value_text": null }],
@@ -1663,7 +1538,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform": "douyin_shop", "tab_id": "feige-tab", "account_id": "101", "shop_id": "201",
+  "platform": "douyin_shop", "account_id": "101", "shop_id": "201",
   "status": "empty", "access_scope": "shop", "view": "staff", "group_id": null,
   "start_date": "2026-11-30", "end_date": "2026-11-30", "mode": "today", "timezone": "Asia/Shanghai",
   "funnel": [], "average_online": null, "average_break": null
@@ -1672,9 +1547,9 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 巨量千川素材与关联计划
 
-在项目管理的 Chrome 中打开千川「数据 → 素材分析」，选择广告账户，通过 `login` 登记 `douyin_qianchuan`。工具在读取前后核对该页面的广告账户、已绑定店铺和本机 Cookie 快照。页面的 `aavid` 必须与官网会话返回的广告账户一致。广告账户、店铺、素材和计划 ID 均保留为正十进制字符串。账号未提供店铺归属时，`shop_id` 为 `null`，报表如明确回传店铺则必须与已核验的绑定关系一致。有多个标签时可传 `tab_id` 指定已登记的 `/data/material-analysis` 页面。 [千川素材分析](https://qianchuan.jinritemai.com/data/material-analysis) · [素材分析课程](https://school.oceanengine.com/premium/course/7336028836495363336)
+在项目管理的 Chrome 中打开千川「数据 → 素材分析」，选择广告账户，通过 `login` 登记 `douyin_qianchuan`。工具在读取前后核对该页面的广告账户、已绑定店铺和本机 Cookie 快照。页面的 `aavid` 必须与官网会话返回的广告账户一致。广告账户、店铺、素材和计划 ID 均保留为正十进制字符串。账号未提供店铺归属时，`shop_id` 为 `null`，报表如明确回传店铺则必须与已核验的绑定关系一致。工具自动建立原生接口执行页，无需指定标签。 [千川素材分析](https://qianchuan.jinritemai.com/data/material-analysis) · [素材分析课程](https://school.oceanengine.com/premium/course/7336028836495363336)
 
-两个工具都返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `status`。日期使用北京时间。`period` 可选 `today`、`yesterday`、`last_7_days`、`last_30_days`。默认取以平台最新可用日结束的七个自然日。平台没有提供最新可用日时，该字段为 `null`，默认日期按官网行为以当天结束。今日数据可能有延迟。也可同时提供 `start_date` 和 `end_date`，格式 `YYYY-MM-DD`，与 `period` 二选一。明确日期最早可取当日往前 180 天，结束日期最晚为当日。 [素材分析页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.1622b669.js)
+两个工具都返回 `platform`、`advertiser_id`、`shop_id`、`start_date`、`end_date`、`latest_available_date`、`timezone` 和 `status`。日期使用北京时间。`period` 可选 `today`、`yesterday`、`last_7_days`、`last_30_days`。默认取以平台最新可用日结束的七个自然日。平台没有提供最新可用日时，该字段为 `null`，默认日期按官网行为以当天结束。今日数据可能有延迟。也可同时提供 `start_date` 和 `end_date`，格式 `YYYY-MM-DD`，与 `period` 二选一。明确日期最早可取当日往前 180 天，结束日期最晚为当日。 [素材分析页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.1622b669.js)
 
 `douyin_qianchuan_list_materials` 的最小请求是 `{}`。`material_type` 可选 `video`、`image`、`title`、`carousel`，默认 `video`。可传 `keyword` 按素材名或 ID 搜索，长度为 1 至 100。`page` 自 1 起算，`page_size` 为 1 至 100，默认分别为 1 和 10。输出 `page`、`page_size`、平台 `total_count` 和 `has_more`。官网最多开放前 10000 条，超过时 `capped` 为 `true`。每条 `materials` 返回 `material_id`、标题 `title`、创建时间 `created_at_text`、宽高 `width_text` 和 `height_text`、时长 `duration_text`、标签 `tags_text`、关联计划数 `related_plan_count`、账户配置的 `metrics` 和额外 `dimensions`。维度项含 `code`、`label`、`value_text`。表的素材量与数据口径对应千川竞价计划及小店随心推订单。 [素材列表页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.1622b669.js)
 
@@ -1684,7 +1559,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993012","shop_id":"7601299999999999995",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993012","shop_id":"7601299999999999995",
   "start_date":"2026-11-22","end_date":"2026-11-28","latest_available_date":"2026-11-28","timezone":"Asia/Shanghai",
   "status":"empty","material_type":"video","page":1,"page_size":10,"total_count":0,"has_more":false,"capped":false,"materials":[]
 }
@@ -1692,7 +1567,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993012","shop_id":"7601299999999999995",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993012","shop_id":"7601299999999999995",
   "start_date":"2026-11-28","end_date":"2026-11-28","latest_available_date":"2026-11-28","timezone":"Asia/Shanghai",
   "status":"results","material_id":"7507152765735436341",
   "groups":[
@@ -1706,23 +1581,23 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "douyin_qianchuan_list_materials":{"platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993012","shop_id":null,"start_date":"2026-11-25","end_date":"2026-12-01","latest_available_date":"2026-12-01","timezone":"Asia/Shanghai","status":"results","material_type":"video","page":1,"page_size":10,"total_count":10012,"has_more":true,"capped":true,"materials":[{"material_id":"7507152765735436341","title":"试用素材","created_at_text":"2026-11-29 08:00:00","width_text":null,"height_text":null,"duration_text":"12秒","tags_text":"试用标签","related_plan_count":2,"metrics":[{"code":"stat_cost","label":"消耗","unit":"currency_yuan","value":0,"value_text":"¥0.00"},{"code":"click_rate","label":"点击率","unit":"percent","value":0.03,"value_text":"3.00%"}],"dimensions":[{"code":"material_source","label":"素材来源","value_text":"本地上传"}]}]}
+  "douyin_qianchuan_list_materials":{"platform":"douyin_qianchuan","advertiser_id":"9007199254740993012","shop_id":null,"start_date":"2026-11-25","end_date":"2026-12-01","latest_available_date":"2026-12-01","timezone":"Asia/Shanghai","status":"results","material_type":"video","page":1,"page_size":10,"total_count":10012,"has_more":true,"capped":true,"materials":[{"material_id":"7507152765735436341","title":"试用素材","created_at_text":"2026-11-29 08:00:00","width_text":null,"height_text":null,"duration_text":"12秒","tags_text":"试用标签","related_plan_count":2,"metrics":[{"code":"stat_cost","label":"消耗","unit":"currency_yuan","value":0,"value_text":"¥0.00"},{"code":"click_rate","label":"点击率","unit":"percent","value":0.03,"value_text":"3.00%"}],"dimensions":[{"code":"material_source","label":"素材来源","value_text":"本地上传"}]}]}
 }
 ```
 
 ### 千川全域投放新版素材
 
-`douyin_qianchuan_list_roi2_materials` 的最小请求是 `{}`。在项目管理的 Chrome 中打开「全域数据 → 素材分析」，通过 `login` 登记 `douyin_qianchuan`。可用 `tab_id` 指定标签。`version` 默认 `v3`，商家仍使用旧版时传 `v2`。工具按所选版本读取对应标签，查询前后核对广告账户和已绑定店铺。若平台已把旧版迁移到新版，按浏览器所显示的版本选择入参。 [千川全域素材新版](https://qianchuan.jinritemai.com/dataV3/roi2-material-analysis) · [旧版素材页面](https://qianchuan.jinritemai.com/dataV2/roi2-material-analysis) · [新版素材报表实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js) · [旧版报表及迁移配置](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.d3f8cd7f.js)
+`douyin_qianchuan_list_roi2_materials` 的最小请求是 `{}`。在项目管理的 Chrome 中打开「全域数据 → 素材分析」，通过 `login` 登记 `douyin_qianchuan`。`version` 默认 `v3`，商家仍使用旧版时传 `v2`。工具按所选版本建立内部接口会话，查询前后核对广告账户和已绑定店铺。若平台已把旧版迁移到新版，按浏览器所显示的版本选择入参。 [千川全域素材新版](https://qianchuan.jinritemai.com/dataV3/roi2-material-analysis) · [旧版素材页面](https://qianchuan.jinritemai.com/dataV2/roi2-material-analysis) · [新版素材报表实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js) · [旧版报表及迁移配置](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.d3f8cd7f.js)
 
 `material_type` 可选 `video`、`image`、`title`、`carousel`、`live_room`，默认 `video`。`marketing_goal` 可选 `live`、`product`。视频、标题和直播间默认 `live`，图片只支持 `product`。图文需要账号开放该类别，具备图文目标选择权限时默认 `live`，其余具有图文权限的账号只支持 `product`。直播间只支持 `live`。`keyword` 长度为 1 至 100，按素材名称或 ID 查询。直播间以及未开放目标选择的图文页不支持关键词。`page` 从 1 起算，`page_size` 为 1 至 100，分别默认 1 和 10。 [新版素材筛选实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js)
 
 `period` 可选 `yesterday`、`last_7_days` 或 `last_30_days`，默认七天。七天及三十天以各版本的最新可用日期结束。新版最晚为昨天，旧版仅在报告已产出当天数据时支持查询当天，截至查询时刻。也可同时传 `start_date` 和 `end_date`，与 `period` 二选一。使用北京时间，平台最新数据日之前包含该日在内最多 180 个自然日。未取得平台最新数据日时返回 `PAGE_READ_FAILED`。 [新版素材日期控件](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js) · [旧版素材日期控件](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.d3f8cd7f.js)
 
-返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`start_date`、`end_date`、`latest_available_date`、`timezone`、`material_type`、`marketing_goal`、`status`、`page`、`page_size`、`total_count`、`has_more`、`sort_metric`、`summary_metrics` 和 `items`。`sort_metric` 优先返回全域消耗原码，其次为配置允许排序的第一个已选指标，缺失时为 `null`。`summary_metrics` 是平台回传的指标总计，平台未提供时为 `null`。`items` 逐行返回 `kind`、`material_id`、`anchor_display_id`、`title`、`created_at_text`、`duration_text`、`source_text`、`tags_text`、`related_plan_count`、`related_product_count` 和 `metrics`。`kind` 为 `material`、`live_room` 或 `aigc_dynamic`。直播间按列表层级返回，展示 ID 保留为文本。AIGC 动态创意保留行与直播间的 `material_id` 为 `null`。指标沿用上文的 `{code,label,unit,value,value_text}`，保留零和缺失。 [全域素材账户与指标模块](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/main.5226f75dd3.js) · [报表请求实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/487.13dadb7b94.js)
+返回 `platform`、`advertiser_id`、`shop_id`、`start_date`、`end_date`、`latest_available_date`、`timezone`、`material_type`、`marketing_goal`、`status`、`page`、`page_size`、`total_count`、`has_more`、`sort_metric`、`summary_metrics` 和 `items`。`sort_metric` 优先返回全域消耗原码，其次为配置允许排序的第一个已选指标，缺失时为 `null`。`summary_metrics` 是平台回传的指标总计，平台未提供时为 `null`。`items` 逐行返回 `kind`、`material_id`、`anchor_display_id`、`title`、`created_at_text`、`duration_text`、`source_text`、`tags_text`、`related_plan_count`、`related_product_count` 和 `metrics`。`kind` 为 `material`、`live_room` 或 `aigc_dynamic`。直播间按列表层级返回，展示 ID 保留为文本。AIGC 动态创意保留行与直播间的 `material_id` 为 `null`。指标沿用上文的 `{code,label,unit,value,value_text}`，保留零和缺失。 [全域素材账户与指标模块](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/main.5226f75dd3.js) · [报表请求实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/487.13dadb7b94.js)
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993021","shop_id":"7601299999999999988",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993021","shop_id":"7601299999999999988",
   "start_date":"2026-11-22","end_date":"2026-11-28","latest_available_date":"2026-11-28","timezone":"Asia/Shanghai",
   "material_type":"video","marketing_goal":"live","status":"empty","page":1,"page_size":10,"total_count":0,
   "has_more":false,"sort_metric":"stat_cost_for_roi2","summary_metrics":null,"items":[]
@@ -1733,13 +1608,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "douyin_qianchuan_list_roi2_materials":{"platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993021","shop_id":"7601299999999999988","start_date":"2026-11-24","end_date":"2026-11-30","latest_available_date":"2026-11-30","timezone":"Asia/Shanghai","material_type":"live_room","marketing_goal":"live","page":1,"page_size":10,"total_count":8,"has_more":false,"status":"results","items":[{"kind":"live_room","material_id":null,"anchor_display_id":"douyin-demo","title":"示例直播间","created_at_text":null,"duration_text":null,"source_text":null,"tags_text":null,"related_plan_count":null,"related_product_count":3,"metrics":[{"code":"stat_cost_for_roi2","label":"全域消耗","unit":"currency_yuan","value":0,"value_text":"¥0.00"},{"code":"pay_amount","label":"成交金额","unit":"currency_yuan","value":null,"value_text":null}]}],"sort_metric":"stat_cost_for_roi2","summary_metrics":[{"code":"stat_cost_for_roi2","label":"全域消耗","unit":"currency_yuan","value":100,"value_text":"¥100.00"},{"code":"pay_amount","label":"成交金额","unit":"currency_yuan","value":null,"value_text":null}]}
+  "douyin_qianchuan_list_roi2_materials":{"platform":"douyin_qianchuan","advertiser_id":"9007199254740993021","shop_id":"7601299999999999988","start_date":"2026-11-24","end_date":"2026-11-30","latest_available_date":"2026-11-30","timezone":"Asia/Shanghai","material_type":"live_room","marketing_goal":"live","page":1,"page_size":10,"total_count":8,"has_more":false,"status":"results","items":[{"kind":"live_room","material_id":null,"anchor_display_id":"douyin-demo","title":"示例直播间","created_at_text":null,"duration_text":null,"source_text":null,"tags_text":null,"related_plan_count":null,"related_product_count":3,"metrics":[{"code":"stat_cost_for_roi2","label":"全域消耗","unit":"currency_yuan","value":0,"value_text":"¥0.00"},{"code":"pay_amount","label":"成交金额","unit":"currency_yuan","value":null,"value_text":null}]}],"sort_metric":"stat_cost_for_roi2","summary_metrics":[{"code":"stat_cost_for_roi2","label":"全域消耗","unit":"currency_yuan","value":100,"value_text":"¥100.00"},{"code":"pay_amount","label":"成交金额","unit":"currency_yuan","value":null,"value_text":null}]}
 }
 ```
 
 #### 全域素材关联计划与商品
 
-`douyin_qianchuan_list_roi2_material_related_plans` 和 `douyin_qianchuan_list_roi2_material_related_products` 共用对应全域素材页的商家会话。两者的最小请求均为 `{"material_id":"7507152765735436346"}`，默认查询新版视频素材的商品投放。输入 `material_id`、`material_type` 和 `marketing_goal` 可用素材列表结果中的原值。`tab_id`、`version`、日期和分页沿用对应版本的素材列表规则，页码从 1 起，默认每页 10 条。 [新版关联报表实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js) · [关联维度实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/775.b578337978.js) · [旧版关联计划与商品](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.d3f8cd7f.js)
+`douyin_qianchuan_list_roi2_material_related_plans` 和 `douyin_qianchuan_list_roi2_material_related_products` 共用对应全域素材页的商家会话。两者的最小请求均为 `{"material_id":"7507152765735436346"}`，默认查询新版视频素材的商品投放。输入 `material_id`、`material_type` 和 `marketing_goal` 可用素材列表结果中的原值。`version`、日期和分页沿用对应版本的素材列表规则，页码从 1 起，默认每页 10 条。 [新版关联报表实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js) · [关联维度实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/775.b578337978.js) · [旧版关联计划与商品](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ad/qc-pro-customize-report-fe/cn/index.d3f8cd7f.js)
 
 | `material_type` | 关联计划 | 关联商品 |
 |---|---|---|
@@ -1750,11 +1625,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 图文需要账号开放该类别，图文的 `live` 另需平台开放直播图文。账号缺少图文类别权限时返回 `PERMISSION_DENIED`，不受支持的素材与目标组合返回 `REPORT_FILTER_INVALID`。 [关联入口及权限实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/311.7167dcbe19.js)
 
-两个工具均返回平台、标签、广告账户与绑定店铺、素材 ID 和类别、投放目标、日期范围与最新产出日、北京时间、`status`、`page`、`page_size`、`total_count`、`has_more`、`sort_metric` 和 `summary_metrics`。计划结果的 `plans` 包含 `plan_id`、`name` 和 `metrics`。商品结果的 `products` 包含 `product_id`、`name`、`image_url` 和 `metrics`。`product_id` 保留千川报表商品 ID，`image_url` 仅保留无查询参数和凭据的 HTTPS 缩略图地址。查询按 `sort_metric` 即 `stat_cost_for_roi2` 降序，需要账号所选指标包含全域消耗，否则返回 `PAGE_READ_FAILED`。`summary_metrics` 为平台直接提供的统计总计或 `null`。返回的素材、计划和商品 ID 均为正十进制字符串。 [报表请求实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/487.13dadb7b94.js)
+两个工具均返回平台、广告账户与绑定店铺、素材 ID 和类别、投放目标、日期范围与最新产出日、北京时间、`status`、`page`、`page_size`、`total_count`、`has_more`、`sort_metric` 和 `summary_metrics`。计划结果的 `plans` 包含 `plan_id`、`name` 和 `metrics`。商品结果的 `products` 包含 `product_id`、`name`、`image_url` 和 `metrics`。`product_id` 保留千川报表商品 ID，`image_url` 仅保留无查询参数和凭据的 HTTPS 缩略图地址。查询按 `sort_metric` 即 `stat_cost_for_roi2` 降序，需要账号所选指标包含全域消耗，否则返回 `PAGE_READ_FAILED`。`summary_metrics` 为平台直接提供的统计总计或 `null`。返回的素材、计划和商品 ID 均为正十进制字符串。 [报表请求实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/487.13dadb7b94.js)
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993021","shop_id":"7601299999999999988",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993021","shop_id":"7601299999999999988",
   "material_id":"7507152765735436346","material_type":"video","marketing_goal":"product",
   "start_date":"2026-11-22","end_date":"2026-11-28","latest_available_date":"2026-11-28","timezone":"Asia/Shanghai",
   "status":"results","page":1,"page_size":10,"total_count":1,"has_more":false,"sort_metric":"stat_cost_for_roi2","summary_metrics":null,
@@ -1766,7 +1641,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993021","shop_id":"7601299999999999988",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993021","shop_id":"7601299999999999988",
   "material_id":"7507152765735436346","material_type":"video","marketing_goal":"product",
   "start_date":"2026-11-22","end_date":"2026-11-28","latest_available_date":"2026-11-28","timezone":"Asia/Shanghai",
   "status":"results","page":1,"page_size":10,"total_count":1,"has_more":false,"sort_metric":"stat_cost_for_roi2","summary_metrics":null,
@@ -1777,7 +1652,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川乘方账户效果和商品推广计划
 
-在项目管理的 Chrome 中打开新版「乘方数据」，选择广告账户并用 `login` 登记 `douyin_qianchuan`。三个工具共用项目商家会话，查询前后核对广告账户、店铺和路径 Cookie。可用 `tab_id` 指定新版标签。 [千川新版乘方数据](https://qianchuan.jinritemai.com/dataV3/overall-promotion) · [账户报表页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
+使用 `login` 登记千川商家账号后，三个工具自动复用该账号的原生接口会话，无需打开报表或提供标签 ID。工具先读取官方功能配置，自动选择账号适用的乘方 V2／V3 协议，再查询业务数据；配置查询和业务查询均前后核对广告账户、店铺及 Cookie 作用域。 [千川新版乘方数据](https://qianchuan.jinritemai.com/dataV3/overall-promotion) · [账户报表页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
 
 `douyin_qianchuan_get_promotion_account_effect` 的最小请求为 `{"marketing_goal":"product"}`，读取「效果数据」的实绩指标。`marketing_goal` 接受 `product` 或 `live`。`granularity` 接受 `total`、`day` 或 `hour`，默认 `day`，分时最多 7 个自然日。账号开放数据期间选择时，`data_scope` 接受 `overall`（乘方期间）、`roi2`（全域期间）和 `all`（整体），默认 `overall`。未开放该权限时，省略参数或显式选 `all` 均查询账号整体数据。 [数据期间与报表实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
 
@@ -1785,11 +1660,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 `douyin_qianchuan_list_promotion_product_plans` 的最小请求为 `{}`，读取账户可用于乘方数据筛选的商品推广计划，`marketing_goal` 固定返回 `product`。可提供 `keyword`、千川商品 ID `product_id` 和抖音号后台 ID `anchor_id`。支持 `page` 和 `page_size`，默认第 1 页、每页 10 条，允许 1 至 100 条。返回 `page`、`page_size`、`total_count`、`has_more`、官网 `sort_metric` 及 `plans`，每行含 `plan_id`、`name` 和该排序指标 `metric`。商品、抖音号和计划 ID 均为正十进制字符串。 [商品计划目录和分页实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
 
-账户、店铺、标签、日期和 `status` 在两个工具中都返回。效果报表中 `points[].time` 的分日格式为 `YYYY-MM-DD`，分时格式为 `YYYY-MM-DD HH:00`。`total` 模式按总计是否有可用指标确定 `status`，计划目录按当前页是否有计划确定 `status`。金额保留原始数值及平台展示值，零值保留，缺失值返回 `null`。 [标准指标结构](#巨量千川素材与关联计划)
+账户、店铺、日期和 `status` 在两个工具中都返回。效果报表中 `points[].time` 的分日格式为 `YYYY-MM-DD`，分时格式为 `YYYY-MM-DD HH:00`。`total` 模式按总计是否有可用指标确定 `status`，计划目录按当前页是否有计划确定 `status`。金额保留原始数值及平台展示值，零值保留，缺失值返回 `null`。 [标准指标结构](#巨量千川素材与关联计划)
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993223","shop_id":"7601299999999999266",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993223","shop_id":"7601299999999999266",
   "marketing_goal":"product","data_scope":"overall","granularity":"total","timezone":"Asia/Shanghai",
   "start_date":"2026-11-26","end_date":"2026-11-28","compare_start_date":"2026-11-23","compare_end_date":"2026-11-25",
   "status":"results","totals":[{"code":"stat_cost_for_roi2","label":"消耗","unit":"currency_yuan","value":0,"value_text":"¥0.00",
@@ -1799,7 +1674,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993223","shop_id":"7601299999999999266",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993223","shop_id":"7601299999999999266",
   "marketing_goal":"product","start_date":"2026-11-26","end_date":"2026-11-28","timezone":"Asia/Shanghai",
   "status":"results","page":1,"page_size":10,"total_count":1,"has_more":false,"sort_metric":"stat_cost_for_roi2",
   "plans":[{"plan_id":"7620286132042874993","name":"商品计划","metric":
@@ -1809,13 +1684,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 #### 千川乘方商品推广计划效果明细
 
-`douyin_qianchuan_list_promotion_product_plan_effects` 的最小请求是 `{}`。沿用乘方账户报表的标签、统计周期和数据期间，以及商品计划目录的关键词、商品、抖音号及分页参数。商品和抖音号均传入时使用商品明细模块，同时保留两项筛选。`granularity` 默认 `total`，也支持 `day` 和 `hour`。分时最多 7 个自然日。可用 `sort_metric` 指定账号所选且可排序的指标原码，默认降序。传入 `sort_order` 时需指定 `sort_metric`，可选 `asc` 或 `desc`。 [计划明细模块与下钻实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
+`douyin_qianchuan_list_promotion_product_plan_effects` 的最小请求是 `{}`。沿用乘方账户报表的账号、统计周期和数据期间，以及商品计划目录的关键词、商品、抖音号及分页参数。商品和抖音号均传入时使用商品明细模块，同时保留两项筛选。`granularity` 默认 `total`，也支持 `day` 和 `hour`。分时最多 7 个自然日。可用 `sort_metric` 指定账号所选且可排序的指标原码，默认降序。传入 `sort_order` 时需指定 `sort_metric`，可选 `asc` 或 `desc`。 [计划明细模块与下钻实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/485.4d6b89ec4b.js)
 
-返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`marketing_goal`、`data_scope`、`granularity`、`start_date`、`end_date`、`timezone`、`status`、`page`、`page_size`、`total_count`、`has_more`、`sort_metric`、`sort_order`、`totals` 和 `plans`。沿用平台默认顺序时，两个排序字段为 `null`。`totals` 只取平台提供的汇总指标。`plans` 每行含 `plan_id`、`name`、`delivery_type`、`metrics` 和 `days`。`delivery_type` 随账号的明细字段权限开放。日明细含 `date`（`YYYY-MM-DD`）、`metrics` 和 `hours`。小时明细含北京时间 `time`（`YYYY-MM-DD HH:00`）、平台 `time_text` 和 `metrics`。`status` 对应当前页有无计划。 [原生表格分页与子行](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/487.13dadb7b94.js)
+返回 `platform`、`advertiser_id`、`shop_id`、`marketing_goal`、`data_scope`、`granularity`、`start_date`、`end_date`、`timezone`、`status`、`page`、`page_size`、`total_count`、`has_more`、`sort_metric`、`sort_order`、`totals` 和 `plans`。沿用平台默认顺序时，两个排序字段为 `null`。`totals` 只取平台提供的汇总指标。`plans` 每行含 `plan_id`、`name`、`delivery_type`、`metrics` 和 `days`。`delivery_type` 随账号的明细字段权限开放。日明细含 `date`（`YYYY-MM-DD`）、`metrics` 和 `hours`。小时明细含北京时间 `time`（`YYYY-MM-DD HH:00`）、平台 `time_text` 和 `metrics`。`status` 对应当前页有无计划。 [原生表格分页与子行](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/487.13dadb7b94.js)
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993223","shop_id":"7601299999999999266",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993223","shop_id":"7601299999999999266",
   "marketing_goal":"product","data_scope":"overall","granularity":"day","start_date":"2026-11-26","end_date":"2026-11-28",
   "timezone":"Asia/Shanghai","status":"results","page":1,"page_size":10,"total_count":1,"has_more":false,
   "sort_metric":null,"sort_order":null,"totals":null,"plans":[{
@@ -1830,13 +1705,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 在项目管理的 Chrome 中打开千川新版「商品分析」，选好广告账户，再用 `login` 登记 `douyin_qianchuan`。`douyin_qianchuan_list_roi2_products` 的最小请求为 `{}`。默认使用商品报表最新产出日及此前六天，可选 `last_7_days`、`last_30_days`、`yesterday` 或一对 `start_date`、`end_date`。若查询包含已产出数据的当天，统计区间截至查询时刻。日期均为北京时间，限于截至产出日的 180 个自然日。 [新版商品分析](https://qianchuan.jinritemai.com/dataV3/roi2-product-analysis) · [商品报表前端实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
 
-可传 `tab_id` 指定标签，`keyword` 使用官网商品搜索，`page` 从 1 开始，`page_size` 默认 20，范围为 1 至 100。`sort_metric` 只能使用当前账号所选且允许排序的指标。可同时指定 `sort_order` 为 `asc` 或 `desc`，默认降序。省略排序时优先用已选的全域消耗，其次用首个可排序的已选指标。没有适用指标时由平台决定顺序，两个排序字段均为 `null`。
+`keyword` 使用官网商品搜索，`page` 从 1 开始，`page_size` 默认 20，范围为 1 至 100。`sort_metric` 只能使用当前账号所选且允许排序的指标。可同时指定 `sort_order` 为 `asc` 或 `desc`，默认降序。省略排序时优先用已选的全域消耗，其次用首个可排序的已选指标。没有适用指标时由平台决定顺序，两个排序字段均为 `null`。
 
-返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`marketing_goal`、`latest_available_date`、`start_date`、`end_date`、`timezone`、`page`、`page_size`、`total_count`、`has_more`、`sort_metric`、`sort_order`、`status`、`summary_metrics` 和 `products`。`status` 表示当前页是否有商品。每行包含十进制字符串 `product_id`、可空 `name` 和 `image_url`，以及当前账号的 `metrics`。汇总直接使用平台返回的 `summary_metrics`。无可读汇总时为 `null`。指标保留 `code`、`label`、`unit`、`value` 和 `value_text`。零值保留，缺失和占位显示为 `null`。
+返回 `platform`、`advertiser_id`、`shop_id`、`marketing_goal`、`latest_available_date`、`start_date`、`end_date`、`timezone`、`page`、`page_size`、`total_count`、`has_more`、`sort_metric`、`sort_order`、`status`、`summary_metrics` 和 `products`。`status` 表示当前页是否有商品。每行包含十进制字符串 `product_id`、可空 `name` 和 `image_url`，以及当前账号的 `metrics`。汇总直接使用平台返回的 `summary_metrics`。无可读汇总时为 `null`。指标保留 `code`、`label`、`unit`、`value` 和 `value_text`。零值保留，缺失和占位显示为 `null`。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993811","shop_id":"7601299999999999866",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993811","shop_id":"7601299999999999866",
   "marketing_goal":"product","latest_available_date":"2026-11-28","start_date":"2026-11-22","end_date":"2026-11-28",
   "timezone":"Asia/Shanghai","page":1,"page_size":20,"total_count":1,"has_more":false,"status":"results",
   "sort_metric":"stat_cost_for_overall_roi2","sort_order":"desc","summary_metrics":null,"products":[{
@@ -1848,17 +1723,17 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川全域投放商品详情概览
 
-`douyin_qianchuan_get_roi2_product_detail_overview` 的最小请求为 `{"product_id":"7601299999999999711"}`。使用商品分析列表返回的 `product_id` 和同一已登记千川广告账户。`tab_id`、`period` 和显式统计日期沿用商品列表的规则。`granularity` 可传 `total`、`day` 或 `hour`，默认 `day`。默认与统计区间之前相邻的等长区间对照。自定义对照时，`compare_start_date` 和 `compare_end_date` 成对传入。区间最长 180 个自然日，须完全早于统计期，起始日最早可选统计开始日前 360 天。 [商品详情前端实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
+`douyin_qianchuan_get_roi2_product_detail_overview` 的最小请求为 `{"product_id":"7601299999999999711"}`。使用商品分析列表返回的 `product_id` 和同一已登记千川广告账户。`period` 和显式统计日期沿用商品列表的规则。`granularity` 可传 `total`、`day` 或 `hour`，默认 `day`。默认与统计区间之前相邻的等长区间对照。自定义对照时，`compare_start_date` 和 `compare_end_date` 成对传入。区间最长 180 个自然日，须完全早于统计期，起始日最早可选统计开始日前 360 天。 [商品详情前端实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
 
 `material_type` 可传 `all`、`video`、`image` 或 `carousel`，默认 `all`，图文需要当前账户权限。`anchor_ids` 可传 1 至 100 个不重复的内部抖音号 ID，适用于全部、视频和图文。内部 ID 可通过 `douyin_qianchuan_list_roi2_product_anchors` 查找。全部素材按抖音号筛选时沿用官网口径排除商品卡。默认使用账号已选指标，也可用 `metric_codes` 指定 1 至 12 个不重复的可用指标原码。
 
-结果返回平台、标签、广告账户、店铺、商品 ID、投放类型、素材类型、账号筛选、粒度、北京时间的产出日、统计期和对照期。`totals` 使用平台汇总，缺少可读汇总时为 `null`。`points` 按时间升序排列，汇总模式返回空数组。分日时间为 `YYYY-MM-DD`，分时为 `YYYY-MM-DD HH:mm`。趋势按平台配置的源字段读取，输出保留所选指标原码。仅有汇总的指标出现在 `totals`。响应过大时可分批读取不同指标，每批使用同一完整统计期和对照期。单指标仍超过读取上限时返回 `PAGE_RESULT_TOO_LARGE`，可缩短统计期后重试。
+结果返回平台、广告账户、店铺、商品 ID、投放类型、素材类型、账号筛选、粒度、北京时间的产出日、统计期和对照期。`totals` 使用平台汇总，缺少可读汇总时为 `null`。`points` 按时间升序排列，汇总模式返回空数组。分日时间为 `YYYY-MM-DD`，分时为 `YYYY-MM-DD HH:mm`。趋势按平台配置的源字段读取，输出保留所选指标原码。仅有汇总的指标出现在 `totals`。响应过大时可分批读取不同指标，每批使用同一完整统计期和对照期。单指标仍超过读取上限时返回 `PAGE_RESULT_TOO_LARGE`，可缩短统计期后重试。
 
 每项指标提供 `code`、`label`、`unit`、`value`、`value_text` 和可空的 `comparison`。对照对象含对照 `value`、`value_text`、变化比率 `ratio` 和平台显示 `ratio_text`，保留平台零值。当统计期和对照期均无可读值时，`status` 为 `empty`。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993811","shop_id":"7601299999999999866",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993811","shop_id":"7601299999999999866",
   "marketing_goal":"product","product_id":"7601299999999999711","material_type":"all","anchor_ids":[],"granularity":"day",
   "latest_available_date":"2026-11-28","start_date":"2026-11-22","end_date":"2026-11-28",
   "compare_start_date":"2026-11-15","compare_end_date":"2026-11-21","timezone":"Asia/Shanghai","status":"results",
@@ -1871,13 +1746,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川商品分析带货抖音号
 
-`douyin_qianchuan_list_roi2_product_anchors` 的最小请求为 `{}`。使用已登记的商品分析标签和广告账户，可选 `tab_id`、商品列表的日期参数、抖音号名称 `keyword`、`page` 和 `page_size`。页码从 1 开始，默认每页 10 条，可传 1 至 100。官网按 `stat_cost_for_roi2` 降序查找该广告账户在所选周期内的带货抖音号。 [带货抖音号筛选实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
+`douyin_qianchuan_list_roi2_product_anchors` 的最小请求为 `{}`。使用已登记的广告账户及内部接口会话，可选 商品列表的日期参数、抖音号名称 `keyword`、`page` 和 `page_size`。页码从 1 开始，默认每页 10 条，可传 1 至 100。官网按 `stat_cost_for_roi2` 降序查找该广告账户在所选周期内的带货抖音号。 [带货抖音号筛选实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
 
-返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`marketing_goal`、统计日期、产出日、时区、页码、每页条数、`total_count`、`has_more`、`sort_metric`、`status` 和 `anchors`。每个账号含长数字字符串 `anchor_id`、可空 `display_id`、`name`、`avatar_url` 及数值授权类型数组 `auth_types`。在商品报表的 `anchor_ids` 中使用 `anchor_id`。`total_count` 和 `has_more` 采用官网分页口径。官网部分记录可能缺少可选的内部 ID，因此该页 `anchors` 数量可以少于分页条数。
+返回 `platform`、`advertiser_id`、`shop_id`、`marketing_goal`、统计日期、产出日、时区、页码、每页条数、`total_count`、`has_more`、`sort_metric`、`status` 和 `anchors`。每个账号含长数字字符串 `anchor_id`、可空 `display_id`、`name`、`avatar_url` 及数值授权类型数组 `auth_types`。在商品报表的 `anchor_ids` 中使用 `anchor_id`。`total_count` 和 `has_more` 采用官网分页口径。官网部分记录可能缺少可选的内部 ID，因此该页 `anchors` 数量可以少于分页条数。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993811","shop_id":"7601299999999999866",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993811","shop_id":"7601299999999999866",
   "marketing_goal":"product","latest_available_date":"2026-11-28","start_date":"2026-11-22","end_date":"2026-11-28",
   "timezone":"Asia/Shanghai","status":"results","page":1,"page_size":10,"total_count":1,"has_more":false,
   "sort_metric":"stat_cost_for_roi2","anchors":[{"anchor_id":"7601299999999999695","display_id":"demo-show",
@@ -1887,17 +1762,17 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川商品全域投放分组明细
 
-`douyin_qianchuan_list_roi2_product_detail_breakdown` 的最小请求为 `{"product_id":"7601299999999999721"}`。使用商品列表返回的商品 ID，与概览共用 `tab_id`、统计日期、`granularity`、素材类型和 `anchor_ids`。`group_by` 可传 `anchor`、`plan` 或 `material`。默认按抖音号分组，图片默认按计划分组。全部素材可按抖音号或计划查询，图片可按计划或素材查询，视频和有权限的图文可用三种分组。全部素材按抖音号分组，或按计划分组且指定抖音号时，沿用官网商品卡排除规则。 [商品详细数据实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
+`douyin_qianchuan_list_roi2_product_detail_breakdown` 的最小请求为 `{"product_id":"7601299999999999721"}`。使用商品列表返回的商品 ID，与概览共用 统计日期、`granularity`、素材类型和 `anchor_ids`。`group_by` 可传 `anchor`、`plan` 或 `material`。默认按抖音号分组，图片默认按计划分组。全部素材可按抖音号或计划查询，图片可按计划或素材查询，视频和有权限的图文可用三种分组。全部素材按抖音号分组，或按计划分组且指定抖音号时，沿用官网商品卡排除规则。 [商品详细数据实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/684.6d84924b60.js)
 
 `page` 默认 1，`page_size` 默认 20，可传 1 至 100。默认以平台可用的 `stat_cost_for_roi2` 降序，缺少该指标时由平台决定顺序。`sort_field` 可指定账号可排序的指标原码，素材分组也支持 `material_create_time_v2`。`sort_order` 可传 `asc` 或 `desc`。工具按官网报表定义返回该分组的可用指标。超出单次读取容量时可拆分页，通过各分段的计数和汇总核对当前页。单条分组记录仍超过读取上限时返回 `PAGE_RESULT_TOO_LARGE`，可缩短统计期后重试。
 
-结果含平台、标签、广告账户、店铺、商品 ID、投放类型、素材类型、内部抖音号筛选、统计日期、产出日、时区、`group_by`、`granularity`、`page`、`page_size`、`total_count`、`has_more`、`sort_field`、`sort_order`、`status`、可空平台 `summary_metrics` 和 `records`。每条记录含 `kind`、可空 `name`、`metrics`、`days`。抖音号记录另含可空的内部 `anchor_id`、`display_id` 和 `avatar_url`，计划记录含 `plan_id` 和可空的 `anchor_display_id`，素材记录含 `material_id`、可空的 `created_at_text` 和 `preview_url`。AIGC 动态素材的 `kind` 为 `aigc_dynamic`，`material_id` 为 `null`。视频和图文按计划分组时，同一计划可对应多个抖音展示号。需过滤抖音号时，可在目录中查找内部 ID。
+结果含平台、广告账户、店铺、商品 ID、投放类型、素材类型、内部抖音号筛选、统计日期、产出日、时区、`group_by`、`granularity`、`page`、`page_size`、`total_count`、`has_more`、`sort_field`、`sort_order`、`status`、可空平台 `summary_metrics` 和 `records`。每条记录含 `kind`、可空 `name`、`metrics`、`days`。抖音号记录另含可空的内部 `anchor_id`、`display_id` 和 `avatar_url`，计划记录含 `plan_id` 和可空的 `anchor_display_id`，素材记录含 `material_id`、可空的 `created_at_text` 和 `preview_url`。AIGC 动态素材的 `kind` 为 `aigc_dynamic`，`material_id` 为 `null`。视频和图文按计划分组时，同一计划可对应多个抖音展示号。需过滤抖音号时，可在目录中查找内部 ID。
 
 `days` 含北京时间 `date`、`metrics` 及 `hours`。分时记录含规范化 `time`、平台显示 `time_text` 和 `metrics`。汇总模式的 `days` 为空，分日模式的 `hours` 为空。指标含 `code`、`label`、`unit`、`value` 和 `value_text`。零值保留，占位和缺失显示为 `null`。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993811","shop_id":"7601299999999999866",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993811","shop_id":"7601299999999999866",
   "marketing_goal":"product","product_id":"7601299999999999721","material_type":"video","anchor_ids":[],"group_by":"plan",
   "granularity":"hour","latest_available_date":"2026-11-28","start_date":"2026-11-22","end_date":"2026-11-28",
   "timezone":"Asia/Shanghai","status":"results","page":1,"page_size":20,"total_count":1,"has_more":false,
@@ -1913,13 +1788,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 千川全域投放直播分析
 
-在项目管理的 Chrome 中打开千川新版「直播分析」，选好广告账户，再用 `login` 登记 `douyin_qianchuan`。两项工具共用登录和 Cookie，可用 `tab_id` 指定标签。两项均接受 `period`（默认 `last_7_days`，也可用 `today` 或 `yesterday`）或一对 `start_date` 和 `end_date`。默认以直播报表自己的最新产出日结束。平台未返回产出日时，默认以昨天为截止日，`latest_available_date` 为 `null`。也可按直播列表的日期规则，指定截至今天的最近 90 个自然日内的任一连续区间，单次最长 7 个自然日。日期均按北京时间计算。`page` 默认 1，`page_size` 默认 10，可传 1 至 100。 [新版直播分析](https://qianchuan.jinritemai.com/dataV3/roi2-live-analysis) · [账号选择和场次表格实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
+在项目管理的 Chrome 中打开千川新版「直播分析」，选好广告账户，再用 `login` 登记 `douyin_qianchuan`。两项工具共用登录和 Cookie，两项均接受 `period`（默认 `last_7_days`，也可用 `today` 或 `yesterday`）或一对 `start_date` 和 `end_date`。默认以直播报表自己的最新产出日结束。平台未返回产出日时，默认以昨天为截止日，`latest_available_date` 为 `null`。也可按直播列表的日期规则，指定截至今天的最近 90 个自然日内的任一连续区间，单次最长 7 个自然日。日期均按北京时间计算。`page` 默认 1，`page_size` 默认 10，可传 1 至 100。 [新版直播分析](https://qianchuan.jinritemai.com/dataV3/roi2-live-analysis) · [账号选择和场次表格实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
 
 `douyin_qianchuan_list_roi2_live_anchors` 的最小请求为 `{}`，可传 `keyword` 搜索官网抖音账号名称。平台按 `stat_cost_for_roi2` 降序返回。`anchors` 每行含内部 `anchor_id`、可空的展示号 `display_id`、可空 `name`、可空 `avatar_url` 和 `auth_types`（平台授权类型数值数组）。目录记录可作为场次查询的输入。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993551","shop_id":"7601299999999999551",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993551","shop_id":"7601299999999999551",
   "marketing_goal":"live","latest_available_date":"2026-11-28","start_date":"2026-11-22","end_date":"2026-11-28",
   "timezone":"Asia/Shanghai","status":"results","page":1,"page_size":10,"total_count":1,"has_more":false,
   "sort_metric":"stat_cost_for_roi2","anchors":[{"anchor_id":"7601299999999999695","display_id":"example-show","name":"示例主播",
@@ -1929,11 +1804,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 `douyin_qianchuan_list_roi2_live_sessions` 的最小请求为 `{"anchor_id":"7601299999999999695"}`。使用目录的内部 ID 查询该抖音号的已结束场次。平台缺省按 `room_start_time` 降序排列。可用 `sort_metric` 指定 `room_start_time` 或账号已选且可排序的指标原码，同时可用 `sort_order` 指定 `asc` 或 `desc`。
 
-两项都返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`marketing_goal`、`latest_available_date`、`start_date`、`end_date`、`timezone`、`status`、`page`、`page_size`、`total_count`、`has_more` 和 `sort_metric`。`status` 表示当前页有无记录。场次结果另含筛选用的 `anchor_id`、`sort_order`、可空的 `summary_metrics` 和 `sessions`。每场含字符串 `room_id`、可空 `name`、`anchor_display_id`、`started_at_text`、`ended_at_text`、`room_status_code`、`cover_url` 和 `metrics`。时间文本保留平台显示格式，场次可跨午夜。`summary_metrics` 取平台汇总。指标保留 `code`、`label`、`unit`、`value`、`value_text`，零值保留，缺失和占位值为 `null`。
+两项都返回 `platform`、`advertiser_id`、`shop_id`、`marketing_goal`、`latest_available_date`、`start_date`、`end_date`、`timezone`、`status`、`page`、`page_size`、`total_count`、`has_more` 和 `sort_metric`。`status` 表示当前页有无记录。场次结果另含筛选用的 `anchor_id`、`sort_order`、可空的 `summary_metrics` 和 `sessions`。每场含字符串 `room_id`、可空 `name`、`anchor_display_id`、`started_at_text`、`ended_at_text`、`room_status_code`、`cover_url` 和 `metrics`。时间文本保留平台显示格式，场次可跨午夜。`summary_metrics` 取平台汇总。指标保留 `code`、`label`、`unit`、`value`、`value_text`，零值保留，缺失和占位值为 `null`。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993551","shop_id":"7601299999999999551",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993551","shop_id":"7601299999999999551",
   "marketing_goal":"live","latest_available_date":"2026-11-28","start_date":"2026-11-22","end_date":"2026-11-28",
   "timezone":"Asia/Shanghai","status":"results","page":1,"page_size":10,"total_count":1,"has_more":false,
   "anchor_id":"7601299999999999695","sort_metric":"room_start_time","sort_order":"desc","summary_metrics":null,
@@ -1945,13 +1820,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 #### 千川正在直播场次
 
-`douyin_qianchuan_list_roi2_current_live_sessions` 的最小请求为 `{}`，可传 `tab_id` 指定已登记的新版直播分析标签。工具查询当前广告账户正在直播的场次，使用北京时间当天零点至查询时刻的窗口，按开播时间升序读取平台卡片的前 200 条。跨午夜仍在直播的场次可出现在结果中。 [千川正在直播卡片实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
+`douyin_qianchuan_list_roi2_current_live_sessions` 的最小请求为 `{}`，工具查询当前广告账户正在直播的场次，使用北京时间当天零点至查询时刻的窗口，按开播时间升序读取平台卡片的前 200 条。跨午夜仍在直播的场次可出现在结果中。 [千川正在直播卡片实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
 
-返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`marketing_goal`、`timezone`、`as_of`、`status`、`total_count`、`truncated` 和 `sessions`。`as_of` 是北京时间快照，格式为 `YYYY-MM-DD HH:mm:ss`。平台未提供总数时，`total_count` 为 `null`。返回满 200 条且平台未提供总数时，`truncated` 为 `null`。`sessions` 每行含字符串 `room_id` 和可空的 `name`、`anchor_display_id`、`started_at_text`、`cover_url`、`duration_minutes`。`anchor_display_id` 保留平台展示号。`started_at_text` 优先使用平台文案，仅有时间戳时转为北京时间。时长按快照时刻和可读开播时间计算，取整且最小为 1 分钟，开播时间不可读时为 `null`。`status` 表示有无正在直播的场次。
+返回 `platform`、`advertiser_id`、`shop_id`、`marketing_goal`、`timezone`、`as_of`、`status`、`total_count`、`truncated` 和 `sessions`。`as_of` 是北京时间快照，格式为 `YYYY-MM-DD HH:mm:ss`。平台未提供总数时，`total_count` 为 `null`。返回满 200 条且平台未提供总数时，`truncated` 为 `null`。`sessions` 每行含字符串 `room_id` 和可空的 `name`、`anchor_display_id`、`started_at_text`、`cover_url`、`duration_minutes`。`anchor_display_id` 保留平台展示号。`started_at_text` 优先使用平台文案，仅有时间戳时转为北京时间。时长按快照时刻和可读开播时间计算，取整且最小为 1 分钟，开播时间不可读时为 `null`。`status` 表示有无正在直播的场次。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993611","shop_id":"7601299999999999511",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993611","shop_id":"7601299999999999511",
   "marketing_goal":"live","timezone":"Asia/Shanghai","as_of":"2026-11-28 09:15:00","status":"results",
   "total_count":1,"truncated":false,"sessions":[{"room_id":"7501299999999999731","name":"示例直播间",
     "anchor_display_id":"example-show","started_at_text":"2026-11-28 09:00:00","cover_url":null,"duration_minutes":15}]
@@ -1960,13 +1835,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 #### 千川直播核心数据与趋势
 
-`douyin_qianchuan_get_roi2_live_core` 和 `douyin_qianchuan_get_roi2_live_core_trend` 共用已登记的新版直播分析页。两项的最小请求都是 `{"anchor_id":"7601299999999999695"}`，其中 `anchor_id` 来自抖音号目录。可选 `tab_id`、`period`（`last_7_days` 或 `yesterday`）或一对 `start_date` 和 `end_date`。默认以直播报表最新产出日结束，平台无产出日时回退到昨天。显式日期须在截至该日的最近 90 个自然日内，单次最长 7 个自然日。默认使用当前广告账户已选指标，可传 `metric_codes` 指定 1 至 12 个不重复的账号可用指标原码，返回顺序与传入顺序一致。 [千川核心数据和趋势实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
+`douyin_qianchuan_get_roi2_live_core` 和 `douyin_qianchuan_get_roi2_live_core_trend` 共用已登记的新版直播分析页。两项的最小请求都是 `{"anchor_id":"7601299999999999695"}`，其中 `anchor_id` 来自抖音号目录。可选 `period`（`last_7_days` 或 `yesterday`）或一对 `start_date` 和 `end_date`。默认以直播报表最新产出日结束，平台无产出日时回退到昨天。显式日期须在截至该日的最近 90 个自然日内，单次最长 7 个自然日。默认使用当前广告账户已选指标，可传 `metric_codes` 指定 1 至 12 个不重复的账号可用指标原码，返回顺序与传入顺序一致。 [千川核心数据和趋势实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
 
-两项都返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`anchor_id`、`marketing_goal`、`latest_available_date`、`start_date`、`end_date`、`timezone` 和 `status`。日期及趋势时间均使用北京时间。核心汇总额外返回 `compare_start_date`、`compare_end_date` 和 `totals`，对照区间是紧邻本期之前的等长区间，沿用平台 `room_type=roi2` 口径。指标包含 `code`、`label`、`unit`、`value`、`value_text` 和可空的 `comparison`。`comparison` 保留平台的上期 `value`、`value_text` 和变化率 `ratio`、`ratio_text`。有数值或可读指标时 `status` 为 `results`，无核心汇总时为 `empty` 且 `totals` 为 `null`。
+两项都返回 `platform`、`advertiser_id`、`shop_id`、`anchor_id`、`marketing_goal`、`latest_available_date`、`start_date`、`end_date`、`timezone` 和 `status`。日期及趋势时间均使用北京时间。核心汇总额外返回 `compare_start_date`、`compare_end_date` 和 `totals`，对照区间是紧邻本期之前的等长区间，沿用平台 `room_type=roi2` 口径。指标包含 `code`、`label`、`unit`、`value`、`value_text` 和可空的 `comparison`。`comparison` 保留平台的上期 `value`、`value_text` 和变化率 `ratio`、`ratio_text`。有数值或可读指标时 `status` 为 `results`，无核心汇总时为 `empty` 且 `totals` 为 `null`。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993551","shop_id":"7601299999999999551",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993551","shop_id":"7601299999999999551",
   "marketing_goal":"live","anchor_id":"7601299999999999695","latest_available_date":"2026-11-28",
   "start_date":"2026-11-26","end_date":"2026-11-28","timezone":"Asia/Shanghai","status":"results",
   "compare_start_date":"2026-11-23","compare_end_date":"2026-11-25","totals":[{
@@ -1980,7 +1855,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993551","shop_id":"7601299999999999551",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993551","shop_id":"7601299999999999551",
   "marketing_goal":"live","anchor_id":"7601299999999999695","latest_available_date":"2026-11-28",
   "start_date":"2026-11-26","end_date":"2026-11-28","timezone":"Asia/Shanghai","status":"results","granularity":"five_minute",
   "metric_mapping":[{"code":"stat_cost_for_roi2","source_code":"spend_5m"}],
@@ -1990,13 +1865,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 #### 千川直播流量承接
 
-`douyin_qianchuan_get_roi2_live_funnel` 的最小请求为 `{"anchor_id":"7601299999999999695"}`，使用直播账号目录返回的内部抖音号 ID。沿用已登记的新版直播分析页和核心数据的 `tab_id`、`period` 及自定义日期规则。漏斗阶段、顺序及连接关系取自千川漏斗模块的分组配置。有效配置中没有漏斗阶段时返回 `empty`。 [千川流量承接页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
+`douyin_qianchuan_get_roi2_live_funnel` 的最小请求为 `{"anchor_id":"7601299999999999695"}`，使用直播账号目录返回的内部抖音号 ID。沿用已登记的新版直播分析页和核心数据的 `period` 及自定义日期规则。漏斗阶段、顺序及连接关系取自千川漏斗模块的分组配置。有效配置中没有漏斗阶段时返回 `empty`。 [千川流量承接页面实现](https://lf3-ad-platform.byteadverts.com/obj/ad-platform/ecom/fe/qc_data/static/js/async/611.6b9d68f51f.js)
 
-返回 `platform`、`tab_id`、`advertiser_id`、`shop_id`、`anchor_id`、`marketing_goal`、`latest_available_date`、`start_date`、`end_date`、`timezone`、`status`、`stats_source`、`stage_metrics` 和 `conversion_rates`。`stats_source` 标明统计指标来自平台首行（`row`）还是汇总（`totals`），无统计来源时为 `null`。`stage_metrics` 保留阶段顺序，每项含 `code`、`label`、`unit`、`value` 和 `value_text`。`conversion_rates` 只包含能连接到更后阶段的指标，额外给出 `from_code`、`to_code` 及 `value_source`。优先使用平台数值，标为 `platform`。缺少数值时，可用两个阶段的原始数字除得转化率，标为 `derived`，`value` 用小数表示。无法推算时保留平台可读文案并标为 `platform`，数值为 `null`。分母为零或阶段值缺失时，工具无法推算。实际零值保留，缺失和占位为 `null`。`status` 表示有无可读的阶段指标或转化率。
+返回 `platform`、`advertiser_id`、`shop_id`、`anchor_id`、`marketing_goal`、`latest_available_date`、`start_date`、`end_date`、`timezone`、`status`、`stats_source`、`stage_metrics` 和 `conversion_rates`。`stats_source` 标明统计指标来自平台首行（`row`）还是汇总（`totals`），无统计来源时为 `null`。`stage_metrics` 保留阶段顺序，每项含 `code`、`label`、`unit`、`value` 和 `value_text`。`conversion_rates` 只包含能连接到更后阶段的指标，额外给出 `from_code`、`to_code` 及 `value_source`。优先使用平台数值，标为 `platform`。缺少数值时，可用两个阶段的原始数字除得转化率，标为 `derived`，`value` 用小数表示。无法推算时保留平台可读文案并标为 `platform`，数值为 `null`。分母为零或阶段值缺失时，工具无法推算。实际零值保留，缺失和占位为 `null`。`status` 表示有无可读的阶段指标或转化率。
 
 ```json
 {
-  "platform":"douyin_qianchuan","tab_id":"tab","advertiser_id":"9007199254740993663","shop_id":"7601299999999999432",
+  "platform":"douyin_qianchuan","advertiser_id":"9007199254740993663","shop_id":"7601299999999999432",
   "marketing_goal":"live","anchor_id":"7601299999999999695","latest_available_date":"2026-11-28",
   "start_date":"2026-11-22","end_date":"2026-11-28","timezone":"Asia/Shanghai","status":"results","stats_source":"row",
   "stage_metrics":[{"code":"exposure","label":"曝光人数","unit":null,"value":100,"value_text":"100"},
@@ -2008,20 +1883,22 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ## 天猫品牌数据银行
 
-在项目管理的 Chrome 中打开数据银行，选择有权限的品牌，并用 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_databank","platforms":["taobao_databank"]}` 登记。登记时核对页面淘宝会话与后台账号，并在共用 Cookie 快照里保存当前品牌及生效的目录和资产请求 Cookie。切换品牌后，在该品牌页面重新登记。历史登记记录首次使用新工具时需要重新登记。各工具的最小请求按下文契约，可传 `tab_id` 指定标签。品牌 ID 由已登记会话提供。 [数据银行入口](https://databank.tmall.com/welcome)
+> 已移除的当前页入口：`taobao_databank_read_current_report`、`taobao_databank_read_current_consumer_assets`。这些入口及其旧示例不再可调用；本节其他业务接口仍保留。
 
-`taobao_databank_read_current_report` 的最小请求为 `{}`，可传 `tab_id`、`report_title` 和 `max_rows`。读取标题为「消费者资产」的当前表格，返回通用报表字段，以及登记会话的 `brand_id`。报表本身须明确对应所选品牌，缺少归属证据返回 `unrecognized`，品牌冲突返回 `IDENTITY_MISMATCH`。消费者资产卡片使用下文专用工具读取。
+在项目管理的 Chrome 中打开数据银行，选择有权限的品牌，并用 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_databank","platforms":["taobao_databank"]}` 登记。登记时通过原生身份接口核对淘宝会话、后台账号及品牌，在共用会话存储中保存身份。业务工具自动建立内部接口会话。切换品牌后重新登记。身份核验和目录权限分别判断。各工具的最小请求按下文契约，品牌 ID 由已登记会话提供。 [数据银行入口](https://databank.tmall.com/welcome)
+
+`taobao_databank_read_current_report` 的最小请求为 `{}`、`report_title` 和 `max_rows`。读取标题为「消费者资产」的当前表格，返回通用报表字段，以及登记会话的 `brand_id`。报表本身须明确对应所选品牌，缺少归属证据返回 `unrecognized`，品牌冲突返回 `IDENTITY_MISMATCH`。消费者资产卡片使用下文专用工具读取。
 
 ```json
-{"platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","store_id":null,"brand_id":"9007199254740995",
+{"platform":"taobao_databank","account_id":"品牌账号","store_id":null,"brand_id":"9007199254740995",
  "report_title":"消费者资产","status":"results","columns":["消费者人数"],"rows":[["2,345"]],"truncated":false,"pagination":null}
 ```
 
-`taobao_databank_list_brands` 读取当前账号的品牌切换目录。顶层返回固定 `platform`、`tab_id`、`account_id` 和选中的 `brand_id`。数组 `brands` 保持页面目录顺序，每项包含十进制字符串 `brand_id`、可空字符串 `brand_name` 和可空整数 `status_code`。前端将状态码 1 显示为禁用，其他值保留平台原码。目录缺少所选品牌时返回 `IDENTITY_MISMATCH`，所选品牌已禁用时返回 `PERMISSION_DENIED`。切换品牌在浏览器中操作。 [公开前端的品牌目录实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/main.js)
+`taobao_databank_list_brands` 读取当前账号的品牌切换目录。顶层返回固定 `platform`、`account_id` 和选中的 `brand_id`。数组 `brands` 保持页面目录顺序，每项包含十进制字符串 `brand_id`、可空字符串 `brand_name` 和可空整数 `status_code`。前端将状态码 1 显示为禁用，其他值保留平台原码。目录缺少所选品牌时返回 `IDENTITY_MISMATCH`，所选品牌已禁用时返回 `PERMISSION_DENIED`。切换品牌在浏览器中操作。 [公开前端的品牌目录实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/main.js)
 
 ```json
 {
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
+  "platform":"taobao_databank","account_id":"品牌账号","brand_id":"9007199254740995",
   "brands":[{"brand_id":"9007199254740995","brand_name":"红伞","status_code":0},
     {"brand_id":"9007199254740997","brand_name":"蓝伞","status_code":1}]
 }
@@ -2031,548 +1908,26 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
+  "platform":"taobao_databank","account_id":"品牌账号","brand_id":"9007199254740995",
   "status":"results","selected_date":"2026-11-14","consumer_assets":2345,
   "awareness":0,"interest":"1.2万","purchase":null,"loyalty":null
 }
 ```
 
-受控 Chrome 已核对目录请求、品牌及路径 Cookie 归属、品牌切换中止、页面权限和登录过期、卡片零值、缩写与隐藏数据。原生权限限制页和已过期的分组返回 `PERMISSION_DENIED`。当此类标签处于前台且省略 `tab_id`，工具会返回该标签的权限状态。公开前端对无值卡片也会显示占位符，卡片均为占位符时返回 `unrecognized`。真实账号需核对可见品牌、禁用状态、登录会话信号、卡片数量与实际统计日，并记录无品牌权限和无数据时的页面表现。
-
-### 消费者资产日趋势
-
-`taobao_databank_read_current_consumer_asset_trend` 在「消费者资产分析」页读取已渲染日趋势图的整个数据序列。选日由浏览器页面完成。即使日期控件已更新，输出仍以图表各点自带的 `thedate` 为准。日趋势和预测指标的 60 天移动平均线取自该图表。周 K 或月 K 覆盖日图时返回 `unrecognized`，可在页面切回「每天趋势」后读取。浏览器会话继续校验账号、品牌和生效的 Cookie。 [资产趋势前端实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js)
-
-结果包含固定 `platform` 和字符串 `tab_id`、`account_id`、`brand_id`。 `status` 为 `results`（有可读日期）、`empty`（当前图表的数据序列为空）或 `unrecognized`（图表暂不可读或结构变化）。 `points` 按日期升序，`start_date` 和 `end_date` 对应返回序列的首末日。空序列的日期边界均为 `null`。缺失的日期保持缺失。重复或无效日期返回 `PAGE_READ_FAILED`，超过 4096 点返回 `PAGE_RESULT_TOO_LARGE`。
-
-| 每日出参 | 含义及单位 |
-|---|---|
-| `date` | 图表点的统计日，格式为 `YYYY-MM-DD` |
-| `consumer_assets` | 消费者资产人数，非负安全整数 |
-| `predicted_consumer_value` | 消费者价值预测，保留平台原始数值，同名卡片以元展示 |
-| `asset_benchmark_rate` | 消费者资产对标指标的原始比例，`0.035` 对应图表中的 3.5% |
-| `week_over_week_growth_rate` | 消费者资产增长率（较上周同期）的原始比例，支持负数 |
-| `unpurchased_to_purchased_ratio` | 未购与已购人数比，倍数 |
-| `weekly_relationship_deepening_rate` | 关系周加深率的原始比例 |
-| `predicted_value_moving_average_60_days` | 消费者价值预测图例下的 60 天移动平均线原值 |
-
-各指标为数值或 `null`。平台未提供、脱敏、占位或无法识别的指标为 `null`。工具保留零值和平台已给出的浮点精度。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
-  "status":"results","start_date":"2026-11-14","end_date":"2026-11-14",
-  "points":[{"date":"2026-11-14","consumer_assets":0,"predicted_consumer_value":2.55,
-    "asset_benchmark_rate":0.035,"week_over_week_growth_rate":-0.05,"unpurchased_to_purchased_ratio":3.5,
-    "weekly_relationship_deepening_rate":0.003,"predicted_value_moving_average_60_days":0}]
-}
-```
-
-授权账号统一验收应核对图表布局、切换日期前后的日期范围、当前品牌、图例单位、早期数据缺口和 60 天平均线口径。受控 Chrome 样本覆盖切换日期时旧图的实际统计日、空序列、重复日期、指标脱敏和品牌隔离。
-
-### 消费者价值预测周 K 和月 K
-
-`taobao_databank_read_current_consumer_value_kline` 读取「消费者资产分析」中「消费者价值预测」图的周 K 或月 K。在浏览器切到相应图表后调用。工具在已登记标签通过官网同源只读请求核对选中的日期和周期，返回与该响应一致、仍显示在图表上的数据。模式或日期在读取时改变、旧图表和响应不一致、加载或图表报错时返回 `unrecognized`。 [周 K 和月 K 前端实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js)
-
-结果包含固定 `platform` 和字符串 `tab_id`、`account_id`、`brand_id`。 `granularity` 为 `week`、`month` 或 `null`。可核对的序列返回 `status: "results"`，周期已确认而没有图表点时返回 `empty`，图表不可读时返回 `unrecognized` 且 `granularity` 为 `null`。顶层 `start_date` 和 `end_date` 取各点覆盖期的最早起日和最晚止日。 `points` 按 `chart_date` 升序。空序列的日期边界为 `null`。
-
-| 每个图表点 | 含义 |
-|---|---|
-| `chart_date` | 轴上标注日期，取平台 `thedate` |
-| `start_date`、`end_date` | 平台给出的周期起止日，允许部分周或月，日期均为 `YYYY-MM-DD` |
-| `opening_value`、`closing_value` | 周期首日和末日的消费者价值预测 |
-| `low_value`、`high_value` | 周期内的最低和最高预测值 |
-| `predicted_value_moving_average_60_days` | 图表同点的 60 天移动平均线 |
-
-预测值保留平台非负原始数值和零值，缺失、占位或脱敏为 `null`。无效日期、逆序周期或重复轴标签返回 `PAGE_READ_FAILED`。图表源序列超过 4096 行返回 `PAGE_RESULT_TOO_LARGE`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
-  "granularity":"week","status":"results","start_date":"2026-11-04","end_date":"2026-11-08",
-  "points":[{"chart_date":"2026-11-09","start_date":"2026-11-04","end_date":"2026-11-08",
-    "opening_value":0,"closing_value":4,"low_value":0,"high_value":5,"predicted_value_moving_average_60_days":0}]
-}
-```
-
-受控 Chrome 核对了周 K、月 K、模式与日期切换、同源响应核对、周期边界、指标脱敏、空序列和商家身份隔离。授权账号验收应核对周期起止日、部分周期、预测值单位、平台展示精度和移动平均线口径。
-
-### 二级类目消费者资产
-
-`taobao_databank_read_current_category_assets` 读取「消费者资产分析」中的「各二级类目消费者资产详情」。在浏览器选择统计日，输入类目关键词后提交搜索。工具以浏览器记录的该统计日最近一次官网类目查询作为核对候选，缺少记录时默认核对全量查询。也可通过 `category_search` 指定本次核对用的有效 Unicode 搜索词，最多 240 字符，空字符串表示全量。工具在已登记标签通过同源只读请求逐行核对类目、完整路径和显示文本，再按表格顺序返回结果，包括「查看更多」可展开的行。还可传 `tab_id`、整数 `page`（1 至 4096，默认 1）和整数 `page_size`（1 至 200，默认 50）。 [二级类目报表前端实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js)
-
-返回固定 `platform` 和字符串 `tab_id`、`account_id`、`brand_id`，以及本次 `page` 和 `page_size`。`report_date` 为已核对的 `YYYY-MM-DD` 日期，`verified_category_search` 记录本次同源核对请求使用、且查询结果与已加载表格一致的搜索词，空字符串表示核对了全量类目。 `total_count` 为当前结果在浏览器中已加载的行数，`has_more` 表示工具是否还有下一页。 `results` 有行，`empty` 表示已核对的请求页为空，`unrecognized` 涵盖加载、筛选与数据不同步或无法识别的表格。在 `unrecognized` 时，日期、核对用搜索词、总数和续页状态均为 `null`，`rows` 为空。
-
-| 每行出参 | 含义 |
-|---|---|
-| `category_id` | 二级类目编号，十进制字符串 |
-| `category_path` | 平台给出的完整类目路径 |
-| `consumer_assets` | 平台展示的消费者资产人数，数值按页面规则取整，带万或亿的缩写保留原文 |
-| `week_over_week_growth_rate` | 较上周同期增长率，返回带符号比例，`-0.05` 表示下降 5% |
-| `unpurchased_to_purchased_ratio` | 未购与已购人数比，沿用页面数值的两位小数精度 |
-| `weekly_relationship_deepening_rate` | 关系周加深率，返回比例 |
-
-每行字段缺失、占位或脱敏时返回 `null`。平台显示为占位符的零值沿用缺值语义，明确展示的 0% 保留为零。表格已展示的两个百分比指标以页面精度转换。类目消费者价值预测在平台页面显示「敬请期待」。无效或重复类目编号返回 `PAGE_READ_FAILED`，超过 4096 行返回 `PAGE_RESULT_TOO_LARGE`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
-  "status":"results","report_date":"2026-11-18","verified_category_search":"雨伞","page":1,"page_size":50,
-  "total_count":1,"has_more":false,
-  "rows":[{"category_id":"9007199254740999","category_path":"家居 -> 雨伞","consumer_assets":2345,
-    "week_over_week_growth_rate":-0.05,"unpurchased_to_purchased_ratio":3.57,"weekly_relationship_deepening_rate":0.0045}]
-}
-```
-
-授权账号验收应核对品牌权限、统计日、类目完整路径、搜索后顺序、已加载总数和显示精度，并记录无权限或无结果的页面状态。
-
-### 二级类目资产详情与对标
-
-`taobao_databank_read_current_category_asset_detail` 读取资产表中当前展开的一个类目。先在浏览器展开「详情」，再选择要取数的趋势指标。工具可传 `tab_id` 和可选的十进制字符串 `category_id`。传入的编号须与展开行一致。读取在已登记标签核对所属类目、页面统计日、当前指标，以及同源响应中的概况与所选趋势。 [类目详情请求](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js) · [图表和对标定义](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/2876.js)
-
-结果包含固定 `platform`、字符串 `tab_id`、`account_id`、`brand_id` 和可空的 `category_id`、`category_path`、`report_date`。 `benchmark_scope` 为 `same_industry_top5_average`，对应官网标注的「同行业 TOP5 品牌平均」。 `overview` 的每项包含 `metric`、`own_value`、`benchmark_value`。可见的概况指标为消费者周增长率 `week_over_week_growth_rate`、潜客与顾客比 `unpurchased_to_purchased_ratio`、关系周加深率 `weekly_relationship_deepening_rate`。页面的消费者价值预测概况显示「敬请期待」。
-
-`trend` 包含当前 `metric`、自有品牌与对标的图例状态 `own_visible` 和 `benchmark_visible`、点序列的 `start_date`、`end_date` 和按统计日升序的 `points`。每点包含 `date`、`own_value`、`benchmark_value`。趋势另支持页面选中的消费者价值预测 `predicted_consumer_value`。该指标有自有品牌数据时只展示自有序列，双方均为占位时图表为空。普通趋势在双方均有值时，从两侧首次出现有效值的较早位置开始读取。有任一侧全为占位时保留完整日期窗口。日期为 `YYYY-MM-DD`。比率以小数表示，潜客顾客比为倍数，价值预测保留页面取整后的数值。图例关闭的序列，以及缺失、占位和脱敏值均为 `null`。
-
-`results` 表示有可核对的概况项或趋势点，`empty` 表示已核对的详情为空。 `unrecognized` 涵盖类目尚未展开、页面加载中、当前指标、日期或图例状态发生变化，以及图表与同源数据无法核对，返回 `overview: []` 和 `trend: null`。已核对的趋势点出现重复日期或无效日历日期时返回 `PAGE_READ_FAILED`，超过 4096 个源条目返回 `PAGE_RESULT_TOO_LARGE`。会话失效和权限不足分别返回 `AUTH_EXPIRED` 和 `PERMISSION_DENIED`。平台 JSON 返回 `errCode: 302` 且未说明原因时返回 `AUTH_UNVERIFIED`，HTTP 重定向返回 `unrecognized`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
-  "status":"results","report_date":"2026-11-18","category_id":"9007199254740999","category_path":"家居 -> 雨伞",
-  "benchmark_scope":"same_industry_top5_average",
-  "overview":[{"metric":"week_over_week_growth_rate","own_value":-0.05,"benchmark_value":0.03},
-    {"metric":"unpurchased_to_purchased_ratio","own_value":3.57,"benchmark_value":4.85},
-    {"metric":"weekly_relationship_deepening_rate","own_value":null,"benchmark_value":0.0045}],
-  "trend":{"metric":"weekly_relationship_deepening_rate","own_visible":true,"benchmark_visible":true,"start_date":"2026-11-18",
-    "end_date":"2026-11-18","points":[{"date":"2026-11-18","own_value":null,"benchmark_value":0.0045}]}
-}
-```
-
-统一验收需核对展开类目与日期、对标口径、趋势指标与图例切换、预测可见性和缺值表现。
-
-### 二级类目资产规模和活跃消费者重合度
-
-`taobao_databank_read_current_category_asset_volumes` 读取「各二级类目消费者资产」矩形图，返回当前品牌各二级类目已加载的资产规模。 `taobao_databank_read_current_category_consumer_overlap` 读取右侧图表，返回各类目与当前所选二级类目的活跃消费者重合度。分子为两类目重合的消费者人数，分母为所选类目的活跃消费者人数。两项都在已登记浏览器标签内核对页面的 `thedate` 和各自的固定同源只读响应。重合度选择取自右侧报表，通过唯一类目名称和同日资产矩形图核对编号。 [官方前端与指标说明](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js)
-
-两项最小输入均为 `{}`。可指定 `tab_id`、整数 `page`（1 至 4096，默认 1）和整数 `page_size`（1 至 200，默认 50）。重合度还可传 `category_id`，值须为匹配当前选择的十进制字符串。先在浏览器点矩形切换类目，工具按图表顺序分页。
-
-返回 `platform`、`tab_id`、`account_id`、`brand_id`、已核对的 `report_date`（`YYYY-MM-DD`）、`page`、`page_size`、已加载的 `total_count` 和是否有下一页 `has_more`。资产规模每行返回十进制字符串 `category_id`、`category_path` 和 `consumer_assets`。人数按页面格式取整，含万或亿的数值保留显示文本。重合度返回 `selected_category_id`、`selected_category_path`，以及固定为 `selected_category_active_consumers` 的 `overlap_basis`。各行包含 `category_path` 和按页面两位百分数精度换算的比例 `overlap_rate`，如 `0.1567` 表示 15.67%。占位、越界的原始比例和脱敏字段为 `null`，已核对的零值保留。浏览器若无法读取 JSON 数字原文，无法区分精确边界与舍入值时返回 `null`。
-
-`results` 表示当前分页有行，`empty` 表示已核对的图表、重合度或请求页为空。品牌只有一个二级类目且无重合数据时，返回该选中类目和空行。无类目时选中类目信息为 `null`。日期或选择切换、名称对应多个类目、图表与同源响应不一致及加载中返回 `unrecognized`，日期、总数、续页及选中类目为 `null`，`rows` 为空。超出 4096 个源条目返回 `PAGE_RESULT_TOO_LARGE`。平台明确报告的会话失效、权限不足或安全验证分别返回 `AUTH_EXPIRED`、`PERMISSION_DENIED` 或 `PLATFORM_VERIFICATION`。平台 JSON 错误码为 `302` 且未说明原因时返回 `AUTH_UNVERIFIED`。
-
-资产规模响应示例
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
-  "status":"results","report_date":"2026-11-18","page":1,"page_size":50,"total_count":2,"has_more":false,
-  "rows":[{"category_id":"9007199254740999","category_path":"家居 -> 雨伞","consumer_assets":2345},
-    {"category_id":"72","category_path":"办公 -> 文具","consumer_assets":0}]
-}
-```
-
-重合度响应示例
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
-  "status":"results","report_date":"2026-11-18","page":1,"page_size":50,"total_count":1,"has_more":false,
-  "selected_category_id":"9007199254740999","selected_category_path":"家居 -> 雨伞",
-  "overlap_basis":"selected_category_active_consumers",
-  "rows":[{"category_path":"办公 -> 文具","overlap_rate":0.1567}]
-}
-```
-
-授权账号验收应核对矩形图人数及单位、默认和手动选择的类目、重合度分母和精度、权限不足及单类目空态。
-
-### 品牌增长机会发现
-
-`taobao_databank_read_current_opportunity_audiences` 读取消费者资产分析中「品牌增长机会发现」。最小入参为 `{}`，可传 `tab_id`。在浏览器选定统计日后调用。工具沿用 `login`，以当前标签的品牌和统计日同源核对卡片与报表响应。相应请求为 `GET /api/paasapi`，查询路径固定为 `/api/v1/brand/chance/customer`，`ds` 为页面选中的日期。商家快照包含该路径的 Cookie。旧快照若缺少该路径独有的 Cookie，会要求重新登记当前标签。 [官方卡片与报表实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js)
-
-出参包含 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`report_date`（`YYYY-MM-DD`）和 `groups`。每组包含 `group`、`count_state`、`consumer_count` 和 `segments`。人数以人计，按网页显示精度返回，单位缩写及高潜人群的 `100,000,000+` 保留显示形式。
-
-| `group` | 细分 `segment` |
-|---|---|
-| 高潜机会人群 `high_potential` | 无细分 |
-| 内容机会人群 `content` | `content_engagement_30_days` 近30天有过种草行为，`content_purchase_365_days` 近1年有过种草成交行为 |
-| 品牌流失的购买与忠诚人群 `lapsed_purchase_loyalty` | `industry_purchase_365_days` 近1年在行业内有过购买，`industry_active_unpurchased_30_days` 近30天在行业内活跃未购 |
-
-组别 `count_state` 为 `available`、`below_threshold`、`calculating` 或 `unavailable`。网页显示「人数不足2000」时返回 `below_threshold`，本组和对应细分人数均为 `null`。每个细分返回 `segment`、轮播百分数转换的 `share` 和对应悬浮提示的 `consumer_count`。细分比例采用页面精度，`0.1567` 表示 15.67%。只有组人数可读且能核对该轮播项原生提示时才返回该细分人数。占位、无法核对的提示和脱敏值为 `null`。工具无须触发轮播、悬浮或人群应用操作。
-
-有可读指标或明确小样本状态时，`status` 为 `results`。报表已核对但所有指标均在计算或不可用时为 `empty`，仍保留三组状态。日期变化、页面加载、隐藏卡片或数据不一致时为 `unrecognized`，日期和人群分别返回 `null` 与 `[]`。平台明确会话失效、权限错误或安全验证时，返回对应会话错误码。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
-  "status":"results","report_date":"2026-11-18",
-  "groups":[
-    {"group":"high_potential","count_state":"available","consumer_count":"100,000,000+","segments":[]},
-    {"group":"content","count_state":"below_threshold","consumer_count":null,"segments":[
-      {"segment":"content_engagement_30_days","consumer_count":null,"share":0},
-      {"segment":"content_purchase_365_days","consumer_count":null,"share":0.1567}]},
-    {"group":"lapsed_purchase_loyalty","count_state":"available","consumer_count":3457,"segments":[
-      {"segment":"industry_purchase_365_days","consumer_count":null,"share":null},
-      {"segment":"industry_active_unpurchased_30_days","consumer_count":2260,"share":0.6539}]}
-  ]
-}
-```
-
-统一验收应对照三组人数、轮播比例、各提示的人数、统计日、计算中与小样本状态，并检查品牌授权和该请求路径的会话。
-
-### 消费者资产行业排名
-
-`taobao_databank_read_current_industry_ranking` 分页读取「消费者资产」卡片里的行业排名轮播。先在浏览器选择统计日。最小输入为 `{}`，可传 `tab_id`、整数 `page`（1 至 4096，默认 1）和整数 `page_size`（1 至 200，默认 50）。工具在已登记标签通过 `POST /api/paasapi` 只读查询 `/ranking/clv/brand/industry`，用当前日期的 `ds` 核对原生轮播的行业、名次和顺序。查询使用页面已有的 CSRF 凭据，凭据不会出现在出参中。 [官方卡片和报表请求](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js) · [官方浏览器请求实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/vendors.js)
-
-出参包含 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、核对过的 `report_date`（`YYYY-MM-DD`）、`page`、`page_size`、已加载的 `total_count` 和 `has_more`。行字段如下。
-
-| 字段 | 含义 |
-|---|---|
-| `industry_name` | 核对过的行业名。轮播截断文本时优先核对同一项的悬浮提示。提示无法核对时保留原截断文案。 |
-| `industry_name_complete` | 能否确认返回的是完整行业名。行业名被脱敏或缺失时为 `false`。 |
-| `rank` | 可精确表示的正整数名次。 |
-| `rank_display` | 页面显示的名次文本，如 `3` 或 `20+`。平台占位或脱敏后为 `null`。 |
-
-`results` 表示当前页有行，`empty` 表示已核对的轮播或当前分页为空。切换统计日、页面加载或同源数据无法和轮播对应时返回 `unrecognized`，日期、总数和续页状态为 `null`，`rows` 为空。直接授权失败按报表状态返回会话或权限错误码。页面 CSRF 凭据缺失或读取期间发生变化时返回 `AUTH_UNVERIFIED`。源数据超过 4096 条时返回 `PAGE_RESULT_TOO_LARGE`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740995",
-  "status":"results","report_date":"2026-11-18","page":1,"page_size":50,"total_count":2,"has_more":false,
-  "rows":[
-    {"industry_name":"办公与学习用品及商务印刷行业","industry_name_complete":true,"rank":3,"rank_display":"3"},
-    {"industry_name":"家清","industry_name_complete":true,"rank":null,"rank_display":"20+"}
-  ]
-}
-```
-
-统一验收需核对品牌、统计日、单行业和多行业轮播、截断行业的完整提示、名次精度及空态。
-
-### 消费者资产价值预测弹窗
-
-`taobao_databank_read_current_value_forecast_context` 读取已打开的「消费者资产价值预测」弹窗。最小入参为 `{}`，也支持 `tab_id`、整数 `page`（1 至 4096，默认 1）和整数 `page_size`（1 至 200，默认 50）。工具在已登记标签核对弹窗自身的时间、选中行业和内嵌报表 21842 的筛选。行业目录通过 `POST /api/paasapi` 只读查询 `/ranking/clv/dim/query`。有可识别的可见提示时，再用当前日期和行业查询 `/ranking/clv/data/query`。两个请求使用页面已有的商家会话和 CSRF 凭据。 [官方弹窗、筛选和内嵌报表实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6209.js)
-
-出参包含 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、弹窗所选的 `report_date`、`page`、`page_size`、`total_count` 和 `has_more`。`selected_industry` 与 `industries` 每项包含可空的十进制字符串 `industry_id` 和 `name`。行业目录在弹窗已加载的选项与同源响应一致时按原顺序分页。`report_frame_status` 取 `initializing` 或 `bridge_ready`，表示页面报表组件的通信初始化状态。内嵌报表的预测数值和图表字段仍待授权样本确认。
-
-`warnings.items` 可包含 `consumer_assets_down`（消费者资产数量较前日下降）和 `predicted_asset_value_down`（消费者资产预测价值较前日下降）。`warnings.status` 为 `verified` 时，显示中的提示与所选日期和行业的响应一致。页面没有显示提示时为 `not_shown`。无法核对或提示数据访问受限时，分别返回 `unrecognized` 或 `permission_denied`。查询提示期间关闭提示、提示内容变化或提示请求超时，仍会保留已核对的行业目录。
-
-分页有行时返回 `results`，可核对的请求页为空时返回 `empty`。关闭弹窗、筛选变化、行业选中项无法核对或内嵌报表的品牌日期不符时返回 `unrecognized`，日期、总数、续页、所选行业、报表状态和提示为 `null`，行业数组为空。明确的会话失效、身份不明和平台验证返回相应错误码。目录访问受限返回 `PERMISSION_DENIED`，目录超过 4096 项返回 `PAGE_RESULT_TOO_LARGE`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740101",
-  "status":"results","report_date":"2026-11-18","page":1,"page_size":50,"total_count":1,"has_more":false,
-  "selected_industry":{"industry_id":"9007199254740123","name":"办公用品"},
-  "industries":[{"industry_id":"9007199254740123","name":"办公用品"}],
-  "report_frame_status":"bridge_ready",
-  "warnings":{"status":"verified","items":["consumer_assets_down","predicted_asset_value_down"]}
-}
-```
-
-统一验收应核对默认日期、保持日期时单独切换行业、单独切换日期、行业目录与权限、提示关闭和更新，以及内嵌报表 21842 实际展示的图表和数值定义。
-
-### 链路分析标准 AIPL 消费者变化趋势
-
-`taobao_databank_read_current_journey_trend` 读取链路分析 `#/fullLinkDistribution` 中标准 AIPL 的「消费者变化趋势」。在已登记的品牌标签打开报表并选定日期、二级品类和阶段。最小入参为 `{}`，也可用 `tab_id` 指定标签。工具用当前筛选在同一标签向 `/api/ecapi` 发起固定只读 `GET` 请求，报表路径为 `/datatable/fulllink/trend`，并和当前图表逐点核对。页面切换到 AIPL+ 时返回 `unrecognized`。 [官方链路分析和趋势图实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3212.js)
-
-结果含 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、页面选中日期 `report_date`、当前 `category`、`stage`、数据点最早及最晚日期 `start_date`、`end_date` 和 `points`。品类包含可空的 `id`（字符串）及 `name`。全部品类的 `id` 为 `null`。`stage` 取 `awareness`（认知）、`interest`（兴趣）、`purchase`（购买）或 `loyalty`（忠诚）。日期使用 `YYYY-MM-DD`。
-
-每点包含 `date`、平台可用标记 `available`、`consumer_count`（消费者总量）、`added_consumer_count`（当天新增）、`decreased_consumer_count`（当天减少）及 `active_purchase_consumer_count`（活跃购买消费者）。四项均为整数人数，减少人数保留来源符号。缺值或不可用点返回 `null`。活跃购买消费者仅在购买阶段有值。工具也核对图例默认关闭的序列。数据点按图表顺序保留。报表上限为 4096 点，超出返回 `PAGE_RESULT_TOO_LARGE`。
-
-有核对通过的数据点时返回 `results`。图表显示暂无数据且成功响应的数据为空数组或 `null` 时返回 `empty`，已核对的筛选保留，起止日期为 `null`。页面加载中、筛选变化、已绘制图表与来源数据不一致或未识别到标准 AIPL 时返回 `unrecognized`，报表日期、品类、阶段及起止日期均为 `null`，数据点为空。会话失效返回 `AUTH_EXPIRED`，权限不足返回 `PERMISSION_DENIED`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740111",
-  "status":"results","report_date":"2026-11-21","category":{"id":null,"name":"全部"},"stage":"purchase",
-  "start_date":"2026-11-21","end_date":"2026-11-21","points":[
-    {"date":"2026-11-21","available":true,"consumer_count":100,"added_consumer_count":0,
-      "decreased_consumer_count":2,"active_purchase_consumer_count":70}
-  ]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740111",
-  "status":"empty","report_date":"2026-11-21","category":{"id":null,"name":"全部"},"stage":"purchase",
-  "start_date":null,"end_date":null,"points":[]
-}
-```
-
-统一验收应覆盖全部品类和指定品类、四个人群阶段、日趋势实际覆盖范围、减少人数的符号，以及平台按样本限制指标时的表现。当前页面的互动触点和 AIPL+ 报表由 BI 内嵌组件呈现，图表字段等待授权样本核对。
-
-### 资产流转期初和期末人群规模
-
-`taobao_databank_read_current_asset_flow_cohorts` 读取已登记品牌标签的资产流转页 `#/linkflow`。先在浏览器选择起止日期和二级类目。最小入参为 `{}`，也可提供 `tab_id`。工具复用当前商家会话，通过同源 `GET /api/ecapi` 查询报表明细 `/databank/crowdFullLink/detail`。起止日期与页面控件和报表日期核对，二级类目与当前选项核对。 [官方资产流转页面及明细请求](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/4674.js)
-
-结果包含 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`start_date`、`end_date`、`category` 和 `cohorts`。日期为 `YYYY-MM-DD`。`category` 包含 `id` 和 `name`，全部类目的 `id` 为 `null`。`cohorts` 每项含 `stage`、`initial_consumer_count` 和 `final_consumer_count`。阶段按认知 `awareness`、兴趣 `interest`、购买 `purchase`、忠诚 `loyalty` 的顺序返回。每项人数为可空的非负整数。
-
-期初人数来自明细 `cat=0` 的 `cnt`，与当前实际显示的报表卡片核对。期末人数来自 `cat=1` 的 `cnt`，与当前报表已加载的期末明细核对。缺值、平台占位符或阶段一侧缺失时，相应人数为 `null`。平台明确返回的零值保留为 `0`。两侧都缺少某个阶段时省略该阶段。数值型计数按原始 JSON 数字文本校验精度，浏览器无法提供原始文本时，相应人数为 `null`。
-
-读到一个或多个阶段时返回 `results`。明细与当前报表均为空时返回 `empty`，保留日期和类目。重试蒙层遮挡卡片、当前布局无法核对、正在切换筛选或明细与已加载数据不符时返回 `unrecognized`，起止日期和类目为 `null`，阶段数组为空。会话失效返回 `AUTH_EXPIRED`，明确的权限错误返回 `PERMISSION_DENIED`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740131",
-  "status":"results","start_date":"2026-11-03","end_date":"2026-11-21",
-  "category":{"id":null,"name":"全部"},"cohorts":[
-    {"stage":"awareness","initial_consumer_count":1000,"final_consumer_count":1200},
-    {"stage":"interest","initial_consumer_count":0,"final_consumer_count":15},
-    {"stage":"purchase","initial_consumer_count":48,"final_consumer_count":null},
-    {"stage":"loyalty","initial_consumer_count":null,"final_consumer_count":null}
-  ]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740131",
-  "status":"empty","start_date":"2026-11-03","end_date":"2026-11-21",
-  "category":{"id":null,"name":"全部"},"cohorts":[]
-}
-```
-
-授权账号验收应覆盖不同二级类目、日期区间、四阶段的期初和期末定义，以及平台显示占位符时的明细值。流转人数、流转率和流转原因由独立报表提供。
-
-### 资产流转卡片人数和流转率
-
-`taobao_databank_read_current_asset_flow_transitions` 读取资产流转页 `#/linkflow` 当前已显示的流转卡片。先在浏览器选择日期区间、二级类目和显示方式。最小入参为 `{}`，也可提供 `tab_id`。工具用已登记的当前标签和同源只读人群明细核对所选日期、类目，使用期初人群核对流转来源、期末人群核对流转去向。工具读取当前页面的计算结果，展开由浏览器页面操作。 [官方流转报表和卡片实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/4674.js)
-
-返回 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`selected_start_date`、`selected_end_date`、`selected_category`、`data_period_status`、`display_mode`、`calculating_stages` 及 `transitions`。所选日期为 `YYYY-MM-DD`，类目包含可空的 `id` 和 `name`，全部类目的 `id` 为 `null`。可见流转结果的 `data_period_status` 为 `unverified`。平台计算结果可能在切换筛选后晚到，当前流转与环比指标的实际统计期和类目需授权样本核对。无可见结果时 `data_period_status` 为 `null`。
-
-`display_mode` 为 `compact`（收起）或 `expanded`（展开）。收起时每阶段最多一条流转。展开时保留当前阶段各去向的原生行顺序，并读取流失行。阶段为 `awareness`、`interest`、`purchase`、`loyalty`，流失去向为 `loss`。
-
-每条流转含 `from_stage`、`to_stage`、`consumer_count`（非负整数人数）、`transfer_rate` 和 `comparison_transfer_rate`（当前流转率及页面标记的环比流转率）。官网定义的环比区间为前一个等长区间，两个区间共用边界日。比例取 0 至 1，页面 `12.5%` 记为 `0.125`。占位符、超出范围的比例和无法核对到相同去向的环比值为 `null`。页面明确显示的零值保留为 `0`。
-
-所有卡片已出结果时为 `results`，部分卡片仍显示计算中时为 `partial`。四个阶段都显示计算中时为 `calculating`，`transitions` 为空。`calculating_stages` 列出显示计算中的阶段。筛选变化、重试蒙层遮挡或页面结果无法核对时为 `unrecognized`，日期、类目、显示方式为空，两个数组为空。明确的登录及权限异常使用项目标准错误码。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740131",
-  "status":"partial","selected_start_date":"2026-11-03","selected_end_date":"2026-11-21",
-  "selected_category":{"id":"9007199254740231","name":"办公用品"},"data_period_status":"unverified","display_mode":"compact",
-  "calculating_stages":["interest","purchase","loyalty"],"transitions":[
-    {"from_stage":"awareness","to_stage":"interest","consumer_count":1200,"transfer_rate":0.125,
-      "comparison_transfer_rate":0.101}
-  ]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740131",
-  "status":"calculating","selected_start_date":"2026-11-03","selected_end_date":"2026-11-21",
-  "selected_category":{"id":"9007199254740231","name":"办公用品"},"data_period_status":null,"display_mode":"compact",
-  "calculating_stages":["awareness","interest","purchase","loyalty"],"transitions":[]
-}
-```
-
-统一验收时核对实际收起与展开范围、各阶段去向、忠诚回退购买、流失及环比的业务口径，并保留计算中和数据受限的样本。内嵌的流转原因分析另行验收。
-
-### 营销活动沉淀人群列表
-
-`taobao_databank_read_current_campaign_crowds` 读取已登记品牌的活动人群页 `#/campaignDeposit`，也支持「人群列表」`#/customAnalysis` 中已打开的活动人群选项卡。最小请求为 `{}`，也可提供 `tab_id`。在浏览器中提交搜索或翻页。工具读取已提交的关键词和当前页，并在当前标签用固定同源 `GET /api/ecapi` 查询 `/crowd/marketing/list` 核对页面、总数、顺序及各行业务字段。 [官方活动人群页面及请求](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3613.js) · [官方人群列表选项卡](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/5932.js)
-
-返回 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`verified_keyword`、`page`、`page_size`、`total_count`、`has_more` 和 `rows`。`verified_keyword` 为空字符串时表示全量搜索。`page` 从 1 起，`page_size` 为平台固定的 10，`total_count` 为当前已提交搜索的总数。`has_more` 表示还有下一页。含 `&`、`+` 或 `#` 的关键词在页面列表与工具查询结果不一致时返回 `unrecognized`。
-
-每行含 `crowd_id`、`crowd_name`、`activity_type`、`calculation_status`、`platform_status_code`、`covered_consumer_count`、`created_date`。活动类型为营销平台 `marketing_platform`、直播 `live` 或短视频 `short_video`。计算状态为 `calculating`（计算中，平台码 0）、`ready`（计算完成，2 或 5）、`failed`（失败，1）或 `insufficient_sample`（人数不足，1）。覆盖人数单位为人，按页面显示精度读取。占位符、未知字段或经过脱敏的值为 `null`。创建日期按浏览器本地日期读取 `YYYY-MM-DD`。
-
-直播或短视频行有可用的「查看报告」，并且来源的首份成功报告与页面数据一致时，返回 `live_video_report`，包含精确字符串 `report_id` 和可空的 `created_date`。其余行省略该字段。报告日期独立于人群的创建日期。
-
-可核对且有行时为 `results`，空表与空响应相符时为 `empty`。加载中、当前筛选变化或页面与来源数据不符时为 `unrecognized`，`verified_keyword`、`page`、`total_count`、`has_more` 为 `null`，行数组为空。明确的会话失效返回 `AUTH_EXPIRED`。HTTP 403、只读分组或白名单业务码返回 `PERMISSION_DENIED`，包括加载失败后清空列表的场景。 [官方客户端错误映射](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/main.js)
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740141",
-  "status":"results","verified_keyword":"直播","page":1,"page_size":10,"total_count":1,"has_more":false,
-  "rows":[{"crowd_id":"9007199254740242","crowd_name":"直播人群","activity_type":"live",
-    "calculation_status":"calculating","platform_status_code":0,"covered_consumer_count":null,"created_date":null}]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740141",
-  "status":"empty","verified_keyword":"无匹配","page":1,"page_size":10,"total_count":0,"has_more":false,"rows":[]
-}
-```
-
-统一验收需核对活动类型、平台状态、隐藏人数和零值、跨页行为，以及不同品牌或账号的列表权限。
-
-### 营销沉淀人群透视
-
-`taobao_databank_read_current_marketing_crowd_insight` 读取已登记品牌打开的 `#/marketingInsight/:crowdId` 页面。最小请求为 `{}`，也可用 `tab_id` 指定标签。工具先通过 `GET /api/paasapi` 的 `/api/v1/crowd/touchCheck` 确认当前人群的 `REPORT` 权限，再核对活动日期、各组人数与截止日，以及当前人群的可分析人数阈值。对应请求路径分别为 `/api/ecapi` 的 `/crowd/marketing/activityDate`、`/api/paasapi` 的 `/crowd/marketing/report/customer/get` 和 `/api/smartapi` 的 `/v1/smart/api/crowd/count/limit`。请求都沿用已登记标签的商家会话。 [官方页面及报表请求](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3487.js)
-
-返回 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`crowd_id`、`displayed_crowd_name`、`activity_start_date`、`activity_end_date`、`selected_cohort` 和 `cohorts`。`displayed_crowd_name` 来自页面标题。活动起止日期为 `YYYY-MM-DD`，各组数据日期独立记录。
-
-`cohorts` 依页面顺序列出 `all_consumers`（活动覆盖的全部消费者）、`new_consumers`（活动覆盖中排除活动前一天的品牌活跃 AIPL 消费者）和 `retained_consumers`（活动覆盖与活动前一天品牌活跃 AIPL 消费者的交集）。每组包括整数 `covered_consumer_count`（人）、`latest_data_date`（`YYYY-MM-DD`）及布尔型 `available_for_analysis`（该组页面标签可选）。新增和留存人群的可选状态按平台返回的 `ANALYSIS` 人数阈值核对。明确的零人数保留为 `0`，缺值或无法核对精度时为 `null`。数值型人数按原始 JSON 数字文本确认，浏览器缺少此能力时该人数为 `null`。
-
-页面和接口数据匹配后为 `results`。加载未完成、筛选变化、数据或当前品牌无法核对时为 `unrecognized`，人群、日期和选中类型等字段为 `null`，数组为空。明确的会话失效和权限不足返回项目标准错误。官网因触点权限拒绝挂载报表时，工具可在权限弹窗关闭后继续核对该人群的拒绝状态，确认后返回 `PERMISSION_DENIED`。内嵌图表指标列入授权账号验收。 [官方触点权限控件](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/9397.js)
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740142",
-  "status":"results","crowd_id":"9007199254740242","displayed_crowd_name":"双十一直播活动",
-  "activity_start_date":"2026-11-01","activity_end_date":"2026-11-11","selected_cohort":"all_consumers",
-  "cohorts":[
-    {"cohort":"all_consumers","covered_consumer_count":5600,"latest_data_date":"2026-11-22","available_for_analysis":true},
-    {"cohort":"new_consumers","covered_consumer_count":2050,"latest_data_date":"2026-11-21","available_for_analysis":true},
-    {"cohort":"retained_consumers","covered_consumer_count":0,"latest_data_date":null,"available_for_analysis":false}
-  ]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740142",
-  "status":"unrecognized","crowd_id":null,"displayed_crowd_name":null,"activity_start_date":null,
-  "activity_end_date":null,"selected_cohort":null,"cohorts":[]
-}
-```
-
-统一验收需核对活动起止日期、三类人群数据截止日、低样本选项、品牌权限和同一品牌下不同活动的归属。
-
-### 活动人群来源详情
-
-`taobao_databank_read_current_campaign_crowd_source` 读取数据银行营销活动沉淀人群列表中，已打开的直播、短视频或营销平台「详情」。最小请求为 `{}`，可选 `tab_id` 用于显式指定标签，省略时自动选择页面。工具核对品牌、`#/fetchCrowd` 当前人群、类型和表单，通过已登记的商家会话对 `/api/paasapi` 发出固定 GET，请求路径为 `/api/v1/marketing`。 [官方详情页面及读取方式](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/9397.js)
-
-结果包含 `platform`、`tab_id`、`account_id`、`brand_id` 和 `status`。`crowd_id`、`crowd_name` 对应当前人群，`activity_type` 为 `live`、`short_video` 或 `marketing_platform`。直播和短视频的 `selection_start_date` 和 `selection_end_date` 是保存的圈选开始日和结束日，格式为 `YYYY-MM-DD`。直播两条规则的日期和场次编号须一致。`source_scope` 为 `selected` 时，`source_ids` 按页面顺序返回直播场次或短视频编号，分别最多 10 项和 50 项。范围为 `all` 时，`source_ids` 为空数组。编号保留为字符串，需屏蔽的名称或编号字段为 `null`。
-
-营销平台结果通过 `marketing_rules` 按页面顺序返回规则，当前活动支持核对最多 100 条。可选 `rule_offset` 从 0 开始（0 至 100，默认 0），`rule_limit` 每次 1 至 20 条（默认 20）。`marketing_rule_page` 提供 `offset`、规则总数 `total` 和下一批的 `next_offset`。翻到末尾时 `next_offset` 为 `null`，起始偏移量达到或超过总数时规则数组为空。下一次调用使用同一页面及 `next_offset`。
-
-每条规则有 `start_date`、`end_date` 和 `touchpoint_levels`。触点依次记录已保存的第一、第二级选择，每级是保持选择顺序的 `{id, name}` 数组，第二级最多 50 项。名称按页面触点目录核对，目录缺失或匹配不唯一时返回 `null`。日期和编号需屏蔽时为 `null`。营销平台的顶层日期和 `source_scope` 为 `null`，`source_ids` 为空。直播和短视频结果省略规则和规则分页字段。
-
-当前页面和已保存配置匹配时返回 `results`。新建页、加载中或页面与接口配置不一致时返回 `unrecognized`，身份字段仍可用，来源与日期字段为 `null`，`source_ids` 为空。已确认的权限不足和登录失效走项目标准错误。统一验收需核对实际直播和短视频编号、全选表示、营销平台触点目录和规则，以及各类圈选起止日。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740145",
-  "status":"results","crowd_id":"9007199254740245","crowd_name":"直播来源测试","activity_type":"live",
-  "selection_start_date":"2026-10-01","selection_end_date":"2026-10-07","source_scope":"selected",
-  "source_ids":["9007199254740311","9007199254740312"]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740145",
-  "status":"results","crowd_id":"9007199254740247","crowd_name":"双渠道活动","activity_type":"marketing_platform",
-  "selection_start_date":null,"selection_end_date":null,"source_scope":null,"source_ids":[],
-  "marketing_rule_page":{"offset":0,"total":2,"next_offset":null},
-  "marketing_rules":[
-    {"start_date":"2026-10-02","end_date":"2026-10-07","touchpoint_levels":[[{"id":"OWNED","name":"淘系触点"}],[{"id":"PAID","name":"付费广告"}]]},
-    {"start_date":"2026-10-04","end_date":"2026-10-08","touchpoint_levels":[[{"id":"OFFLINE","name":"线下触点"}]]}
-  ]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740145",
-  "status":"unrecognized","crowd_id":null,"crowd_name":null,"activity_type":null,
-  "selection_start_date":null,"selection_end_date":null,"source_scope":null,"source_ids":[]
-}
-```
-
-### 直播和短视频报告
-
-在已登记的品牌标签打开活动人群列表里的「查看报告」。`taobao_databank_read_current_live_video_report` 的最小请求为 `{}`，可选 `tab_id`。工具核对 `#/liveAndVideoReport` 页头与已保存圈选配置，再用保存的人群名称在已授权列表里查找当前活动。查找最多检查 10 页，每页 10 行，按人群编号、类型、首份成功的报告编号及其创建时间核对归属。两个固定 GET 分别使用 `/api/paasapi` 的 `/api/v1/marketing` 与 `/api/ecapi` 的 `/crowd/marketing/list`。 [官方报告页](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/4501.js) · [官方活动人群入口](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3613.js)
-
-返回 `platform`、`tab_id`、`account_id`、`brand_id`、`status` 和 `crowd_id`、`crowd_name`、`activity_type`、`report_id`、`report_created_date`、`selection_start_date`、`selection_end_date`、`source_scope`、`source_ids`。报告创建日按浏览器本地日期归一为 `YYYY-MM-DD`，无法归一时为 `null`。圈选起止日来自已保存配置。`source_scope` 为 `all` 时编号数组为空，为 `selected` 时按保存顺序提供直播场次或短视频编号。名称和编号需屏蔽时为 `null`。内嵌 BI 业务指标留待授权账号核对。
-
-页面未准备好、在已检查页内找不到关联、首份成功记录变化或页面与来源错配时返回 `unrecognized`，保留会话身份，报告、活动及日期字段为 `null`，来源编号为空数组。明确的登录失效、权限不足和平台校验使用项目标准错误。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740148",
-  "status":"results","crowd_id":"9007199254740248","crowd_name":"直播活动","activity_type":"live",
-  "report_id":"9007199254740348","report_created_date":"2026-11-21",
-  "selection_start_date":"2026-11-01","selection_end_date":"2026-11-09",
-  "source_scope":"selected","source_ids":["9007199254740449","9007199254740448"]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740148",
-  "status":"unrecognized","crowd_id":null,"crowd_name":null,"activity_type":null,"report_id":null,"report_created_date":null,
-  "selection_start_date":null,"selection_end_date":null,"source_scope":null,"source_ids":[]
-}
-```
-
-### 大促活动日历
-
-在已登记的品牌标签打开「大促复盘」的「全年活动日历」。`taobao_databank_read_current_campaign_calendar` 的最小请求为 `{}`。可传 `tab_id`、`offset`（0 至 4096，默认 0）和 `limit`（1 至 100，默认 50）。年份、关键词、活动类型和活动阶段使用浏览器当前筛选。工具先在已登记的同一标签以 `GET /api/paasapi` 查询 `/api/v1/dataready/range` 的类型 69，再按页面选中的年份及统计截止日 `ds` 查询 `/marketActivity/v1/report/activity/list`。 [官方日历及只读接口](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/464.js)
-
-结果包含 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`year`、`available_date`、`keyword`、`activity_type_filter`、`selected_statuses`、`offset`、`total_count`、`next_offset` 和 `rows`。`available_date` 是平台的数据截止日。筛选类型为 `all`、`platform` 或 `custom`。阶段依页面图例顺序为 `upcoming`（未开始）、`preheating`（预热中）、`deposit`（定金期）、`active`（活动中）、`final_payment`（尾款期）和 `ended`（已结束）。`total_count` 为筛选后的活动数。`next_offset` 在还有下一批时可用于继续读取，否则为 `null`。
-
-每行包含活动编号 `activity_id`、可打开的报告编号 `report_id`、日历名称 `activity_name`、活动类型 `activity_type`、活动阶段 `activity_status`、来源渠道 `activity_channel`、预热起止日 `preheat_start_date` 和 `preheat_end_date`、活动起止日 `activity_start_date` 和 `activity_end_date`，以及日历中该活动所在的 `calendar_months`。日期用 `YYYY-MM-DD` 表示。渠道适配淘宝、天猫、聚划算、淘抢购和自定义活动。跨月活动只返回一次，月份按日历放置结果保留。列表包含收起的分组，并以页面分组条数核对。行按活动结束日升序排列，同日保留来源顺序。缺失或需屏蔽的编号、日期、名称、渠道返回 `null`。
-
-平台和页面核对通过后，有活动为 `results`，全年或当前筛选无活动为 `empty`。品牌未绑定授权店铺时返回 `unavailable`。页面变更、加载中或来源与页面错配时为 `unrecognized`。后两者保留会话身份和请求偏移量，年份、统计日、筛选及总数无法确认时为空。明确的会话、权限和平台校验错误遵循项目标准错误。同源列表响应超出 4096 个活动时返回 `PAGE_RESULT_TOO_LARGE`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740151",
-  "status":"results","year":2026,"available_date":"2026-11-28","keyword":"大促","activity_type_filter":"platform",
-  "selected_statuses":["active","ended"],"offset":0,"total_count":1,"next_offset":null,
-  "rows":[{"activity_id":"9007199254740351","report_id":"9007199254740451","activity_name":"天猫大促",
-    "activity_type":"platform","activity_status":"active","activity_channel":"tmall","preheat_start_date":"2026-10-31",
-    "preheat_end_date":"2026-11-01","activity_start_date":"2026-11-02","activity_end_date":"2026-11-05","calendar_months":[10,11]}]
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740151",
-  "status":"unavailable","year":null,"available_date":null,"keyword":null,"activity_type_filter":null,
-  "selected_statuses":[],"offset":0,"total_count":null,"next_offset":null,"rows":[]
-}
-```
-
-授权账号对账应覆盖当前及上一自然年、统计截止日、活动渠道与阶段、分组、预热和正式活动日期，以及品牌未绑定店铺时的行为。
-
-### 大促活动报告
-
-在大促活动日历中打开有报告的活动。`taobao_databank_read_current_campaign_report` 的最小请求为 `{}`，可选 `tab_id` 指向已登记的品牌标签。工具核对 `#/marketingCalendarReport/:reportId` 中的报告编号、当前报告页头及筛选，在同一标签通过 `GET /api/paasapi` 的 `/api/v1/dataready/range`（类型 `68`）和 `/marketActivity/v1/report/get` 复核数据截止日与活动配置。 [官方报告页](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3144.js)
-
-返回 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`report_id`、`activity_id`、`activity_name` 和 `activity_status`。活动阶段用日历阶段枚举表示。报告创建日期 `report_created_date` 按浏览器本地日期归一。`available_date` 是报告数据截止日。`preheat_start_date`、`preheat_end_date`、`activity_start_date` 和 `activity_end_date` 分别对应预热或定金期、正式活动或尾款期的已配置日期。
-
-`analysis_start_date`、`analysis_end_date` 是页面当前选择的分析区间。`analysis_stage` 为 `preheat`（预热或定金期）、`activity`（正式活动或尾款期）或 `review`（复盘期）。`target_crowd` 包含已配置的 `crowd_id`、`crowd_name` 和 `comparison_enabled`，未配置时为 `null`。所有日期均为 `YYYY-MM-DD`。缺失或需屏蔽的字段为 `null`。
-
-核对通过时为 `results`。页面加载中、分析筛选变化或身份及来源不匹配时为 `unrecognized`，保留会话身份，报告字段为 `null`。明确的登录失效、权限不足及平台校验使用项目标准错误。内嵌 BI 指标留待真实品牌账号核对。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740157",
-  "status":"results","report_id":"9007199254740457","activity_id":"9007199254740357","activity_name":"双十一复盘",
-  "activity_status":"ended","report_created_date":"2026-10-30","available_date":"2026-11-28",
-  "preheat_start_date":"2026-10-31","preheat_end_date":"2026-11-02","activity_start_date":"2026-11-03","activity_end_date":"2026-11-11",
-  "analysis_start_date":"2026-11-03","analysis_end_date":"2026-11-08","analysis_stage":"activity",
-  "target_crowd":{"crowd_id":"9007199254740557","crowd_name":"忠诚消费者","comparison_enabled":true}
-}
-```
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"9007199254740157",
-  "status":"unrecognized","report_id":null,"activity_id":null,"activity_name":null,"activity_status":null,
-  "report_created_date":null,"available_date":null,"preheat_start_date":null,"preheat_end_date":null,
-  "activity_start_date":null,"activity_end_date":null,"analysis_start_date":null,"analysis_end_date":null,
-  "analysis_stage":null,"target_crowd":null
-}
-```
+受控 Chrome 已核对目录请求、品牌及路径 Cookie 归属、品牌切换中止、页面权限和登录过期、卡片零值、缩写与隐藏数据。原生权限限制页和已过期的分组返回 `PERMISSION_DENIED`。目录接口权限不足时返回对应权限状态。公开前端对无值卡片也会显示占位符，卡片均为占位符时返回 `unrecognized`。真实账号需核对可见品牌、禁用状态、登录会话信号、卡片数量与实际统计日，并记录无品牌权限和无数据时的页面表现。
 
 ### 已购会员应用报告
 
-用有已购应用报告权限的品牌账号，在数据银行打开「粉丝会员分析」下的「已购应用报告」，沿用 `login` 登记当前品牌标签。两项工具的最小请求均为 `{}`，可用 `tab_id` 指定标签。目录通过 `GET /api/paasapi` 的 `/customizeReport/getInnerPurchaseReport` 读取，参数为 `source=CUSTOM` 和 `menu=memberFans`。当前报告详情通过同一代理的 `/customizeReport/getReport` 读取，`reportId` 来自当前标签中已核对的报告。 [官方已购报告页面](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6142.js)
+> 已移除的当前页入口：`taobao_databank_read_current_purchased_member_report`。这些入口及其旧示例不再可调用；本节其他业务接口仍保留。
 
-`taobao_databank_list_purchased_member_reports` 按目录原顺序分页。可选的 `offset` 范围为 `0` 到 `4096`，默认 `0`。可选的 `limit` 范围为 `1` 到 `100`，默认 `50`。返回会话字段 `platform`、`tab_id`、`account_id`、`brand_id`，以及 `status`、`current_report_id`、`offset`、`total_count`、`next_offset` 和 `rows`。每条记录含 `report_id` 和 `report_name`。源目录为空且页面显示空态时为 `empty`。页面不匹配时为 `unrecognized`，`rows` 为空数组，`current_report_id`、`total_count` 和 `next_offset` 为 `null`。超出目录末尾时保留 `results` 和源目录总数，`rows` 为空数组。源目录超过 `4096` 条时返回 `PAGE_RESULT_TOO_LARGE`。
+用有已购应用报告权限的品牌账号通过 `login` 登记会话。保留的目录工具最小请求为 `{}`，通过 `GET /api/paasapi` 的 `/customizeReport/getInnerPurchaseReport` 读取，参数为 `source=CUSTOM` 和 `menu=memberFans`。下方当前报告详情为已移除入口的历史契约。 [官方已购报告页面](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6142.js)
+
+`taobao_databank_list_purchased_member_reports` 按目录原顺序分页。可选的 `offset` 范围为 `0` 到 `4096`，默认 `0`。可选的 `limit` 范围为 `1` 到 `100`，默认 `50`。返回会话字段 `platform`、`account_id`、`brand_id`，以及 `status`、`offset`、`total_count`、`next_offset` 和 `rows`。每条记录含 `report_id` 和 `report_name`。接口明确返回空目录时为 `empty`。页面不匹配时为 `unrecognized`，`rows` 为空数组，`total_count` 和 `next_offset` 为 `null`。超出目录末尾时保留 `results` 和源目录总数，`rows` 为空数组。源目录超过 `4096` 条时返回 `PAGE_RESULT_TOO_LARGE`。
 
 ```json
 {
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80215",
-  "status":"results","current_report_id":"70163","offset":0,"total_count":2,"next_offset":1,
+  "platform":"taobao_databank","account_id":"品牌账号","brand_id":"80215",
+  "status":"results","offset":0,"total_count":2,"next_offset":1,
   "rows":[{"report_id":"70163","report_name":"粉丝购买力报告"}]
 }
 ```
@@ -2581,81 +1936,26 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80215",
+  "platform":"taobao_databank","account_id":"品牌账号","brand_id":"80215",
   "status":"results","report":{"report_id":"70163","report_name":"粉丝购买力报告",
     "selected_date":"2026-11-28","available_dates":["2026-11-28","2026-11-15"],
     "renderer":"quick_bi_excel","workbook_count":2}
 }
 ```
 
-### 短视频和图文自定义报告
-
-用有内容分析权限的品牌账号登记数据银行标签，进入「内容分析」的「自定义报告」。两个工具的最小请求均为 `{}`，可用 `tab_id` 指定标签。目录跟随页面已提交的搜索及当前页。详情跟随页面打开的报告及已提交的内容筛选。 [官方内容分析页面](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/9314.js)
-
-`taobao_databank_list_current_video_content_reports` 复用当前商家会话和页面 CSRF，通过 `/api/paasapi` 提交 `/duplo/v1/report/list/page/58` 的只读查询，核对目录、报告状态、日期和页码。返回 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、已提交的 `keyword`、`page`、固定 `page_size` `10`、`total_count`、`has_more` 和 `rows`。每条记录含 `report_id`、`report_name`、`analysis_start_date`、`analysis_end_date`、按浏览器本地日期归一的 `created_date`、`report_status` 和 `can_view`。状态取值为 `CREATING`（计算中）、`UPDATING`（更新中）、`SUCCESS`（计算完成）、`FAILED`（计算失败）、`UNPROCESS`（未处理）、`TRACKING_STOPPED`（停止追踪）和 `DELETED`（已删除）。网页开放查看操作时 `can_view` 为 `true`。
-
-目录查询成功且为空时 `status` 为 `empty`，确认结果时为 `results`。平台未给出完整分析时段时，目录行的两个分析日期均为 `null`。页面、搜索、分页或结果无法核对时为 `unrecognized`，`rows` 为空数组，`keyword`、`page`、`total_count` 和 `has_more` 为 `null`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80519",
-  "status":"results","keyword":"品牌短视频","page":2,"page_size":10,"total_count":11,"has_more":false,
-  "rows":[{"report_id":"9007199254740991","report_name":"品牌短视频复盘","created_date":"2026-11-29",
-    "analysis_start_date":"2026-11-15","analysis_end_date":"2026-11-27","report_status":"SUCCESS","can_view":true}]
-}
-```
-
-`taobao_databank_read_current_video_content_report` 通过 `GET /api/paasapi` 的 `/duplo/v1/report/get/58` 读取当前报告，以页头和已提交的内嵌报表筛选核对编号、品牌、名称和日期。返回相同的会话身份字段、`status` 和 `report`。`report` 包含 `report_id`、`report_name`、`analysis_start_date`、`analysis_end_date`、`created_date`、`content_account_id`、`content_category` 和 `content_form`。选择全部账号时 `content_account_id` 为 `null`。内容分类可为 `all`（全部）、`seller`（商家自制）、`busi_coop`（达人合作）、`ugc`（买家内容）或 `else`（其他）。内容形式可为 `all`（短视频和图文）、`video`（短视频）或 `article`（图文）。日期为 `YYYY-MM-DD`，缺失和屏蔽字段为 `null`。报告上下文无法核对时为 `unrecognized`，`report` 为 `null`。明确的登录失效、权限不足及平台校验使用项目标准错误。实际 BI 指标需要授权品牌账号验收。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80519",
-  "status":"results","report":{"report_id":"9007199254740991","report_name":"品牌短视频复盘",
-    "analysis_start_date":"2026-11-15","analysis_end_date":"2026-11-27","created_date":"2026-11-29",
-    "content_account_id":"63629","content_category":"seller","content_form":"video"}
-}
-```
-
-### 直播自定义报告
-
-用有直播分析权限的品牌账号登记数据银行标签。在「直播分析」中打开「自定义报告」或选中一份报告。两项工具的最小请求均为 `{}`，可传 `tab_id` 指定标签。 [官方目录页面](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3870.js) · [官方详情页面](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6777.js)
-
-`taobao_databank_list_current_live_content_reports` 通过 `POST /api/paasapi` 的 `/duplo/v1/report/list/page/55` 执行只读查询，复用当前商家会话和页面 CSRF。目录采用页面已提交的报告名称搜索，保留当前页和每页 10 条的分页。返回 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`keyword`、`page`、`page_size`、`total_count`、`has_more` 和 `rows`。每条记录含 `report_id`、`report_name`、`analysis_type`、`analysis_start_date`、`analysis_end_date`、`created_date`、`report_status` 和 `can_view`。`analysis_type` 为 `zhibo`（直播）、`1`（历史短视频类型）或 `null`（原生目录展示占位符）。报告状态与[短视频和图文自定义报告](#短视频和图文自定义报告)相同。平台开放查看操作时 `can_view` 为真的报告状态是 `SUCCESS`。
-
-日期为 `YYYY-MM-DD`，创建时间按浏览器本地日期归一。报告编号以字符串返回。目录的分析时段不完整时，两个分析日期均为 `null`。查询确认无数据时为 `empty`。页面或授权结果无法对应时为 `unrecognized`，`rows` 为空数组，`keyword`、`page`、`total_count` 和 `has_more` 为 `null`。凭据过滤也可能将已识别结果中的编号、名称、日期、`keyword` 或 `total_count` 置为 `null`。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80521",
-  "status":"results","keyword":"店播","page":2,"page_size":10,"total_count":11,"has_more":false,
-  "rows":[{"report_id":"79519","report_name":"店播复盘","analysis_type":"zhibo",
-    "analysis_start_date":"2026-11-15","analysis_end_date":"2026-11-27","created_date":"2026-11-28",
-    "report_status":"SUCCESS","can_view":true}]
-}
-```
-
-`taobao_databank_read_current_live_content_report` 通过 `GET /api/paasapi` 的 `/duplo/v1/report/get/55` 核对当前报告的编号、类型和完整分析时段。返回相同的会话身份字段、`status` 和 `report`。`report` 包含 `report_id`、`report_name`、`analysis_type`、`analysis_start_date`、`analysis_end_date`、`created_date`、`shop_id`、`publisher_id` 和 `v_task`。后面三项来自当前内嵌报告已提交的筛选。店铺和发布者编号均以字符串返回，发布者也可使用值 `vtask`。选择全部店铺或全部发布者时，对应编号为 `null`。`v_task` 是布尔值，表示 BI 是否使用 V 任务筛选。接口省略名称或创建时间时，对应字段返回 `null`。受凭据过滤的编号、名称和日期同样以 `null` 返回。详情的绑定无法核对时为 `unrecognized` 且 `report` 为 `null`。登录失效、权限不足及平台校验沿用项目标准错误。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80521",
-  "status":"results","report":{"report_id":"79519","report_name":"店播复盘","analysis_type":"zhibo",
-    "analysis_start_date":"2026-11-15","analysis_end_date":"2026-11-27","created_date":"2026-11-28",
-    "shop_id":"9007199254740993","publisher_id":"vtask","v_task":true}
-}
-```
-
 ### 自定义商品分析报告
 
-用有自定义商品分析权限的品牌账号登记数据银行标签，进入「商品分析」下的「自助分析」。两个工具的最小请求均为 `{}`，可传 `tab_id` 指定标签。工具沿用已登记品牌会话和 `/api/paasapi` 的路径 Cookie，使用 `GET /api/paasapi` 的 `/api/item/report/list` 读取报告。 [官网页面、筛选及报告接口](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3251.js) · [官网列表及当前报告状态](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/4670.js)
+> 已移除的当前页入口：`taobao_databank_read_current_commodity_analysis_report`。这些入口及其旧示例不再可调用；本节其他业务接口仍保留。
 
-`taobao_databank_list_commodity_analysis_reports` 在目录页按工具参数查询。`page` 从 1 开始，每页 10 条。可指定 `item_type`（`Item` 商品或 `ItemSet` 商品集）、`cycle`（`ONCE` 指定时段或 `CYCLE` 自动追踪）及 `report_status`（`SUCCESS`、`UPDATING`、`FAILED` 或 `TRACKING_STOPPED`）。`keyword` 最长 240 字符，搭配 `search_by` 指定搜索报告名称（`Report`，默认）、商品名称（`Item`）或商品编号（`ItemId`）。排序字段 `sort_by` 支持 `CREATE_TIME`（默认）或 `MODIFIED_TIME`，`sort_direction` 支持 `DESC`（默认）或 `ASC`。
+用有自定义商品分析权限的品牌账号登记数据银行会话。保留的目录工具最小请求为 `{}`，沿用已登记品牌会话和 `/api/paasapi` 的路径 Cookie，使用 `GET /api/paasapi` 的 `/api/item/report/list` 读取报告。 [官网页面、筛选及报告接口](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3251.js) · [官网列表及当前报告状态](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/4670.js)
 
-目录返回身份字段 `platform`、`tab_id`、`account_id`、`brand_id`，以及 `status`、生效的页码和查询条件、`page_size`、`total_count`、`has_more` 与 `rows`。每条记录含报告编号和名称、商品或商品集的编号和名称、类型、周期、报告状态、配置的分析起止日期、创建日期、最近完成更新的日期及 `can_view`。日期用 `YYYY-MM-DD`，编号用字符串，`can_view` 为布尔值，状态为 `SUCCESS` 或 `TRACKING_STOPPED` 时可查看。缺失及受凭据过滤的字符串或日期为 `null`。报告仍在创建或待计算时，更新日期为 `null`。确认无数据或请求页超过末页时为 `empty`。页面或身份上下文无法对应时为 `unrecognized`，总数和后续分页状态为 `null`，记录为空。
+`taobao_databank_list_commodity_analysis_reports` 通过原生目录接口按工具参数查询。`page` 从 1 开始，每页 10 条。可指定 `item_type`（`Item` 商品或 `ItemSet` 商品集）、`cycle`（`ONCE` 指定时段或 `CYCLE` 自动追踪）及 `report_status`（`SUCCESS`、`UPDATING`、`FAILED` 或 `TRACKING_STOPPED`）。`keyword` 最长 240 字符，搭配 `search_by` 指定搜索报告名称（`Report`，默认）、商品名称（`Item`）或商品编号（`ItemId`）。排序字段 `sort_by` 支持 `CREATE_TIME`（默认）或 `MODIFIED_TIME`，`sort_direction` 支持 `DESC`（默认）或 `ASC`。
+
+目录返回身份字段 `platform`、`account_id`、`brand_id`，以及 `status`、生效的页码和查询条件、`page_size`、`total_count`、`has_more` 与 `rows`。每条记录含报告编号和名称、商品或商品集的编号和名称、类型、周期、报告状态、配置的分析起止日期、创建日期、最近完成更新的日期及 `can_view`。日期用 `YYYY-MM-DD`，编号用字符串，`can_view` 为布尔值，状态为 `SUCCESS` 或 `TRACKING_STOPPED` 时可查看。缺失及受凭据过滤的字符串或日期为 `null`。报告仍在创建或待计算时，更新日期为 `null`。确认无数据或请求页超过末页时为 `empty`。页面或身份上下文无法对应时为 `unrecognized`，总数和后续分页状态为 `null`，记录为空。
 
 ```json
 {
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80524",
+  "platform":"taobao_databank","account_id":"品牌账号","brand_id":"80524",
   "status":"results","page":2,"page_size":10,"total_count":11,"has_more":false,
   "item_type":"ItemSet","cycle":"CYCLE","report_status":"TRACKING_STOPPED","keyword":"新品套组","search_by":"Item",
   "sort_by":"MODIFIED_TIME","sort_direction":"ASC",
@@ -2677,7 +1977,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80524",
+  "platform":"taobao_databank","account_id":"品牌账号","brand_id":"80524",
   "status":"results","report":{"report_id":"9007199254740997","report_name":"双11商品集复盘",
     "item_type":"ItemSet","item_id":"9007199254740999","item_name":"新品套组","cycle":"CYCLE","report_status":"TRACKING_STOPPED",
     "analysis_start_date":"2026-11-01","analysis_end_date":"2026-11-30","created_date":"2026-11-01",
@@ -2686,37 +1986,19 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-### 报告涵盖商品
-
-打开有权限查看的商品集分析报告后，调用 `taobao_databank_list_current_commodity_report_items`。最小请求为 `{}`，可用 `tab_id` 选择已登记标签。按 `offset` 和 `limit` 取一批商品，默认从第 0 条开始取 50 条，每批可取 1 至 100 条。下一批的 `offset` 加上本批返回的条数。每次调用都读取当时的编号列表，跨批次比对 `report_id`、`item_set_id` 和 `snapshot_date`，其中任一变化时从第 0 条重新读取。
-
-工具在已登记品牌会话中按报告名称查找授权目录的前 10 页，核对当前报告和商品集编号。通过 `GET /api/paasapi` 的 `/api/item/report/itemList` 读取涵盖商品编号，再用 `/api/dimension/listChildDimension` 读取本批的商品资料。追踪报告（`CYCLE`）使用最近产出日期，页面选中较早的单日时仍使用该日期。指定时段报告（`ONCE`）的 `snapshot_date` 为 `null`。商品按报告成员接口的顺序返回。 [官网商品报告与涵盖商品实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3251.js)
-
-返回身份字段 `platform`、`tab_id`、`account_id`、`brand_id`，以及示例中的其余字段。`item_set_count` 是页头「涵盖商品」显示的集合内商品数，`total_count` 是本次报告涵盖商品的编号总数。`has_more` 表示同一快照下是否还有下一批。`details_available` 表示商品资料接口返回了该编号对应的记录。资料缺失时保留可公开的商品编号和链接，名称和图片为 `null`。图片链接只保留允许的阿里 CDN 资源地址和路径。受凭据过滤的字段为 `null`。
-
-编号列表为空或偏移量超过末尾时为 `empty`，保留报告、商品集和快照范围。当前报告为单商品，或页面与授权报告无法核对时为 `unrecognized`，仅保留身份和分页入参，`rows` 为空，其余字段为 `null`。登录失效、权限不足和平台校验使用项目标准错误。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80524",
-  "status":"results","report_id":"9007199254740997","item_set_id":"9007199254740999","item_set_name":"新品套组",
-  "cycle":"CYCLE","snapshot_date":"2026-11-28","item_set_count":5,"total_count":4,"offset":1,"limit":1,"has_more":true,
-  "rows":[{"item_id":"9007199254741055","item_name":"商品一","item_url":"https://item.taobao.com/item.htm?id=9007199254741055",
-    "image_url":"https://img.alicdn.com/product.png","details_available":true}]
-}
-```
-
 ### 商品集管理
 
-用有商品集管理权限的品牌账号登记数据银行标签，进入「商品分析」下的「商品集管理」。两个工具的最小请求均为 `{}`，可用 `tab_id` 指定标签。两项查询沿用项目商家会话和 `/api/paasapi` 的路径 Cookie。 [官方目录实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3251.js) · [官方目录响应结构](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6965.js)
+> 已移除的当前页入口：`taobao_databank_read_current_item_set_rules`。这些入口及其旧示例不再可调用；本节其他业务接口仍保留。
 
-`taobao_databank_list_item_sets` 通过 `GET /api/paasapi` 的 `/api/item/list` 查询目录。`page` 从 1 开始，每页 10 条。`keyword` 为商品集名称搜索，去掉两端空白后提交，默认空字符串，输入上限 240 字符。工具使用工具入参查询并保留页面当前筛选。
+用有商品集管理权限的品牌账号登记数据银行会话。保留的目录工具最小请求为 `{}`，查询沿用项目商家会话和 `/api/paasapi` 的路径 Cookie。 [官方目录实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/3251.js) · [官方目录响应结构](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/6965.js)
 
-目录返回 `platform`、`tab_id`、`account_id`、`brand_id`、`status`、`keyword`、`page`、`page_size`、`total_count`、`has_more` 与 `rows`。每条记录含字符串编号 `item_set_id`、名称 `item_set_name`、原生来源和状态代码 `source` 与 `item_set_status`、商品数量 `item_count` 及浏览器本地创建日期 `created_date`。一万及以下的可见数量返回整数，超过 10,000 的数量保留页面显示 `"10,000+"`。计算中（`CREATING`）或失败（`CREATE_FAILED`）时商品数量为 `null`。无数据或查询超过末页时为 `empty`。页面无法绑定时为 `unrecognized`，总数和续页状态为 `null`，记录为空。
+`taobao_databank_list_item_sets` 通过 `GET /api/paasapi` 的 `/api/item/list` 查询目录。`page` 从 1 开始，每页 10 条。`keyword` 为商品集名称搜索，去掉两端空白后提交，默认空字符串，输入上限 240 字符。查询条件完全由工具入参决定。
+
+目录返回 `platform`、`account_id`、`brand_id`、`status`、`keyword`、`page`、`page_size`、`total_count`、`has_more` 与 `rows`。每条记录含字符串编号 `item_set_id`、名称 `item_set_name`、原生来源和状态代码 `source` 与 `item_set_status`、商品数量 `item_count` 及浏览器本地创建日期 `created_date`。一万及以下的可见数量返回整数，超过 10,000 的数量保留页面显示 `"10,000+"`。计算中（`CREATING`）或失败（`CREATE_FAILED`）时商品数量为 `null`。无数据或查询超过末页时为 `empty`。页面无法绑定时为 `unrecognized`，总数和续页状态为 `null`，记录为空。
 
 ```json
 {
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80526",
+  "platform":"taobao_databank","account_id":"品牌账号","brand_id":"80526",
   "status":"results","keyword":"重点","page":1,"page_size":10,"total_count":1,"has_more":false,
   "rows":[{"item_set_id":"9007199254741099","item_set_name":"店铺重点商品集",
     "source":"CUSTOM","item_set_status":"CREATED","item_count":"10,000+","created_date":"2026-12-01"}]
@@ -2729,7 +2011,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80526",
+  "platform":"taobao_databank","account_id":"品牌账号","brand_id":"80526",
   "status":"results","item_set_id":"9007199254741099","item_set_name":"店铺重点商品集",
   "rules":[
     {"relation":null,"selection_lv1":"SHOP","selection_lv2":"PRODUCT_ID",
@@ -2740,61 +2022,19 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-### 算力券余额和接收明细
-
-在已登记的品牌数据银行标签中切换到目标品牌和分组，打开「权益」页 `/#/equity`。两个工具的最小请求均为 `{}`，可用 `tab_id` 指定标签。应用使用现有商家会话及 `/api/paasapi` 的路径 Cookie，读取前核对页面与平台共享会话的分组标记，并在请求前后核对登录账号、品牌、分组和权限状态。成功响应共用 `platform`、`tab_id`、`account_id`、`brand_id`、数据基础标识 `base_id` 和当前分组标识 `department_id`。 [官网权益页组件](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/2620.js) · [官网会话实现](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/main.js)
-
-`taobao_databank_read_current_score_balance` 查询 `/api/v1/score/detail`，返回当前分组的 `remaining_score`。额度是算力券数量，以保留原精度的十进制字符串返回，例如 `"0"` 或 `"0.00"`。凭据过滤命中的值返回 `null`。
-
-```json
-{"platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80526","base_id":"90261",
- "department_id":"102","remaining_score":"0.00"}
-```
-
-`taobao_databank_list_current_score_income` 查询 `/api/v1/score/scoreIncomeList`，以 `page` 指定页码，从 1 开始，默认第 1 页，每页 10 条。返回 `status`、`page`、`page_size`、`total_count`、`has_more` 及平台顺序的 `rows`。平台确认所请求页并返回空明细时，`status` 为 `empty`。若平台切换了页码，工具返回 `PAGE_READ_FAILED`。每条记录返回浏览器显示日期 `income_date` 和 `expiry_date`、到账额度 `credited_score`、剩余额度 `remaining_score`、到期未用额度 `unused_at_expiry`、平台来源 `source` 和记录状态 `record_status`。状态为 `active`、`expired` 或 `null`，到期未用额度仅对已过期记录有值。天合币兑换和现金购买可能返回 `source_account_name`，现金购买还可能返回服务市场订单号 `service_order_id`，平台扶持可能返回 `grant_plan_description`。缺失、不可识别或因凭据过滤而隐藏的可选值返回 `null`。若 Chrome 无法取得数字字面量的原文，明细相关的可选字段为 `null`，余额返回读取失败。
-
-平台登录失效、权限不足、读取中切换身份或页面、人工验证均使用项目标准错误。出现人工验证时请在 Chrome 完成后重试。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80526","base_id":"90261","department_id":"102",
-  "status":"results","page":1,"page_size":10,"total_count":1,"has_more":false,
-  "rows":[{"income_date":"2026-10-01","expiry_date":"2026-11-30","credited_score":"50.000",
-    "remaining_score":"5","unused_at_expiry":"5","source":"平台扶持","record_status":"expired",
-    "source_account_name":null,"service_order_id":null,"grant_plan_description":"活动发放"}]
-}
-```
-
-### 到期标签管理
-
-`taobao_databank_read_current_tag_expiration` 在已登记的品牌数据银行标签中读取「到期标签管理」`/#/expireTagManage`。最小请求为 `{}`。`tab_id` 可指定标签，`offset` 可指定两份列表各自的起点，从 0 开始且默认 0，上限为 9,007,199,254,740,891。`limit` 为每份列表的最大条数，取 1–100，默认 100。只查询 `GET /api/paasapi` 的 `/api/v1/package/expire/detail`、`/quota/resource/expire/tag/list` 和 `/quota/resource/expire/list`。每个请求前后核对当前品牌和分组。 [官网路由组件](https://assets.tbcdn.cn/s/v/base-tech-fe/new-assets-data-bank-client/26.11.0301/5745.js)
-
-输出包含 `platform`、`tab_id`、`account_id`、`brand_id`、`base_id`、`department_id`、`offset` 和 `limit`。数据基础标识 `base_id` 和分组标识 `department_id` 命中凭据过滤时为 `null`。`quota_status` 为 `listed`、`not_listed` 或 `permission_denied`。`expiring_quota_count` 是平台明确返回的即将到期的标签使用额度，零值为 `0`。无对应额度记录、无权限或命中凭据过滤时为 `null`。标签过期池的记录用于排定过期顺序。额度和过期池条目分别计量。
-
-`subscribed_tags` 和 `expiration_pool` 各返回 `status`、`total_count`、`next_offset` 及 `rows`。两份列表各自保持平台顺序。每行包含 `tag_id` 和 `tag_name`，其中在用标签使用平台 `tagEname`，过期池使用其条目 `id`。缺失名称或命中凭据过滤的值为 `null`。空列表和超过末尾的请求返回 `empty`，总数仍在。平台明确拒绝单个来源的读取权限时，该来源标记 `permission_denied`，总数和续读偏移量均为 `null`。三个来源均无权读取时返回 `PERMISSION_DENIED`。登录过期、分组变更或人工验证会立即停止后续请求。
-
-```json
-{
-  "platform":"taobao_databank","tab_id":"tab","account_id":"品牌账号","brand_id":"80526",
-  "base_id":"90261","department_id":"102","offset":0,"limit":100,"quota_status":"listed","expiring_quota_count":0,
-  "subscribed_tags":{"status":"results","total_count":1,"next_offset":null,"rows":[{"tag_id":"repeat_buy","tag_name":"复购"}]},
-  "expiration_pool":{"status":"empty","total_count":0,"next_offset":null,"rows":[]}
-}
-```
-
 ## 淘宝星河订单管理
 
-在项目管理的 Chrome 登录已开通淘宝星河的账号，选择有订单权限的身份，并打开「订单管理」。使用 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_star","platforms":["taobao_star"]}` 登记标签。工具核对所选标签已挂载的身份、平台用户信息和权限，各自确认操作人、资产账号和员工角色。订单读取前后核对同一身份和路径 Cookie。其他标签切换账号后，若此标签仍显示原账号订单，工具返回 `IDENTITY_MISMATCH`。登录失效、权限不足和需要人工验证时返回项目标准错误。 [星河账号范围](https://terms.alicdn.com/legal-agreement/terms/b_platform_service_agreement/20260203202028210/20260203202028210.html) · [官网会话客户端](https://g.alicdn.com/mm/union-star/0.7.11/portal.js)
+在项目管理的 Chrome 登录已开通淘宝星河的账号，选择有订单权限的身份，并打开「订单管理」。使用 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_star","platforms":["taobao_star"]}` 登记会话。工具通过原生用户与角色接口确认操作人、资产账号和员工角色，在内部执行页请求订单接口。订单读取前后核对同一身份和路径 Cookie；身份切换返回 `IDENTITY_MISMATCH`。登录失效、权限不足和需要人工验证时返回项目标准错误。 [星河账号范围](https://terms.alicdn.com/legal-agreement/terms/b_platform_service_agreement/20260203202028210/20260203202028210.html) · [官网会话客户端](https://g.alicdn.com/mm/union-star/0.7.11/portal.js)
 
-`taobao_star_list_orders` 的最小请求为 `{}`。可用 `tab_id` 指定已登记的订单管理页，`page` 从 1 起，`page_size` 接受 10、20、30 或 50，默认为 20。`keyword` 去掉两端空白后最长 240 字符，默认按订单名称（`order_name`）搜索。指定 `search_by: "order_id"` 时填页面展示订单号的数字字符串。`order_status` 接受状态字典的编码。`member_type` 仅适用于品牌身份，接受投放方式字典的编码，默认沿用官网品牌投放值 `"5"`。工具先核对指定值在当前字典中可用，再发起订单查询。已挂载的订单管理页通过 `GET /api/one/order/list` 使用工具入参分页及筛选。 [订单页面、筛选与字段](https://g.alicdn.com/mm/union-star/0.7.11/caefc703.async.js) · [订单查询及字典接口](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js)
+`taobao_star_list_orders` 的最小请求为 `{}`。`page` 从 1 起，`page_size` 接受 10、20、30 或 50，默认为 20。`keyword` 去掉两端空白后最长 240 字符，默认按订单名称（`order_name`）搜索。指定 `search_by: "order_id"` 时填页面展示订单号的数字字符串。`order_status` 接受状态字典的编码。`member_type` 仅适用于品牌身份，接受投放方式字典的编码，默认沿用官网品牌投放值 `"5"`。工具先核对指定值在当前字典中可用，再发起订单查询。工具通过 `GET /api/one/order/list` 按显式入参分页及筛选。 [订单页面、筛选与字段](https://g.alicdn.com/mm/union-star/0.7.11/caefc703.async.js) · [订单查询及字典接口](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js)
 
-返回 `platform`、`tab_id`、操作人的 `account_id`、资产账号的 `asset_member_id` 和当前 `role_type`。页级结果包含生效的查询参数、`total_count`、`has_more` 及按平台顺序返回的 `rows`。当前页无订单时，`status` 为 `empty`，有订单时为 `results`。当前页条数和平台总数不符时返回 `PAGE_READ_FAILED`。
+返回 `platform`、操作人的 `account_id`、资产账号的 `asset_member_id` 和当前 `role_type`。页级结果包含生效的查询参数、`total_count`、`has_more` 及按平台顺序返回的 `rows`。当前页无订单时，`status` 为 `empty`，有订单时为 `results`。当前页条数和平台总数不符时返回 `PAGE_READ_FAILED`。
 
 每行包含后端内部 `order_id` 和页面的 `display_order_id`，均为字符串。方案编号、名称及 BN 号仅在资产账号开放方案列时返回。代理商的编号和名称遵循品牌账户的代投列规则。投放起止时间保留页面时区使用的日期或日期时间。官网的无截止日标记返回 `null`。`budget_fen` 是订单预算，`service_fee_fen` 是平台服务费，`total_fen` 是页面合计，三项均为整数分。平台未提供服务费时服务费字段为 `null`，页面合计按零服务费计算。缺失、无法按契约读取或受凭据过滤的字段为 `null`。
 
 ```json
 {
-  "platform":"taobao_star","tab_id":"tab","account_id":"70001","asset_member_id":"9007199254741143","role_type":5,
+  "platform":"taobao_star","account_id":"70001","asset_member_id":"9007199254741143","role_type":5,
   "status":"results","page":2,"page_size":20,"search_by":"order_name","keyword":"复购推广",
   "order_status":"2","member_type":"6","total_count":21,"has_more":false,
   "rows":[{"order_id":"9207199254741189","display_order_id":"9407199254741151","order_name":"复购推广",
@@ -2805,466 +2045,30 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-### 当前订单推广效果
-
-订单详情开放「推广效果」后，进入该标签并在页面选定统计日期和筛选条件，再调用 `taobao_star_read_current_order_effect`。最小请求为 `{}`，可传已登记的 `tab_id`。工具沿用淘宝星河会话，按详情地址中的内部订单编号核对当前订单、展示订单号和推广效果权限。读取前核对当前日期、筛选项和平台默认值。已加载的订单详情明确缺少推广效果权限时返回 `PERMISSION_DENIED`。有权限但页面尚未打开报表，或日期和筛选尚未就绪时返回 `unrecognized` 和 `report: null`。 [官网订单详情](https://g.alicdn.com/mm/union-star/0.7.11/8006f91c.async.js)
-
-普通推广（`promotion`）使用当前订单的项目、媒体和投放方式等报表范围，包含页面已提交的 `content_id`。投流产品沿用当前打开的「投放数据」（`feed_delivery`）或「效果数据」（`feed_effect`），按展示订单号读取，此时 `content_id` 为 `null`。两类报表读取各自的汇总和逐日趋势。下拉选项的搜索词用于核对选项列表，报表按已生效的选项取数。日期按平台页面的自然日发送，请求从开始日的 00:00:00 到结束日的 23:59:59。 [普通推广组件](https://g.alicdn.com/mm/union-star/0.7.11/6d1b7bdd.async.js) · [汇总和趋势组件](https://g.alicdn.com/mm/union-star/0.7.11/76246b69.async.js) · [投流产品组件](https://g.alicdn.com/mm/union-star/0.7.11/00042b43.async.js)
-
-返回 `platform`、`tab_id`、操作人的 `account_id`、`asset_member_id`、`status` 和 `report`。报告包含两种订单编号、报表类型、媒体、内容编号、起止日期、更新时间和生效的 `filters`。只返回本期平台指标配置中已有的指标。每个 `metrics` 项包含键、名称、分组、平台显示类型、口径说明 `definition` 和汇总原值。口径说明来自平台指标提示，按纯文本返回。日趋势 `trend` 按日期排序，对应指标使用相同的键和单位。数值以十进制文本保留原来的精度，缺失或无法读取的值为 `null`。例如 `toPercentage100` 的 `"0.02150"` 对应页面显示的 2.15%。可确认报表范围但无可用数值时为 `empty`。切换订单、账户、报表标签或筛选时停止读取。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71001","asset_member_id":"9007199254741231","status":"results",
-  "report":{
-    "order_id":"9007199254741209","display_order_id":"9007199254741221","variant":"promotion","media":"RED_BOOK",
-    "content_id":"note-12","start_date":"2026-11-19","end_date":"2026-11-20","last_update_time":"2026-11-21 08:00:00",
-    "filters":{"cpsType":"ordered"},
-    "metrics":[{"key":"impressions","label":"曝光","group":"站内","display_type":"toInteger","definition":"在本期展示","value":"17"},
-      {"key":"rate","label":"转化率","group":"站内","display_type":"toPercentage100","definition":null,"value":"0.02150"}],
-    "trend":[{"date":"2026-11-19","values":{"impressions":"0","rate":null}},{"date":"2026-11-20","values":{"impressions":"17","rate":"0.02150"}}]
-  }
-}
-```
-
-### 当前推广效果明细
-
-在订单详情「推广效果」页选择「数据明细」下的平台维度，再调用 `taobao_star_list_current_order_effect_details`。最小请求为 `{}`，可传已登记的 `tab_id`、从 1 起的 `page` 和 `page_size`（10、20、30 或 50）。省略 `page` 时查询第一页，省略 `page_size` 时沿用明细表当前条数。查询复用现有淘宝星河会话。它核对订单和页面身份、推广效果权限、当前维度、已生效的明细筛选及排序。明细的日期和筛选来自当前明细表。 [普通推广明细](https://g.alicdn.com/mm/union-star/0.7.11/6d1b7bdd.async.js) · [投流产品明细](https://g.alicdn.com/mm/union-star/0.7.11/00042b43.async.js)
-
-普通推广（`promotion`）沿用明细选择的具体时间，内容维度保留页面已提交的 `contentId`，知乎订单也支持页面选择的 `subEventId`。投流的「投放数据」（`feed_delivery`）和「效果数据」（`feed_effect`）按各自的明细日期查询整日。维度的编码和名称取当前授权订单可选的明细维度。明细列按平台返回的配置输出，保留名称、分组、显示类型和口径的纯文本。查询结果的数字保留十进制文本，布尔值保留原类型，链接只保留 HTTP 或 HTTPS 的地址和路径。投流明细中，平台在计划、单元、创意或事件名称旁展示编号时，结果将编号附在该行。 [订单明细接口](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js) · [投流配置、明细与显示字段](https://g.alicdn.com/mm/union-star/0.7.11/00042b43.async.js)
-
-报告带回订单两种编号、维度、媒体、明细筛选、内容搜索、排序、起止时间、可读的更新时间和活动分页。`dimension.key` 始终为字符串，发给平台的 JSON 筛选范围保留原始维度类型。投流的原始维度值为数字零时，平台省略筛选控件和更新时间，工具返回 `filters: {}` 和 `last_update_time: null`。`sort.key` 是页面传给平台的排序键，可能与列键不同。列和行值遵循页面列的可见性。已确认无数据或页码在末页之后为 `empty`。页面没有可识别的明细视图，或维度、筛选仍未生效时为 `unrecognized`，`report` 为 `null`。查询期间页面范围发生变化或平台要求人工验证时停止。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71001","asset_member_id":"9007199254741231","status":"results",
-  "report":{
-    "order_id":"9007199254741209","display_order_id":"9007199254741221","variant":"feed_effect","media":"RED_BOOK",
-    "dimension":{"key":"creative","label":"素材"},"start_time":"2026-11-05 00:00:00","end_time":"2026-11-06 23:59:59",
-    "last_update_time":"2026-11-21 08:00:00","filters":{"region":"east"},"content_search":null,"sort":null,
-    "page":2,"page_size":10,"total_count":11,"has_more":false,
-    "columns":[{"key":"creativeName","label":"素材","group":null,"display_type":null,"definition":null},
-      {"key":"clicks","label":"点击","group":null,"display_type":"toInteger","definition":"有效点击，按日"}],
-    "rows":[{"values":{"creativeName":"素材一","clicks":"0"},"identifiers":{"creativeId":"9007199254741237"}}]
-  }
-}
-```
-
-### 内容挂链及商品解析
-
-`taobao_star_list_current_order_content_links` 读取普通推广订单的「解析明细」。在已登记的 `taobao_star` 标签中打开订单详情，在「推广效果」进入「内容挂链及商品解析」。入口由平台在对应流量类型下提供。工具核对当前已打开的抽屉、订单归属和推广效果权限，然后以订单展示编号查询该列表。官方说明列表显示可正常解析的挂链。 [官网界面](https://g.alicdn.com/mm/union-star/0.7.11/6d1b7bdd.async.js) · [官网请求](https://g.alicdn.com/mm/union-star/0.7.11/f33504b8.async.js)
-
-返回体、分页或明细行声明的订单编号与当前订单冲突时，返回 `IDENTITY_MISMATCH`。
-
-最小请求为 `{}`。可传 `tab_id` 选择已登记的星河标签，传 `page` 指定从 1 起的页码，传 `page_size` 指定 10、20、30 或 50 条。省略分页字段时使用抽屉的当前设置。抽屉列表独立于推广效果表的日期和筛选。
-
-报告包括两个订单编号、媒体编码、页码、每页条数、总条数、是否还有后续页，以及页面显示字段对应的行。任务名称、内容编号、达人 PID、挂链和关联商品字段缺失时为 `null`。商品字段全部缺失或被过滤时，`product` 为 `null`。媒体编码与总条数如果被凭据过滤，也返回 `null`。长编号按字符串返回。商品价格为人民币元的十进制字符串，销量使用页面显示文本。安全的 HTTP(S) 链接保留业务查询参数，去掉片段。含可识别凭据的链接返回 `null`。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71001","asset_member_id":"9007199254741231","status":"results",
-  "report":{
-    "order_id":"9007199254741209","display_order_id":"9007199254741221","media":"RED_BOOK",
-    "page":3,"page_size":10,"total_count":21,"has_more":false,
-    "rows":[{"task_name":"推广任务","content_id":"9007199254741239","creator_pid":"mm_111_222_333",
-      "content_url":"https://s.click.taobao.com/t?e=example-route","product":{
-        "item_id":"9007199254741241","title":"关联商品","url":"https://item.taobao.com/item.htm?id=9007199254741241",
-        "image_url":"https://img.alicdn.com/item.png","price_yuan":"19.90","sales_text":"1.2万+"
-      }}]
-  }
-}
-```
-
-已确认的空页返回 `status: "empty"` 和 `rows: []`。当前标签未打开可识别的抽屉时返回 `status: "unrecognized"` 和 `report: null`。平台回显页与请求不一致时返回 `PAGE_READ_FAILED`。读取期间关闭抽屉或切换分页时返回 `PAGE_CHANGED`。平台要求人工验证时停止读取。已有星河登记首次读取遇到 `AUTH_EXPIRED` 时，可在当前已登录标签通过原有 `login` 更新 Cookie 范围。
-
-### 投流产品
-
-`taobao_star_list_current_order_feed_products` 读取淘宝星河订单详情当前「投流产品」标签。使用已登记的星河商家会话。工具核对标签中的内部订单编号、当前订单的投流产品权限和已选任务状态，按该订单分页查询。官网用独立的状态目录提供选项。 [官网标签与字段](https://g.alicdn.com/mm/union-star/0.7.11/8006f91c.async.js) · [官网请求实现](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js)
-
-最小请求为 `{}`。可用 `tab_id` 指定已登记的标签，`page` 指定从 1 起的页码，`page_size` 指定 10、20、30 或 50 条。省略分页字段时使用当前页设置。任务状态沿用页面选择。已选项在返回中带原始编码和标签，编码可以是字符串或整数。平台状态目录未提供已选项且当前为无筛选时，`status_filter` 为 `null`。
-
-每行返回产品名称、属性名称、状态、投流预算金额和目标交付金额。金额使用平台文本或原始十进制数字文本，保留零值和大数精度。两项金额的单位按授权页面对账。行字段缺失、显示为占位符或命中凭据过滤时为 `null`。媒体、总条数或状态编码命中凭据过滤时，对应的 `media`、`total_count` 或 `status_filter` 为 `null`。只有状态标签被过滤时保留编码，`status_filter.label` 为 `null`。已确认的空页返回 `empty` 和 `rows: []`。当前页面范围无法确认、状态目录发生变化或筛选尚未生效时，可返回 `unrecognized` 和 `report: null`。平台拒绝访问、返回其他订单或要求人工验证时停止读取。已有星河登记遇到新请求路径的 Cookie 范围变化时，可通过原有 `login` 更新登记。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71001","asset_member_id":"9007199254741231","status":"results",
-  "report":{
-    "order_id":"9007199254741209","display_order_id":"9007199254741221","media":"RED_BOOK",
-    "status_filter":{"value":"RUNNING","label":"进行中"},"page":3,"page_size":10,"total_count":21,"has_more":false,
-    "rows":[{"name":"品牌投流","property_name":"内容推广","status_label":"进行中",
-      "budget_amount_text":"9007199254740993.25","target_delivery_amount_text":"0"}]
-  }
-}
-```
-
-### 达人列表
-
-`taobao_star_list_current_order_talents` 读取淘宝星河订单当前「达人列表」的费用汇总和分页明细。沿用已登记的商家账号与 Cookie。工具按当前订单的达人子任务权限校验，传递完整的展示订单编号。品牌读取代理商发起的订单时沿用官网的发起方筛选。 [官网达人列表](https://g.alicdn.com/mm/union-star/0.7.11/8006f91c.async.js) · [官网费用与列表请求](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js)
-
-最小请求为 `{}`。可传 `tab_id` 选择已登记的标签，`page` 从 1 起，`page_size` 接受 10、20 或 40。省略分页字段时沿用当前列表。工具使用页面已选的媒体任务状态和已提交的媒体订单 ID 搜索，输入框中的草稿由页面提交后生效。未按状态或订单 ID 筛选时，`status_filter` 或 `media_order_search` 分别为 `null`。状态编码保留字符串或整数，命中凭据过滤时隐藏编码和标签，只有标签命中时保留编码。
-
-汇总金额以人民币分的整数文本返回。订单总金额是内容预算与平台服务费预算之和。服务费预算按十进制精度从元折算为分，半分取较大的整数分。汇总分项缺失时为 `null`，总金额只在两个组成项可读时计算。费用汇总覆盖当前订单。明细金额按页面单位返回人民币元的十进制文本，平台服务费对应逐达人实际服务费。行还包含媒体任务的长编号和名称、达人昵称、媒体、状态、平台是否提示取消服务费减免和安全的内容链接。缺失或被过滤的文本和金额为 `null`。Chrome 无法提供 JSON 数字原文时，数字型金额为 `null`，已由平台返回为文本的金额仍可读取。媒体编码或总条数命中凭据过滤时也为 `null`。空页仍可返回当前订单的费用汇总。读取中发生身份或筛选错配、权限撤回或人工验证时停止。 [官网金额格式组件](https://g.alicdn.com/mm/union-star/0.7.11/portal.js)
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71001","asset_member_id":"9007199254741231","status":"results",
-  "report":{
-    "order_id":"9007199254741209","display_order_id":"9007199254741221","media":"RED_BOOK",
-    "status_filter":{"value":0,"label":"待处理"},"media_order_search":"job+A&1",
-    "page":3,"page_size":10,"total_count":21,"has_more":false,
-    "fee_summary":{"order_total_fen":"9007199254864691","content_budget_fen":"9007199254741234",
-      "occupied_budget_fen":"0","service_fee_budget_fen":"123457","settled_service_fee_fen":"1200"},
-    "rows":[{"media_order_id":"9007199254741261","media_order_name":"品牌内容","nickname":"公开昵称","media_name":"小红书",
-      "media_order_amount_yuan":"90071992547409.88","status_label":"待处理","platform_service_fee_yuan":"0",
-      "service_fee_discount_disabled":true,"content_url":"https://example.com/note?id=7"}]
-  }
-}
-```
-
-已确认的空页返回 `empty` 和 `rows: []`。无法确认当前标签或状态选项时返回 `unrecognized` 和 `report: null`。已有星河登记遇到新请求路径的 Cookie 范围变化时，可通过原有 `login` 更新登记。
-
-### 达人信息
-
-`taobao_star_list_current_order_creator_info` 读取星河订单「达人信息」页当前账号可见的达人表格。入口按该订单的达人信息权限识别，沿用已登记的星河商家会话。工具使用平台为当前角色及订单产品配置的列，并确认新读取的列仍与页面一致。已提交的达人昵称、达人 ID、达人状态、达人类型和页面当前已生效的其他筛选随请求提交。服务商输入多个英文逗号分隔的 ID 时，按平台请求拆分。 [官网达人信息组件](https://g.alicdn.com/mm/union-star/0.7.11/be5cbece.async.js) · [官网列表请求](https://g.alicdn.com/mm/union-star/0.7.11/2243c950.async.js)
-
-最小请求为 `{}`。可传 `tab_id` 选择已登记的标签，`page` 为从 1 起的整数，上限为 180143985094819。省略 `page` 时读取当前页。每页固定 50 条。`total_count` 为筛选后的总条数，`has_more` 表示其后还有数据。`order_id` 和 `display_order_id` 分别为内部和展示订单编号。
-
-`columns` 保留平台列的顺序、列名、可用分组、显示类型和指标说明。`rows` 以列编码为键。字符串保留接口数据口径，数字为十进制文本或原始科学计数法文本，避免长编号和高精度指标丢失。金额、比例等指标的显示口径依列说明和显示类型确定。布尔单元格保留 `true` 或 `false`。内容链接可为单条 URL 或 URL 数组。商品信息包含商品编号、名称和失效标记。结构化分布按标签返回标量列表。缺失、无法安全读取或命中凭据过滤的单元格为 `null` 或从链接、分布列表中移除。隐藏列、附件和审批链接从结果省略。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71001","asset_member_id":"9007199254741231","status":"results",
-  "report":{
-    "order_id":"9007199254741209","display_order_id":"9007199254741221","media":"RED_BOOK",
-    "filters":{"nick":"已提交","koxStatusCode":0},"page":2,"page_size":50,"total_count":51,"has_more":false,
-    "columns":[{"key":"koxId","label":"达人 ID","group":"达人","display_type":null,"definition":null},
-      {"key":"koxNick","label":"达人昵称","group":"达人","display_type":null,"definition":null},
-      {"key":"koxStatusDesc","label":"达人状态","group":null,"display_type":null,"definition":null},
-      {"key":"contentLinks","label":"作品链接","group":null,"display_type":"urlList","definition":null}],
-    "rows":[{"koxId":"9007199254741269","koxNick":"达人 Alice","koxStatusDesc":"待提交",
-      "contentLinks":["https://example.com/notes?id=7"]}]
-  }
-}
-```
-
-已确认的空页返回 `empty`，保留筛选、列和分页，`rows` 为 `[]`。无法确认当前达人信息标签、列配置或状态时返回 `unrecognized` 和 `report: null`。权限、订单或页面范围变化，以及人工验证提示会停止读取。如果现有星河登记因新状态路径上的 Cookie 范围变化而失效，可通过原有 `login` 更新登记。
-
-### 搜索词分析
-
-`taobao_star_list_current_order_search_words` 读取已登记的星河订单「多维分析 → 搜索词分析」。工具核对当前订单、订单的多维分析权限和搜索词子页权限。小红书读取全部内容，提供「全部内容」选择器的其他媒体沿用当前选项。选择单条内容时，工具先核对其仍在该订单的可选目录。 [官网搜索词组件](https://g.alicdn.com/mm/union-star/0.7.11/8006f91c.async.js) · [官网数据请求](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js)
-
-最小请求为 `{}`。可传 `tab_id` 选择已登记的标签。`order_id` 和 `display_order_id` 分别为内部和展示订单编号。`content_id` 为当前选中的内容编号，读取全部内容时为 `null`。页面及响应中的数字 `0` 表示全部内容，文本 `"0"` 按单条内容编号处理。`rows` 按平台顺序返回，`rank` 从 1 开始，前 3 行对应页面的「关键词top3」。`weight` 是词云权重的原始数字文本，保留零值、科学计数法和高精度。实际权重口径由平台决定。Chrome 无法提供 JSON 数字原文时，数字型权重为 `null`，平台返回的数字文本仍可读取。数字型订单、内容回显或选项无法精确核对时结束对应查询。缺失或命中凭据过滤的单元格也为 `null`。单次最多接收 5000 行，平台在此页一次返回词云数据。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71301","asset_member_id":"9007199254741611","status":"results",
-  "report":{
-    "order_id":"9007199254741601","display_order_id":"9007199254741603","media":"DOUYIN",
-    "content_id":"9007199254741607",
-    "rows":[{"rank":1,"keyword":"冬季羽绒服","weight":"28.5"},{"rank":2,"keyword":"保暖外套","weight":"0"}]
-  }
-}
-```
-
-确认无搜索词时返回 `empty`，保留订单与内容范围，`rows` 为 `[]`。当前子页或已选内容无法确认，或所选内容编号在请求前命中凭据过滤时，返回 `unrecognized`，`report` 为 `null`。权限拒绝、读取时页面或内容变化、订单错配及人工验证会停止读取。如果新路径的 Cookie 范围发生变化，可通过原有 `login` 更新登记。
-
-### TOP 商品分析
-
-`taobao_star_list_current_order_top_items` 读取已登记的星河订单「多维分析 → TOP 商品分析」。工具通过当前订单的多维分析权限及 TOP 商品子页权限核对读取范围，并使用展示订单编号获取商品榜。 [官网商品表格](https://g.alicdn.com/mm/union-star/0.7.11/8006f91c.async.js) · [官网数据请求](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js)
-
-最小请求为 `{}`。可传 `tab_id` 选择已登记的标签。返回内部订单编号、展示订单编号、媒体及当前商品榜。`rows` 按平台顺序返回，`rank` 从 1 开始，对应页面的成交排名。每行包含商品编号、名称、商品类型、商品链接和主图链接。商品类型按页面任务标记返回「任务商品」或「其他商品」，未提供标记时沿用页面的「其他商品」。数字型商品编号按原始值转成十进制文本。Chrome 无法提供数字原文时，对应商品编号为 `null`。数字型订单、活动、项目或内容回显无法精确核对时停止读取。缺失的商品编号、名称、链接及命中凭据过滤的字段也为 `null`。平台一次返回整榜，工具单次最多接收 5000 行。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71301","asset_member_id":"9007199254741611","status":"results",
-  "report":{
-    "order_id":"9007199254741601","display_order_id":"9007199254741603","media":"DOUYIN",
-    "rows":[{"rank":1,"item_id":"9007199254741857","item_title":"保暖羽绒服","item_type":"任务商品",
-      "item_url":"https://item.taobao.com/item.htm?id=7","image_url":"https://img.alicdn.com/item.jpg"}]
-  }
-}
-```
-
-平台返回空榜时，工具返回 `empty` 和 `rows: []`，保留订单与媒体字段。当前 TOP 商品子页无法识别时返回 `unrecognized` 和 `report: null`。当前账号权限、订单或媒体错配、读取期间切换子页、人工验证均会停止读取。新请求路径上的 Cookie 范围变更时，可通过原有 `login` 更新登记。
-
-### 转化分析
-
-`taobao_star_read_current_order_conversion` 读取已登记的星河订单「多维分析 → 转化分析」中的人群画像维度数据。工具核对订单及转化子页的权限，沿用页面已选内容和人群，并核对当前表格与官网按媒体下发的列配置。小红书沿用页面的全部内容范围，其他媒体的单条内容需仍在当前订单的可选目录。 [官网转化分析组件](https://g.alicdn.com/mm/union-star/0.7.11/8006f91c.async.js) · [官网数据请求](https://g.alicdn.com/mm/union-star/0.7.11/39473c9f.async.js)
-
-最小请求为 `{}`。可传 `tab_id` 选择已登记的标签。`order_id` 和 `display_order_id` 分别为内部和展示订单编号，`media` 为订单媒体。`content_id` 为已选内容编号，全部内容为 `null`。`owner_type` 保留平台的人群选项值，可为字符串或整数，`owner_type_label` 为可读的人群名称。页面已提交空字符串时按平台原值查询。
-
-`columns` 按页面顺序返回列编码、名称、分组、显示类型和口径说明，并保留配置中可读的显式显示单位、小数位数和格式。`rows` 以列编码为键，数值指标使用接口原始数字文本，布尔值原样保留。整数人群编码如果也作为行列显示，按十进制文本返回。`toPercentage100` 在页面把原值乘以 100 后显示为百分比，`toPercentage` 直接按百分比展示原值，`toDoublePercentage` 先将原值除以 100。缺失或命中凭据检查的值为 `null`。Chrome 无法提供 JSON 数字原文时，数字型数据单元格为 `null`。数字型范围或筛选值无法精确核对时停止对应查询。单次最多接收 5000 行。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71301","asset_member_id":"9007199254741611","status":"results",
-  "report":{
-    "order_id":"9007199254741601","display_order_id":"9007199254741603","media":"DOUYIN",
-    "content_id":"9007199254741607","owner_type":0,"owner_type_label":"全域人群",
-    "columns":[{"key":"buyers","label":"成交人数","group":"成交","display_type":"toInteger","definition":"按人统计",
-      "display_unit":"人","fraction_digits":0,"display_format":null},{"key":"rate","label":"转化率","group":"成交",
-      "display_type":"toPercentage100","definition":null,"display_unit":null,"fraction_digits":2,"display_format":null}],
-    "rows":[{"buyers":"9007199254741881","rate":"0.03125"}]
-  }
-}
-```
-
-平台返回空数组时，工具返回 `empty` 和 `rows: []`，保留当期范围与列配置。当前子页、选项或列配置无法核对，或请求前命中凭据过滤时，返回 `unrecognized` 和 `report: null`。权限不足、订单或范围错配、读取期间切换内容或人群，以及人工验证均会停止读取。新路径 Cookie 范围变化时，可通过原有 `login` 更新登记。
-
-### 货品转化效率分析
-
-`taobao_star_read_current_order_goods_conversion` 读取已登记的淘宝星河订单「多维分析 → 货品转化效率分析」当前子页。最小请求为 `{}`，可传 `tab_id` 选择商家标签。请在页面上选择子页、日期、筛选项和页码。工具先核对当前订单及子页权限，再使用同一商家会话读取指标配置和数据。 [官网货品转化效率组件](https://g.alicdn.com/mm/union-star/0.7.11/15520a84.async.js)
-
-| `view` | 当前子页 | 返回内容 |
-| --- | --- | --- |
-| `dailyTaskProductData` | 分天任务商品数据 | 任务商品按日趋势 `trend` 与当前页明细 `rows`，两份数据各有独立列配置 |
-| `summaryTaskProductData` | 汇总任务商品数据 | 任务商品在所选日期内的汇总明细，`trend` 为 `null` |
-| `summaryTopItemData` | 汇总全店成交 TOP 单品数据 | 官网全店成交 TOP 50 报表的当前页，`trend` 为 `null` |
-
-`order_id` 和 `display_order_id` 分别是内部和展示订单编号。`start_date` 和 `end_date` 为页面已提交的绝对日期，未提交的日期为 `null`。`filters` 保留当前查询使用的其他筛选值，可能含数组。`page` 和 `page_size` 取当前分页器选中的页码和每页条数，`total` 和 `has_next` 描述此次查询的分页结果。`trend` 为同一查询范围的整段趋势，`date` 由官网日期字段规范为 `YYYY-MM-DD`。
-
-`columns` 保留官网列的顺序、编码、名称、分组、显示类型、口径说明、单位、小数位和格式。`rows` 和 `trend.rows[].values` 以列编码为键。数据保留原始口径，JSON 数字按原文返回为字符串，布尔值原样保留。缺失值、命中凭据过滤的内容或 Chrome 无法提供数字原文的数据单元格为 `null`。示例展示分天趋势与明细可使用不同的列。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71301","asset_member_id":"9007199254741611","status":"results",
-  "report":{
-    "order_id":"9007199254741601","display_order_id":"9007199254741603","media":"DOUYIN",
-    "view":"dailyTaskProductData","start_date":"2026-07-01","end_date":"2026-07-07","filters":{},
-    "page":2,"page_size":40,"total":41,"has_next":false,
-    "columns":[{"key":"itemId","label":"商品编号","group":null,"display_type":null,"definition":null,
-      "display_unit":null,"fraction_digits":null,"display_format":null}],
-    "rows":[{"itemId":"9007199254741857"}],
-    "trend":{"columns":[{"key":"sales","label":"成交金额","group":null,"display_type":"toMoneyYuan","definition":"订单成交",
-      "display_unit":"元","fraction_digits":2,"display_format":null}],"rows":[{"date":"2026-07-01","values":{"sales":"0"}}]}
-  }
-}
-```
-
-当前页与趋势均为空时返回 `empty`，保留订单、筛选、分页和列配置。子页、筛选或列配置无法核对时返回 `unrecognized` 和 `report: null`。权限不足、订单或查询范围回显冲突、读取期间切换子页或筛选，以及人工验证均会停止读取。真实订单的统计口径和可用范围留待授权账号对账。
-
-### 人群漏斗图和明细
-
-`taobao_star_read_current_order_crowd_funnel` 读取已登记的星河订单「多维分析 → 人群分析 → 人群漏斗图」和下方数据明细。最小请求为 `{}`，可传 `tab_id` 选择商家标签。工具核对当前订单、人群分析子页权限及该订单的年框权限。 [官网人群分析组件](https://g.alicdn.com/mm/union-star/0.7.11/15520a84.async.js)
-
-`filters` 保留漏斗区域已提交的筛选。按官网口径，漏斗筛选区间为单日时，图中给出截至该日的累计数据。`stages` 按官网配置顺序返回阶段编码、名称和指标口径，并提供 `count` 与 `conversion_rate_percent`。后者保留官网数值，`"0.125"` 对应图中的 `0.125%`。指标数值以接口原始数字文本返回，零值为 `"0"`，缺失或不可精确读取时为 `null`。
-
-`detail` 使用下方数据明细自己的维度、起止时间、筛选、排序和分页。`dimension` 保留官网编码，`dimension_label` 来自当前订单可用的明细维度目录。`start_time` 和 `end_time` 保留官网提交的 `YYYY-MM-DD HH:mm:ss`，`page` 和 `page_size` 来自当前分页器，`total` 和 `has_next` 描述该次查询的分页结果。`sort` 的 `key` 是官网排序编码，未应用排序时为 `null`。`columns` 按官网顺序提供指标配置，`rows` 以列编码为键，保留数字原文及布尔值，过滤凭据、附件和不安全链接。官网维度目录为空时 `detail` 为 `null`。
-
-```json
-{
-  "platform":"taobao_star","tab_id":"tab","account_id":"71301","asset_member_id":"9007199254741611","status":"results",
-  "report":{
-    "order_id":"9007199254741601","display_order_id":"9007199254741603","media":"DOUYIN",
-    "filters":{"startTime":"2026-07-07","endTime":"2026-07-07"},
-    "stages":[{"key":"buyer","label":"成交人群","group":null,"display_type":null,"definition":null,"display_unit":null,
-      "fraction_digits":null,"display_format":null,"count":"0","conversion_rate_percent":"0.125"}],
-    "detail":{
-      "dimension":"crowdDay","dimension_label":"人群分天","start_time":"2026-07-01 00:00:00","end_time":"2026-07-10 00:00:00",
-      "filters":{},"page":1,"page_size":20,"total":1,"has_next":false,"sort":null,
-      "columns":[{"key":"buyers","label":"成交人数","group":null,"display_type":"toInteger","definition":"去重人数",
-        "display_unit":"人","fraction_digits":0,"display_format":null}],"rows":[{"buyers":"0"}]
-    }
-  }
-}
-```
-
-漏斗和明细均为空时返回 `empty`，保留当前范围和明细配置。当前子页、筛选或维度无法核对时返回 `unrecognized` 和 `report: null`。权限不足、范围回显冲突、读取期间切换筛选或子页，以及平台要求人工验证均会停止读取。用授权年框订单统一对账阶段人数、转化率和明细的独立筛选。
-
-### 人群搜索词分析
-
-`taobao_star_read_current_order_crowd_search` 读取已登记的星河订单「多维分析 → 人群分析 → 人群搜索词分析」中的词云和下方数据明细。最小请求为 `{}`，可传 `tab_id` 选择商家标签。工具核对当前订单、人群分析页权限和当前明细维度，并沿用官网识别的年框状态。 [官网星河人群分析组件](https://g.alicdn.com/mm/union-star/0.7.11/15520a84.async.js)
-
-`filters` 来自词云区域。`words` 按官网接口顺序返回 `rank`、`keyword` 和 `search_pv`，前三行对应页面关键词 TOP 3。词云请求沿用官网第一页及每页 20 条的参数。`search_pv` 使用接口数字原文，零值为 `"0"`，缺失或无法精确读取时为 `null`。
-
-`detail` 使用下方数据明细自己的维度、单日筛选、排序和当前分页。`start_time` 为官网提交的 `YYYY-MM-DD HH:mm:ss`，`end_time` 为 `null`。其余明细字段沿用上述人群漏斗的明细契约。维度目录为空时，`detail` 为 `null`。官网看板的有淘 UV 人群采用 1 天归因，进店与成交人群采用 15 天归因，搜索次数和人数采用 1 天归因。不同人群间的指标对比需先核对归因范围。
-
-```json
-{"platform":"taobao_star","tab_id":"tab","account_id":"71301","asset_member_id":"9007199254741611","status":"results",
- "report":{"order_id":"9007199254741601","display_order_id":"9007199254741603","media":"DOUYIN",
- "filters":{"startTime":"2026-07-07"},"words":[{"rank":1,"keyword":"品牌搜索词","search_pv":"0"}],"detail":null}}
-```
-
-词云和明细均为空时返回 `empty`。当前子页、筛选或维度无法核对时返回 `unrecognized` 和 `report: null`。权限不足、范围回显冲突、读取中切换筛选和平台人工验证均会停止读取。
-
-### 人群画像分析
-
-`taobao_star_read_current_order_crowd_portrait` 读取星河订单「多维分析 → 人群分析 → 人群画像分析」或旧版「多维分析 → 人群分析」的达摩盘画像。最小请求为 `{}`，可传 `tab_id` 选择商家标签。工具使用已登记的星河会话核对订单和当前画像入口的权限，沿用页面原生达摩盘会话，重新核对当前可选人群并按当前人群查询聚合数据。 [官网订单详情](https://g.alicdn.com/mm/union-star/0.7.11/8006f91c.async.js) · [官网画像入口](https://g.alicdn.com/mm/union-star/0.7.11/15520a84.async.js) · [达摩盘对象与覆盖量组件](https://g.alicdn.com/mm/dmp-new/20230814.141828.851/dmp-new/views/pages/cross-bp/insight/index.js) · [达摩盘透视组件](https://g.alicdn.com/mm/dmp-new/20230814.141828.851/dmp-new/views/pages/cross-bp/insight/perspective.js)
-
-`view` 标明当前入口。
-
-| `view` | 页面范围 |
-| --- | --- |
-| `order_crowd` | `media_filters` 和 `lookback_days` 保留当前媒体与近 15、30 或 90 天的选择，`scene_type` 是官网为订单使用的画像场景。 |
-| `legacy_event` | `start_date`、`end_date` 来自当前订单的投放日期，`portrait_media_type` 是达摩盘使用的媒体编码。官网按 `display_order_id` 查询该入口。 |
-
-`target`、`comparison_target` 为分析和对比对象的显示名称，未配置对比对象时后者为 `null`。`coverage` 和 `comparison_coverage` 分别给出可用、因数据安全限制隐藏或暂不可用的覆盖量状态。`suppressed` 对应 `value: null`，可附页面提示。没有对比对象时 `comparison_coverage` 为 `null`。
-
-画像对象、覆盖量和图表请求使用达摩盘网关。网关专用 Cookie 纳入星河现有的会话校验与结果脱敏，作用域变化时通过 `login` 更新登记。
-
-`distributions` 按页面标签及图表排序返回 `tag_id`、`label`、方向、状态和分类数据。`rate`、`comparison_rate` 取平台返回的比例值，`tgi` 按官网的分类匹配和计算口径返回。`exclude_unknown` 与 `sort_by` 保留页面的未知分类开关和排序维度。页面完成加载且无可读结果时返回 `empty` 并保留范围和覆盖量状态。页面仍在加载或对象、图表状态无法核对时返回 `unrecognized`，读取中变更、权限不足和平台人工验证均会停止读取。平台要求人工验证时，会取消本次工具已发出且仍在途的原生画像请求。
-
-```json
-{"platform":"taobao_star","tab_id":"tab","account_id":"71301","asset_member_id":"9007199254741611","status":"results",
- "report":{"order_id":"9007199254741601","display_order_id":"9007199254741603","media":"DOUYIN","view":"order_crowd","media_filters":["bytedance"],
- "lookback_days":30,"scene_type":3,"target":"分析人群","comparison_target":"对比人群","exclude_unknown":true,"sort_by":"tgi",
- "coverage":{"status":"available","value":0,"note":null},"comparison_coverage":{"status":"suppressed","value":null,"note":"样本量不足"},
- "distributions":[{"tag_id":"37","label":"年龄","direction":"desc","status":"results",
- "rows":[{"bucket":"18–24岁","rate":0,"comparison_rate":0.25,"tgi":0}]}]}}
-```
-
-## 淘宝联盟生态伙伴效果报表
-
-在项目管理的 Chrome 中打开淘宝联盟生态伙伴后台的「效果报表」，通过 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_affiliate_partner","platforms":["taobao_affiliate_partner"]}` 登记。`taobao_affiliate_partner_read_current_report` 的最小请求为 `{}`，可传 `tab_id`、`report_title` 和 `max_rows`。返回通用报表字段与当前可读的表格行。效果报表必须明确属于已登记账号。无法确认归属时为 `unrecognized`，与登记账号冲突时返回 `IDENTITY_MISMATCH`。后台 `/myunion.htm` 跳转到淘宝登录页时返回 `AUTH_EXPIRED`。实际子报表字段和统计周期待授权账号对账。 [淘宝联盟生态伙伴后台](https://pub.alimama.com/myunion.htm) · [联盟效果报表入口说明](https://open.thor.alimama.com/page_20220422_144912_432)
-
-```json
-{"platform":"taobao_affiliate_partner","tab_id":"tab","account_id":"生态伙伴账号","store_id":null,"report_title":"效果报表",
- "status":"results","columns":["日期","点击量","成交金额"],"rows":[["2026-10-02","0","￥128.00"]],"truncated":false,"pagination":null}
-```
-
-## 淘宝联盟商家中心账户明细
-
-在已登记的淘宝联盟商家中心账户打开「账户明细」，调用 `taobao_affiliate_merchant_read_current_report`。最小明确请求为 `{"report_title":"账户明细"}`，也可传 `tab_id` 和 `max_rows`。表格按当前页读取「日期」「支出金额」「佣金支出」。两个金额列独立输出，保留页面显示的字符串，例如 `"￥0.00"`。统计周期和分页沿用上述输出。实际页面标题、列名、单位和统计归属待授权对账。官方说明将账户明细的支出金额按日结算。 [淘宝联盟账户明细说明](https://m.alimama.com/college_detail.htm?contentId=1174)
-
-受控 Chrome 的单页响应示例
-
-```json
-{
-  "platform":"taobao_affiliate_merchant","tab_id":"tab","account_id":"商家账户","store_id":"店铺",
-  "report_title":"账户明细","status":"results","columns":["日期","支出金额","佣金支出"],
-  "rows":[["2026-10-01","￥0.00","0元"]],"truncated":true,
-  "pagination":{"page":1,"has_next":true},
-  "period_text":"2026-10-01 至 2026-10-07","start_date":"2026-10-01","end_date":"2026-10-07"
-}
-```
-
-页面明确显示暂无数据时，返回 `status: "empty"` 和 `rows: []`。能确认归属的周期仍随结果返回。
-
-通用报表和下文的三个结构化结算明细共用报表归属校验。表格明确声明的账号或店铺与登记值冲突时，返回 `IDENTITY_MISMATCH`。
-
-### 结构化日结算和结算订单
-
-`taobao_affiliate_merchant_read_current_account_detail` 读取「账户明细」，`taobao_affiliate_merchant_read_current_settled_orders` 读取「结算订单明细」。在商家中心打开对应报表，通过 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_affiliate_merchant","platforms":["taobao_affiliate_merchant"]}` 登记。两个工具的最小请求都是 `{}`。可传 `tab_id` 绑定已登记的标签，或传整数 `max_rows`（1 至 200，默认 50）限制本次返回的可识别行数。工具读取当前可见页，日期范围和页码在商家页面选择。阿里妈妈的公开示例展示了按日结算和按订单查看佣金。当前页面布局、列名与结算口径待授权账号核对。 [官方结算说明](https://m.alimama.com/college_detail.htm?contentId=1174) · [官方结算订单示例](https://img.alicdn.com/imgextra/i3/528241132/TB2gIeUaVXXXXakXpXXXXXXXXXX_!!528241132-2-matrixgapp.png)
-
-结果包含固定 `platform`、字符串 `tab_id` 和 `account_id`，以及可空字符串 `store_id`、`report_title` 和 `period_text`。标题、加载状态和分页按同一报表归属核对。可归属的绝对周期提供 `start_date` 和 `end_date`，格式为 `YYYY-MM-DD`，未知时返回 `null`。`pagination` 按通用契约提供可空 `page` 和 `has_next`。`status` 可为 `results`、`empty` 或 `unrecognized`。`skipped_rows` 统计本次已读取但缺少可辨识字段或结算日超出明确报表周期的行。达到行数限制或页面存在未读取的列或行时，`truncated` 为 `true`。空态返回 `rows: []`。多个可见报表同时匹配时返回 `REPORT_REQUIRED`。
-
-账户明细的行包含结算日 `settled_date`，以及可空的 `expense_fen`（支出金额）和 `commission_expense_fen`（佣金支出）。两个金额分别读取，可保留零和负数。订单明细的行包含结算日 `settled_date`、可空创建日 `order_created_date`、可空精确十进制文本 `order_id`（淘宝订单编号），以及可空的 `plan_name`、`item_name`。`trade_fen` 对应实际成交价格或金额，两列同时存在且值有冲突时返回 `null`。`commission_fen` 取佣金金额，`transaction_count` 取成交笔数，`commission_rate` 以小数表示页面佣金比例。日期仅接受页面完整的 `YYYY-MM-DD`。金额为安全整数分，无法精确换算到分、显示为近似值或缺失时为 `null`。同一订单号可对应多行，保持页面顺序。
-
-日结算示例
-
-```json
-{
-  "platform":"taobao_affiliate_merchant","tab_id":"tab","account_id":"商家账户","store_id":"店铺",
-  "report_title":"账户明细","status":"results","period_text":"2026-10-01 至 2026-10-07",
-  "start_date":"2026-10-01","end_date":"2026-10-07","skipped_rows":0,"truncated":false,
-  "pagination":{"page":1,"has_next":true},
-  "rows":[{"settled_date":"2026-10-01","expense_fen":123450,"commission_expense_fen":0}]
-}
-```
-
-结算订单示例
-
-```json
-{
-  "platform":"taobao_affiliate_merchant","tab_id":"tab","account_id":"商家账户","store_id":"店铺",
-  "report_title":"结算订单明细","status":"results","period_text":"2026-10-01 至 2026-10-07",
-  "start_date":"2026-10-01","end_date":"2026-10-07","skipped_rows":0,"truncated":true,
-  "pagination":{"page":3,"has_next":false},
-  "rows":[{"settled_date":"2026-10-04","order_created_date":"2026-09-24","order_id":"9007199254741001",
-    "plan_name":"通用","item_name":"雨伞","trade_fen":2683,"commission_fen":52,
-    "transaction_count":1,"commission_rate":0.0201}]
-}
-```
-
-### 结构化维权退款订单
-
-`taobao_affiliate_merchant_read_current_refund_orders` 读取商家中心的「维权退款订单明细」。最小请求 `{}`，可传 `tab_id` 和 `max_rows`（整数 1 至 200，默认 50）。沿用商家中心登录登记、当前页读取、报表归属、周期、分页、`skipped_rows`、`truncated` 和空态契约。外层报表区明确属于另一个已知联盟报表时，退款行及空态均视为无法识别。页面明确的绝对周期以结算日筛选返回行。 [官方维权退款说明](https://m.alimama.com/college_detail.htm?contentId=1174) · [官方历史报表示例](https://img.alicdn.com/imgextra/i2/528241132/TB2idSSaVXXXXbfXpXXXXXXXXXX_!!528241132-2-matrixgapp.png)
-
-每行包含 `settled_date`（页面明确标为「结算时间」的完整日期 `YYYY-MM-DD`）、可空 `order_id`（淘宝订单编号，1 至 32 位正十进制字符串）、可空 `trade_fen`（成交金额）、可空 `returned_commission_fen`（退回佣金）和可空 `refund_status`（页面退款状态原文）。两个金额为整数分，保留零值和符号，缺失或无法精确换算到分时返回 `null`。订单编号可在多行重复，结果保留页面顺序。无法确认结算日，或订单号和两个金额同时缺失的行计入 `skipped_rows`。历史图可辨认订单号、金额和状态，日期列名称、筛选依据及佣金返还口径待授权账号核对。
-
-```json
-{
-  "platform":"taobao_affiliate_merchant","tab_id":"tab","account_id":"商家账户","store_id":"店铺",
-  "report_title":"维权退款订单明细","status":"results","period_text":"2026-10-01 至 2026-10-07",
-  "start_date":"2026-10-01","end_date":"2026-10-07","skipped_rows":0,"truncated":false,
-  "pagination":{"page":1,"has_next":false},
-  "rows":[{"settled_date":"2026-10-05","order_id":"9007199254741001","trade_fen":109820,
-    "returned_commission_fen":1081,"refund_status":"佣金已退"}]
-}
-```
-
-## 淘宝直播中控台当前直播报表
-
-使用已登录的淘宝直播中控台数据页 `/restful/index/live/data/`。将该标签切到前台后，通过 `login` 以 `{"platform":"taobao_tmall","primary_platform":"taobao_live","platforms":["taobao_live"]}` 登记。页面账号必须与页面内淘宝会话检查的认证账号一致。直播中控台和淘宝联盟各自登记。淘宝官方 HTTPS 登录页 `/member/login.jhtml` 的跳转目标为直播数据页时，返回 `AUTH_EXPIRED`。页面身份或会话不可核验时返回 `AUTH_UNVERIFIED`。
-
-`taobao_live_read_current_report` 的最小请求为 `{}`，可传 `tab_id`、`report_title`、`max_rows`。当前适配范围是该数据页上可识别的「直播概览」表格。可见行、周期、分页、身份限制遵循通用契约。受控样本中读取商品名称、访客数和成交金额，实际页面版式、指标名、归因及账号权限待授权对账。 [淘宝直播数据页](https://liveplatform.taobao.com/restful/index/live/data/)
-
-受控响应示例
-
-```json
-{
-  "platform":"taobao_live","tab_id":"tab","account_id":"示例直播账号","store_id":"示例店铺",
-  "report_title":"直播概览","status":"results","columns":["商品名称","访客数","成交金额"],
-  "rows":[["直播商品","42","￥128.00"]],"truncated":true,"pagination":{"page":1,"has_next":false},
-  "period_text":"2026-10-02","start_date":"2026-10-02","end_date":"2026-10-02"
-}
-```
-
-可识别的空直播表返回 `status: "empty"`、`rows: []`。页面显示报表仍在加载、表格归属有歧义、布局无法解析，或可见数据行只含未识别指标时返回 `unrecognized`。表格明确声明的账号或店铺与登记值冲突时，返回 `IDENTITY_MISMATCH`。
-
-## 生意参谋当前经营看板
-
-`sycm_read_current_shop_overview` 从已登记的生意参谋标签读取当前可见的指标卡。最小请求为 `{}`。可传 `tab_id` 和 `view`，其中 `realtime` 选择「实时概况」，`overview` 选择「整体看板」或「经营概况」，`transactions` 选择「交易分析 → 交易概况 → 交易总览」。同一选择匹配多张打开的看板时返回 `REPORT_REQUIRED`。指标和空态取自当前看板标题所属区域。存在后续标题时，统计周期为 `null`。实际后台的页面标记和口径待授权账号确认。 [生意参谋产品说明](https://developer.alibaba.com/docs/doc.htm?articleId=103513&docType=1&treeId=47) · [整体看板与交易总览取数说明](https://tjj.beijing.gov.cn/zwgkai/tjzd_31386/cgdczd/2025nb2026db/jctjbbzd_2025/qt_2025/202603/P020260316607468010384.pdf#page=81)
-
-输出含 `tab_id`、`account_id`、可空的 `store_id`、`view` 和 `report_title`。选中标签或看板声明店铺时，声明须与当前登记店铺一致。页面给出的统计周期、统计时间或数据日期可归属于当前指标卡时填入 `period_text`。可确定绝对日期时返回 `start_date`、`end_date`，显示「今日」或「近 7 天」时保留周期文字且日期为 `null`。
-
-| `metrics[].metric` | 页面指标 | 单位 |
-| --- | --- | --- |
-| `paid_amount` | 支付金额 | `CNY` |
-| `visitor_count` | 访客数 | `people` |
-| `page_views` | 浏览量 | `views` |
-| `paid_orders` | 支付订单数 | `orders` |
-| `paid_buyers` | 支付买家数 | `people` |
-| `payment_conversion_rate` | 支付转化率 | `ratio` |
-| `paid_per_buyer` | 客单价 | `CNY` |
-| `successful_refund_amount` | 成功退款金额，仅经营看板 | `CNY` |
-
-每条指标附 `unit`、`display`（页面显示文本）和 `value`（可确认为数值时）。示例 `{"metric":"payment_conversion_rate","unit":"ratio","display":"3.20%","value":0.032}`。「1.2 万」和「--」保留显示文字并使用 `value: null`。缺少、无法唯一匹配、显示单位不符或命中凭据过滤的指标省略。看板明确显示暂无数据时返回 `status: "empty"`、`metrics: []`。无法识别时返回 `status: "unrecognized"`。识别到指标时返回 `status: "results"`。
-
-请求 `{"view":"transactions"}` 可取得当前交易总览。经营看板的零退款示例为 `{"metric":"successful_refund_amount","unit":"CNY","display":"￥0.00","value":0}`。
-
-```json
-{
-  "tab_id":"tab","account_id":"店铺账号","store_id":"42","view":"transactions","report_title":"交易总览",
-  "status":"results","period_text":"2026-10-08 至 2026-10-14","start_date":"2026-10-08","end_date":"2026-10-14",
-  "metrics":[{"metric":"paid_amount","unit":"CNY","display":"￥736.20","value":736.2}]
-}
-```
-
 ### 生意参谋店铺资料
 
-`sycm_get_shop_profile` 的最小请求为 `{}`，可传 `tab_id`。返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone: "Asia/Shanghai"`、`status`、`shop_type`、`main_category_id` 和 `main_category_name`。`shop_type` 仅在工作台明确标记淘宝或天猫时返回 `taobao` 或 `tmall`。主营类目为平台返回的一级类目，ID 保留十进制字符串。字段缺失或无法确认时返回 `null`。有可信字段时为 `results`，有已登记字段但均无法确认时为 `unrecognized`，都未提供时为 `empty`。 [工作台店铺类型与主营类目请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L132)
+`sycm_get_shop_profile` 的最小请求为 `{}`。返回 `platform`、`account_id`、`store_id`、`timezone: "Asia/Shanghai"`、`status`、`shop_type`、`main_category_id` 和 `main_category_name`。`shop_type` 仅在工作台明确标记淘宝或天猫时返回 `taobao` 或 `tmall`。主营类目为平台返回的一级类目，ID 保留十进制字符串。字段缺失或无法确认时返回 `null`。有可信字段时为 `results`，有已登记字段但均无法确认时为 `unrecognized`，都未提供时为 `empty`。 [工作台店铺类型与主营类目请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L132)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "status":"results","shop_type":"tmall","main_category_id":"901","main_category_name":"家纺"
 }
 ```
 
 ### 生意参谋店铺历史日趋势
 
-`sycm_get_shop_daily_trend` 在已登记的生意参谋标签中查询当前店铺历史经营趋势。最小请求为 `{}`。`tab_id` 可指定 Chrome 标签。`end_date` 取北京时间自然日 `YYYY-MM-DD`，默认是生意参谋可用日期目录的 `flow_monitor_overview.updateDay`。截止日超过最新可用日时返回 `REPORT_FILTER_INVALID`。查询使用工作台的日期目录和店铺日趋势，只在当前生意参谋网页中发送固定 GET。登录、请求路径的 Cookie、账号及店铺沿用商家会话。人工验证、登录失效和读取中换店会立即停止。授权店铺需核对当前数据版本的可用日期和日趋势覆盖。 [生意参谋字段说明](https://developer.alibaba.com/docs/doc.htm?articleId=120314&docType=1&treeId=336) · [已公开实现中的工作台请求与数据形状](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L125)
+`sycm_get_shop_daily_trend` 通过已登记的生意参谋会话查询当前店铺历史经营趋势。最小请求为 `{}`。`end_date` 取北京时间自然日 `YYYY-MM-DD`，默认是生意参谋可用日期目录的 `flow_monitor_overview.updateDay`。截止日超过最新可用日时返回 `REPORT_FILTER_INVALID`。查询使用工作台的日期目录和店铺日趋势，在内部执行页中发送固定 GET。登录、请求路径的 Cookie、账号及店铺沿用商家会话。人工验证、登录失效和读取中换店会立即停止。授权店铺需核对当前数据版本的可用日期和日趋势覆盖。 [生意参谋字段说明](https://developer.alibaba.com/docs/doc.htm?articleId=120314&docType=1&treeId=336) · [已公开实现中的工作台请求与数据形状](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L125)
 
 工作台页眉需提供可核对的当前店铺。日趋势查询在日期目录与趋势请求之间再次核验 Cookie。两个主动查询要求 Chrome 能从 `JSON.parse` 取得原始数值，浏览器无法提供时返回 `PAGE_READ_FAILED`。
 
-返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone: "Asia/Shanghai"`、`status`、`latest_available_date`、`requested_end_date` 和平台实返 `start_date`、`end_date`。`rows` 保持平台原顺序，每行 `date` 为明确归属的统计自然日，最多 30 行。序列缺值返回 `null`。零值为 `"0"` 等原始数值写法，金额和比例用保留原精度的字符串。数量是非负整数，也以字符串保留。日期轴与指标序列长度不匹配，或日期轴与请求截止日不符时，返回 `PAGE_READ_FAILED`。明确空日期轴返回 `status: "empty"`、空 `rows` 和两个 `null` 日期边界。
+返回 `platform`、`account_id`、`store_id`、`timezone: "Asia/Shanghai"`、`status`、`latest_available_date`、`requested_end_date` 和平台实返 `start_date`、`end_date`。`rows` 保持平台原顺序，每行 `date` 为明确归属的统计自然日，最多 30 行。序列缺值返回 `null`。零值为 `"0"` 等原始数值写法，金额和比例用保留原精度的字符串。数量是非负整数，也以字符串保留。日期轴与指标序列长度不匹配，或日期轴与请求截止日不符时，返回 `PAGE_READ_FAILED`。明确空日期轴返回 `status: "empty"`、空 `rows` 和两个 `null` 日期边界。
 
 金额为人民币元，包括 `paid_amount`（支付金额）、`paid_per_buyer`（客单价）、`net_paid_amount`（净支付金额）、`successful_refund_amount`（按完结时间统计的退款金额）和 `returning_buyer_paid_amount`（老买家支付金额）。人数包括 `visitor_count`、`paid_buyers`、`cart_people`，`page_views` 为浏览次数，`paid_items` 为支付件数，`payment_conversion_rate` 为平台小数比例。各行是独立日值，访客数、买家数和转化率按平台分日返回。
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "status":"results","latest_available_date":"2026-11-30","requested_end_date":"2026-11-30",
   "start_date":"2026-11-30","end_date":"2026-11-30",
   "rows":[{"date":"2026-11-30","paid_amount":"736.20","paid_buyers":"5","payment_conversion_rate":"0.025",
@@ -3275,13 +2079,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋实时经营总览
 
-`sycm_get_shop_realtime_overview` 从当前已登记的生意参谋店铺会话主动读取工作台实时总览。最小请求为 `{}`，可用 `tab_id` 指定标签。固定请求实时总览的 `today`，记录查询时的北京时间自然日 `date`。平台若同时提供统计日，其值需与当天一致。查询期间跨日、切店、登录失效或要求人工验证时返回标准错误。 [公开实现的实时请求及指标](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L239) · [阿里巴巴实时数据说明](https://developer.alibaba.com/docs/doc.htm?articleId=103513&docType=1&treeId=47)
+`sycm_get_shop_realtime_overview` 从当前已登记的生意参谋店铺会话主动读取工作台实时总览。最小请求为 `{}`，固定请求实时总览的 `today`，记录查询时的北京时间自然日 `date`。平台若同时提供统计日，其值需与当天一致。查询期间跨日、切店、登录失效或要求人工验证时返回标准错误。 [公开实现的实时请求及指标](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L239) · [阿里巴巴实时数据说明](https://developer.alibaba.com/docs/doc.htm?articleId=103513&docType=1&treeId=47)
 
-输出含 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`date`、`status` 和 `metrics`。`paid_amount` 和 `net_paid_amount` 为人民币元，`paid_buyers`、`visitor_count`、`cart_people` 和 `shop_customers` 为人数，`page_views` 为浏览次数，`paid_items` 为件数，`paid_suborders` 为支付子订单数。`payment_conversion_rate` 和 `paid_amount_refund_rate` 为平台小数比例。按字段保留数值原精度，返回字符串或 `null`。`results` 表示有一项或更多可确认的指标，`empty` 表示实时响应明确提供当天对象且已登记指标均缺失，`unrecognized` 表示平台有对应字段，但这些值均无法确认或需过滤。空值不折算为零。
+输出含 `platform`、`account_id`、`store_id`、`timezone`、`date`、`status` 和 `metrics`。`paid_amount` 和 `net_paid_amount` 为人民币元，`paid_buyers`、`visitor_count`、`cart_people` 和 `shop_customers` 为人数，`page_views` 为浏览次数，`paid_items` 为件数，`paid_suborders` 为支付子订单数。`payment_conversion_rate` 和 `paid_amount_refund_rate` 为平台小数比例。按字段保留数值原精度，返回字符串或 `null`。`results` 表示有一项或更多可确认的指标，`empty` 表示实时响应明确提供当天对象且已登记指标均缺失，`unrecognized` 表示平台有对应字段，但这些值均无法确认或需过滤。空值不折算为零。
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "date":"2026-11-30","status":"results","metrics":{"paid_amount":"12.30","paid_buyers":"1",
     "payment_conversion_rate":"0.025","paid_items":"2","paid_suborders":"2","visitor_count":"40",
     "page_views":null,"cart_people":null,"net_paid_amount":"12.30","paid_amount_refund_rate":"0","shop_customers":null}
@@ -3290,9 +2094,9 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋按周期经营概况
 
-`sycm_get_shop_period_overview` 查询当前已登记店铺的流量和交易汇总。最小请求为 `{}`。可传 `tab_id`、北京时间自然日 `end_date`（`YYYY-MM-DD`）及 `period`。`day`、`recent7`（默认）和 `recent30` 分别覆盖含截止日的 1、7 和 30 个自然日。截止日默认为工作台最新可用日。超过该日返回 `REPORT_FILTER_INVALID`。汇总值由平台按整个所选周期返回。 [工作台流量与交易请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L125) · [阿里巴巴字段说明](https://developer.alibaba.com/docs/doc.htm?articleId=120314&docType=1&treeId=336)
+`sycm_get_shop_period_overview` 查询当前已登记店铺的流量和交易汇总。最小请求为 `{}`。可传 北京时间自然日 `end_date`（`YYYY-MM-DD`）及 `period`。`day`、`recent7`（默认）和 `recent30` 分别覆盖含截止日的 1、7 和 30 个自然日。截止日默认为工作台最新可用日。超过该日返回 `REPORT_FILTER_INVALID`。汇总值由平台按整个所选周期返回。 [工作台流量与交易请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L125) · [阿里巴巴字段说明](https://developer.alibaba.com/docs/doc.htm?articleId=120314&docType=1&treeId=336)
 
-返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone: "Asia/Shanghai"`、`period`、`latest_available_date`、`start_date`、`end_date` 和 `status`。`traffic` 与 `trade` 各有 `status` 和 `metrics`。所有指标返回数值字符串或 `null`，金额和比例保留平台精度。例 `{"end_date":"2026-11-30","period":"recent7"}` 的 `start_date` 为 `2026-11-24`。
+返回 `platform`、`account_id`、`store_id`、`timezone: "Asia/Shanghai"`、`period`、`latest_available_date`、`start_date`、`end_date` 和 `status`。`traffic` 与 `trade` 各有 `status` 和 `metrics`。所有指标返回数值字符串或 `null`，金额和比例保留平台精度。例 `{"end_date":"2026-11-30","period":"recent7"}` 的 `start_date` 为 `2026-11-24`。
 
 | 数据组 | 单位 | 指标 |
 | --- | --- | --- |
@@ -3309,7 +2113,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30","status":"results",
   "traffic":{"status":"results","metrics":{"paid_amount":"100.05","paid_buyers":"2","payment_conversion_rate":"0.01",
     "paid_per_buyer":"50.025","visitor_count":"200","page_views":"250","product_visitors":null,"paid_per_visitor":null,
@@ -3322,15 +2126,15 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋店铺流量来源
 
-`sycm_get_shop_traffic_sources` 查询当前店铺按访客数降序的主要流量来源。最小请求为 `{}`。支持同一工作台的 `tab_id`、`end_date`、`period`，默认截止日和自然日窗口同按周期经营概况。可传 `limit`，范围为 1 至 100 个一级来源，默认 20。数据包含工作台返回的子来源时，最多读到第 4 层，合计最多保留 200 行。 [工作台流量来源请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L251)
+`sycm_get_shop_traffic_sources` 查询当前店铺按访客数降序的主要流量来源。最小请求为 `{}`。支持同一工作台的 `end_date`、`period`，默认截止日和自然日窗口同按周期经营概况。可传 `limit`，范围为 1 至 100 个一级来源，默认 20。数据包含工作台返回的子来源时，最多读到第 4 层，合计最多保留 200 行。 [工作台流量来源请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L251)
 
-返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`limit`、`status`、`truncated` 和 `rows`。`rows[].parent_index` 指向返回数组中父来源的零基下标，一级来源为 `null`。`source` 是来源名称，`source_id` 为平台来源标识或 `null`。平台明确返回空列表时为 `empty`。平台提供了行但无法确认来源时为 `unrecognized`。有行被省略或超出读取上限时 `truncated` 为 `true`。
+返回 `platform`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`limit`、`status`、`truncated` 和 `rows`。`rows[].parent_index` 指向返回数组中父来源的零基下标，一级来源为 `null`。`source` 是来源名称，`source_id` 为平台来源标识或 `null`。平台明确返回空列表时为 `empty`。平台提供了行但无法确认来源时为 `unrecognized`。有行被省略或超出读取上限时 `truncated` 为 `true`。
 
 `metrics` 内包括 `visitor_count`、`cart_people`、`paid_buyers`（人数）、`page_views`（次数）、`collected_items`、`paid_items`（件数）、`paid_amount`（人民币元）及 `payment_conversion_rate`（小数比例）。所有值都是保留精度的字符串或 `null`，零值保留为 `"0"` 等数值写法。
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "limit":20,"status":"results","truncated":false,"rows":[{"source_id":"search","source":"手淘搜索","parent_index":null,
     "metrics":{"visitor_count":"200","page_views":null,"cart_people":null,"paid_buyers":"1",
@@ -3340,9 +2144,9 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋店铺商品排行
 
-`sycm_get_shop_product_ranking` 查询当前店铺指定周期的商品表现。最小请求为 `{}`。支持 `tab_id`、`end_date`、`period`，默认截止日与自然日窗口同按周期经营概况。`page` 默认 1，支持 1 至 1000。`page_size` 默认 20，支持 1 至 100。`sort_by` 支持 `paid_amount`（默认）、`product_visitors`、`paid_items`、`payment_conversion_rate`、`cart_items` 和 `product_collectors`，平台按降序返回。 [工作台商品排行请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L286)
+`sycm_get_shop_product_ranking` 查询当前店铺指定周期的商品表现。最小请求为 `{}`。支持 `end_date`、`period`，默认截止日与自然日窗口同按周期经营概况。`page` 默认 1，支持 1 至 1000。`page_size` 默认 20，支持 1 至 100。`sort_by` 支持 `paid_amount`（默认）、`product_visitors`、`paid_items`、`payment_conversion_rate`、`cart_items` 和 `product_collectors`，平台按降序返回。 [工作台商品排行请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L286)
 
-返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`page`、`page_size`、`sort_by`、`status`、`total`、`has_next`、`truncated` 和 `rows`。`total` 根据平台本次返回的商品总数填入整数十进制字符串，缺失时 `total` 和 `has_next` 为 `null`。`position` 是根据页码、每页大小和原始行序计算的位置，`item_id` 保留平台十进制 ID，`item_name` 可空。空页为 `empty`，有供应行但均缺少可用商品 ID 时为 `unrecognized`，省略其中的行时 `truncated` 为 `true`。接口声明店铺或筛选范围不符时返回标准错误。
+返回 `platform`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`page`、`page_size`、`sort_by`、`status`、`total`、`has_next`、`truncated` 和 `rows`。`total` 根据平台本次返回的商品总数填入整数十进制字符串，缺失时 `total` 和 `has_next` 为 `null`。`position` 是根据页码、每页大小和原始行序计算的位置，`item_id` 保留平台十进制 ID，`item_name` 可空。空页为 `empty`，有供应行但均缺少可用商品 ID 时为 `unrecognized`，省略其中的行时 `truncated` 为 `true`。接口声明店铺或筛选范围不符时返回标准错误。
 
 | 单位 | `rows[].metrics` |
 | --- | --- |
@@ -3353,7 +2157,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "page":2,"page_size":2,"sort_by":"product_visitors","status":"results","total":"3","has_next":false,"truncated":false,
   "rows":[{"item_id":"9007199254740995","item_name":"示例商品","position":3,"metrics":{"paid_amount":"36.50",
@@ -3366,7 +2170,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋店铺单日核心指标
 
-`sycm_get_shop_daily_core_metrics` 的最小请求为 `{}`。可传 `tab_id` 和北京时间自然日 `end_date`（`YYYY-MM-DD`），默认工作台最新可用日。输出含 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`period: "day"`、`latest_available_date`、`start_date`、`end_date`、`status` 和 `metrics`。开始日和截止日相同。`metrics` 取当前店铺数据，按字段返回保留精度的字符串或 `null`。`results` 表示至少一项指标有效，`empty` 表示登记字段没有值，`unrecognized` 表示平台提供字段但值均无法确认。 [单日工作台字段与请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L173)
+`sycm_get_shop_daily_core_metrics` 的最小请求为 `{}`。可传北京时间自然日 `end_date`（`YYYY-MM-DD`），默认工作台最新可用日。输出含 `platform`、`account_id`、`store_id`、`timezone`、`period: "day"`、`latest_available_date`、`start_date`、`end_date`、`status` 和 `metrics`。开始日和截止日相同。`metrics` 取当前店铺数据，按字段返回保留精度的字符串或 `null`。`results` 表示至少一项指标有效，`empty` 表示登记字段没有值，`unrecognized` 表示平台提供字段但值均无法确认。 [单日工作台字段与请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L173)
 
 | 单位 | 指标 |
 | --- | --- |
@@ -3377,7 +2181,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"day","latest_available_date":"2026-11-30","start_date":"2026-11-30","end_date":"2026-11-30","status":"results",
   "metrics":{"visitor_count":"23","page_views":null,"paid_amount":null,"paid_buyers":null,"payment_conversion_rate":null,
     "paid_per_buyer":null,"paid_items":null,"paid_suborders":null,"net_paid_amount":"-1.50","successful_refund_amount":"18.40",
@@ -3390,11 +2194,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋店铺同行基准
 
-`sycm_get_shop_daily_peer_benchmarks` 的最小请求为 `{}`，可传 `tab_id` 和北京时间 `end_date`，默认工作台最近可用自然日且 `period` 固定为 `day`。返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`status`、`self`（本店）、`peer_mean`（同行均值）和 `peer_high`（平台同行优秀值）。各组含 `paid_amount`、`paid_per_buyer`（人民币元）、`paid_buyers`、`visitor_count`、`cart_people`（人数）、`page_views`（次数）、`payment_conversion_rate`、`successful_refund_rate`、`consultation_rate`（小数比例）。同行人数和次数可能是小数。所有数值保留精度，缺失的指标为 `null`。有可用指标时为 `results`，有已登记字段但均无法确认时为 `unrecognized`，空指标为 `empty`。 [工作台同行指标和比较组](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L177)
+`sycm_get_shop_daily_peer_benchmarks` 的最小请求为 `{}` 和北京时间 `end_date`，默认工作台最近可用自然日且 `period` 固定为 `day`。返回 `platform`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`status`、`self`（本店）、`peer_mean`（同行均值）和 `peer_high`（平台同行优秀值）。各组含 `paid_amount`、`paid_per_buyer`（人民币元）、`paid_buyers`、`visitor_count`、`cart_people`（人数）、`page_views`（次数）、`payment_conversion_rate`、`successful_refund_rate`、`consultation_rate`（小数比例）。同行人数和次数可能是小数。所有数值保留精度，缺失的指标为 `null`。有可用指标时为 `results`，有已登记字段但均无法确认时为 `unrecognized`，空指标为 `empty`。 [工作台同行指标和比较组](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L177)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"day","latest_available_date":"2026-11-30","start_date":"2026-11-29","end_date":"2026-11-29","status":"results",
   "self":{"paid_amount":"27.05","paid_buyers":null,"visitor_count":"11","payment_conversion_rate":null,"paid_per_buyer":null,
     "page_views":null,"cart_people":null,"successful_refund_rate":null,"consultation_rate":null},
@@ -3405,11 +2209,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-`sycm_get_shop_peer_daily_trend` 的最小请求为 `{}`，可传 `tab_id`、`end_date`。返回与历史日趋势相同的身份和实际窗口字段，`status` 取 `results`、`empty` 或 `unrecognized`，`rows` 最多 30 自然日。每行包含北京时间 `date` 和 `self`、`peer_mean`、`peer_high`。三个组各有 `paid_amount`（人民币元）、`paid_buyers` 和 `visitor_count`（人数）。本店使用其日期轴，同行如声明日期须完全对齐。空日期轴时返回 `empty` 和空行，已给日期但指标都不可用返回 `unrecognized`。 [同行基准日趋势结构](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L212)
+`sycm_get_shop_peer_daily_trend` 的最小请求为 `{}`、`end_date`。返回与历史日趋势相同的身份和实际窗口字段，`status` 取 `results`、`empty` 或 `unrecognized`，`rows` 最多 30 自然日。每行包含北京时间 `date` 和 `self`、`peer_mean`、`peer_high`。三个组各有 `paid_amount`（人民币元）、`paid_buyers` 和 `visitor_count`（人数）。本店使用其日期轴，同行如声明日期须完全对齐。空日期轴时返回 `empty` 和空行，已给日期但指标都不可用返回 `unrecognized`。 [同行基准日趋势结构](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L212)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "latest_available_date":"2026-11-30","requested_end_date":"2026-11-30","start_date":"2026-11-30","end_date":"2026-11-30",
   "status":"results","rows":[{"date":"2026-11-30","self":{"paid_amount":"0","paid_buyers":null,"visitor_count":"0"},
     "peer_mean":{"paid_amount":null,"paid_buyers":null,"visitor_count":"1.2"},"peer_high":{"paid_amount":null,"paid_buyers":null,"visitor_count":"10"}}]
@@ -3418,11 +2222,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋店铺推广概况
 
-`sycm_get_shop_promotion_overview` 的最小请求为 `{}`。支持 `tab_id`、`end_date` 和 `period`，默认截止日和日期窗口同按周期经营概况。返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`status`、`metrics`，指标状态同单日核心指标。`promotion_spend` 和 `advertising_attributed_paid_amount` 为人民币元，`promotion_clicks` 为点击次数，`promotion_roi` 为工作台返回的总 ROI 倍数。均返回数值字符串或 `null`。配置缺少权限时返回 `PERMISSION_DENIED`。 [工作台推广请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L193)
+`sycm_get_shop_promotion_overview` 的最小请求为 `{}`。支持 `end_date` 和 `period`，默认截止日和日期窗口同按周期经营概况。返回 `platform`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`status`、`metrics`，指标状态同单日核心指标。`promotion_spend` 和 `advertising_attributed_paid_amount` 为人民币元，`promotion_clicks` 为点击次数，`promotion_roi` 为工作台返回的总 ROI 倍数。均返回数值字符串或 `null`。配置缺少权限时返回 `PERMISSION_DENIED`。 [工作台推广请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L193)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30","status":"results",
   "metrics":{"promotion_spend":"4.99","promotion_clicks":"0","promotion_roi":"3.15","advertising_attributed_paid_amount":"15.72"}
 }
@@ -3430,13 +2234,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋店铺引流搜索词
 
-`sycm_list_shop_traffic_search_words` 的最小请求为 `{}`。支持 `tab_id`、`end_date`、`period`，周期默认同按周期经营概况。`page`（1 至 1000，默认 1）、`page_size`（1 至 100，默认 20）控制分页。`sort_by` 可选 `visitor_count`（默认）、`paid_buyers`、`cart_people` 或 `product_collectors`，由平台降序返回。 [店铺引流搜索词接口](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L406)
+`sycm_list_shop_traffic_search_words` 的最小请求为 `{}`。支持 `end_date`、`period`，周期默认同按周期经营概况。`page`（1 至 1000，默认 1）、`page_size`（1 至 100，默认 20）控制分页。`sort_by` 可选 `visitor_count`（默认）、`paid_buyers`、`cart_people` 或 `product_collectors`，由平台降序返回。 [店铺引流搜索词接口](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L406)
 
 返回同商品排行的身份、周期和分页字段，`rows[]` 由 `keyword` 和 `metrics` 组成。`total` 为商品排行同样规则的十进制总条数字符串，缺失时 `total` 和 `has_next` 为 `null`。平台返回空页时为 `empty`，有行但全部关键词无法确认时为 `unrecognized`，有行省略时 `truncated` 为 `true`。`metrics` 中 `visitor_count`、`cart_people`、`product_collectors` 和 `paid_buyers` 是人数，`paid_amount`、`paid_per_buyer` 和 `paid_per_visitor` 是人民币元，`payment_conversion_rate` 是小数比例。值为字符串或 `null`。
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "page":1,"page_size":20,"sort_by":"visitor_count","status":"results","total":"1","has_next":false,"truncated":false,
   "rows":[{"keyword":"家用抱枕","metrics":{"visitor_count":"8","cart_people":"0","product_collectors":null,
@@ -3446,9 +2250,9 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋单商品分析
 
-以下工具的最小请求均为 `{"item_id":"9007199254740997"}`。`item_id` 接受 1 至 32 位正整数 ID 字符串。每次先在当前已登记店铺的商品列表中按 ID 查询，确认存在完全相同的商品 ID 后读取详情。列表无法确认归属时返回 `PERMISSION_DENIED`。详情、趋势、SKU 或流量来源声明的商品或店铺与请求冲突时返回 `IDENTITY_MISMATCH`。可传 `tab_id` 和北京时间 `end_date`，默认工作台最新可用日。 [单商品的四类工作台请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L333)
+以下工具的最小请求均为 `{"item_id":"9007199254740997"}`。`item_id` 接受 1 至 32 位正整数 ID 字符串。每次先在当前已登记店铺的商品列表中按 ID 查询，确认存在完全相同的商品 ID 后读取详情。列表无法确认归属时返回 `PERMISSION_DENIED`。详情、趋势、SKU 或流量来源声明的商品或店铺与请求冲突时返回 `IDENTITY_MISMATCH`。可传北京时间 `end_date`，默认工作台最新可用日。 [单商品的四类工作台请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/sycm.mjs#L333)
 
-均返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`item_id`、`period`、`latest_available_date`、`start_date`、`end_date` 及 `status`。`results` 表示至少有一项可用指标或一条可确认的行，`empty` 表示没有可用字段或为空列表，`unrecognized` 表示有候选字段或行但无法确认。指标保留平台精度，返回字符串或 `null`。
+均返回 `platform`、`account_id`、`store_id`、`timezone`、`item_id`、`period`、`latest_available_date`、`start_date`、`end_date` 及 `status`。`results` 表示至少有一项可用指标或一条可确认的行，`empty` 表示没有可用字段或为空列表，`unrecognized` 表示有候选字段或行但无法确认。指标保留平台精度，返回字符串或 `null`。
 
 #### 商品经营概况
 
@@ -3464,7 +2268,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "item_id":"9007199254740997","period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30","status":"results",
   "metrics":{"paid_amount":"7.40","paid_items":null,"paid_buyers":null,"product_visitors":null,"payment_conversion_rate":null,
     "cart_people":null,"product_views":null,"order_amount":null,"order_buyers":null,"order_items":"3","order_conversion_rate":null,
@@ -3481,7 +2285,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "item_id":"9007199254740997","period":"recent30","latest_available_date":"2026-11-30","start_date":"2026-11-01","end_date":"2026-11-30",
   "status":"results","date_alignment":"sequence","rows":[{"date":null,"position":1,
     "metrics":{"paid_amount":"14.50","paid_items":null,"paid_buyers":null,"product_visitors":"10","payment_conversion_rate":null,"cart_people":null}}]
@@ -3494,7 +2298,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "item_id":"9007199254740997","period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "status":"results","page":1,"page_size":20,"total":"1","has_next":false,"truncated":false,
   "rows":[{"sku_id":"9007199254740995","sku_name":"大小：小","metrics":{"paid_amount":"5.00","paid_items":null,"paid_buyers":null,"cart_items":"0"}}]
@@ -3507,7 +2311,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "item_id":"9007199254740997","period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "status":"results","limit":20,"truncated":false,"rows":[{"source_id":"rec","source":"宝贝推荐","parent_index":null,
     "metrics":{"visitor_count":"0","page_views":null,"cart_people":null,"paid_buyers":"3","payment_conversion_rate":null,
@@ -3517,11 +2321,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋市场普惠版类目
 
-`sycm_list_market_categories` 列出当前登记店铺可查看的市场类目。最小请求为 `{}`。可传 `tab_id`、`query`（按类目路径或十进制类目 ID 搜索）、`leaf_only`（默认 `false`）和 `limit`（1 至 100，默认 50）。输出含 `platform`、`tab_id`、`account_id`、`store_id`、`timezone: "Asia/Shanghai"`、`status`、`total`、`truncated` 和 `categories`。`total` 是通过筛选的已识别类目数，`truncated` 表示存在省略的行或达到返回上限。`categories[].category_id` 和 `parent_category_id` 为十进制字符串，一级类目父 ID 为 `null`。`level` 取 `first`、`second`、`deeper`。`path` 依次列出当前响应中能确认的祖先名称和本类目名称，最多 12 层。 [市场普惠版授权类目请求和响应](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L15)
+`sycm_list_market_categories` 列出当前登记店铺可查看的市场类目。最小请求为 `{}`。可传 `query`（按类目路径或十进制类目 ID 搜索）、`leaf_only`（默认 `false`）和 `limit`（1 至 100，默认 50）。输出含 `platform`、`account_id`、`store_id`、`timezone: "Asia/Shanghai"`、`status`、`total`、`truncated` 和 `categories`。`total` 是通过筛选的已识别类目数，`truncated` 表示存在省略的行或达到返回上限。`categories[].category_id` 和 `parent_category_id` 为十进制字符串，一级类目父 ID 为 `null`。`level` 取 `first`、`second`、`deeper`。`path` 依次列出当前响应中能确认的祖先名称和本类目名称，最多 12 层。 [市场普惠版授权类目请求和响应](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L15)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "status":"results","total":1,"truncated":false,
   "categories":[{"category_id":"901","parent_category_id":"500","name":"家纺","level":"second","leaf":true,"path":["家用","家纺"]}]
 }
@@ -3529,13 +2333,13 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋市场普惠版类目大盘
 
-`sycm_get_market_category_overview` 的最小请求为 `{"category_id":"901"}`，使用 `sycm_list_market_categories` 返回的二级或更细类目 ID。可传 `tab_id`、`period` 和北京时间 `end_date`，统计期默认同按周期经营。每次查询都会核对当前店铺的类目授权。目录中没有的类目返回 `PERMISSION_DENIED`，一级类目返回 `REPORT_FILTER_INVALID`。类目或周期回传与请求冲突时返回 `PAGE_READ_FAILED`。 [市场类目大盘请求和响应](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L147)
+`sycm_get_market_category_overview` 的最小请求为 `{"category_id":"901"}`，使用 `sycm_list_market_categories` 返回的二级或更细类目 ID。可传 `period` 和北京时间 `end_date`，统计期默认同按周期经营。每次查询都会核对当前店铺的类目授权。目录中没有的类目返回 `PERMISSION_DENIED`，一级类目返回 `REPORT_FILTER_INVALID`。类目或周期回传与请求冲突时返回 `PAGE_READ_FAILED`。 [市场类目大盘请求和响应](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L147)
 
-返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`category_id`、`category_name`、`market_version: "free"`、`status` 和 `metrics`。指标有 `paid_buyers`（支付买家数）、`payment_amount_share`（支付金额占比）、`payment_amount_growth_rate`（支付金额增速）和 `supply_demand_ratio`（供需比）。按市场普惠版保留区间、阈值、百分号及 `万` 等单位字符，缺失为 `null`。至少一项有值时为 `results`，明确无可用字段时为 `empty`，有对应字段但值均无法确认时为 `unrecognized`。
+返回 `platform`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`category_id`、`category_name`、`market_version: "free"`、`status` 和 `metrics`。指标有 `paid_buyers`（支付买家数）、`payment_amount_share`（支付金额占比）、`payment_amount_growth_rate`（支付金额增速）和 `supply_demand_ratio`（供需比）。按市场普惠版保留区间、阈值、百分号及 `万` 等单位字符，缺失为 `null`。至少一项有值时为 `results`，明确无可用字段时为 `empty`，有对应字段但值均无法确认时为 `unrecognized`。
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","status":"results",
   "metrics":{"paid_buyers":"7500 ~ 1万","payment_amount_share":"10% ~ 15%","payment_amount_growth_rate":"-5% ~ 0%","supply_demand_ratio":"0"}
@@ -3544,15 +2348,15 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋市场商品与店铺排行
 
-`sycm_list_market_item_rankings` 和 `sycm_list_market_shop_rankings` 的最小请求均为 `{"category_id":"901"}`。可传 `tab_id`、`period` 和 `end_date`，默认生意参谋最新可用的近 7 天。`page` 为 1 至 1000（默认 1），`page_size` 为 1 至 100（默认 20）。商品排行的 `rank_by` 可选 `paid_buyers`（交易总量，默认）、`growth`（交易增速）、`visitors`（流量）、`cart_and_collection`（加购收藏）、`new_items`（新品流量）。店铺排行支持 `paid_buyers` 与 `growth`。可选 `price_segment_id` 为当前类目和周期的价格段 ID。每次验证类目权限，指定价格段时核对当期价格段目录，价格段不可用时返回 `REPORT_FILTER_INVALID`。 [市场榜单与价格段接口](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L97)
+`sycm_list_market_item_rankings` 和 `sycm_list_market_shop_rankings` 的最小请求均为 `{"category_id":"901"}`。可传 `period` 和 `end_date`，默认生意参谋最新可用的近 7 天。`page` 为 1 至 1000（默认 1），`page_size` 为 1 至 100（默认 20）。商品排行的 `rank_by` 可选 `paid_buyers`（交易总量，默认）、`growth`（交易增速）、`visitors`（流量）、`cart_and_collection`（加购收藏）、`new_items`（新品流量）。店铺排行支持 `paid_buyers` 与 `growth`。可选 `price_segment_id` 为当前类目和周期的价格段 ID。每次验证类目权限，指定价格段时核对当期价格段目录，价格段不可用时返回 `REPORT_FILTER_INVALID`。 [市场榜单与价格段接口](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L97)
 
-两个排行均返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`category_id`、`category_name`、`market_version: "free"`、`rank_by`、可空的 `price_segment_id`、`page`、`page_size`、`has_next`、`total`、`status`、`truncated` 和 `rows`。总数明确时以十进制字符串返回，决定 `has_next`，否则两者为 `null`。完全无行时为 `empty`，有行但均无法确认对象时为 `unrecognized`，至少一行可用时为 `results`。省略行时 `truncated` 为 `true`。
+两个排行均返回 `platform`、`account_id`、`store_id`、`timezone`、`period`、`latest_available_date`、`start_date`、`end_date`、`category_id`、`category_name`、`market_version: "free"`、`rank_by`、可空的 `price_segment_id`、`page`、`page_size`、`has_next`、`total`、`status`、`truncated` 和 `rows`。总数明确时以十进制字符串返回，决定 `has_next`，否则两者为 `null`。完全无行时为 `empty`，有行但均无法确认对象时为 `unrecognized`，至少一行可用时为 `results`。省略行时 `truncated` 为 `true`。
 
 两种排行都有 `rank`（名次）、`rank_change`（平台排名变化）、`shop_name`、`is_tmall`、`paid_buyers` 和 `visitors`（人数）。商品榜另有十进制 `item_id`、`item_name`、`search_visitors`、`cart_people`、`collectors`（人数）、`is_current_shop_item`。店铺榜另有 `sale_items`（在售商品数）和 `is_current_shop`。指标按平台原样保留区间或十进制字符串，缺失为 `null`。后两个归属标记和 `is_tmall` 只在平台明确提供布尔值时有值。
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","rank_by":"visitors","price_segment_id":"0",
   "page":2,"page_size":1,"total":"3","has_next":true,"status":"results","truncated":false,
@@ -3563,7 +2367,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","rank_by":"growth","price_segment_id":null,
   "page":1,"page_size":20,"total":null,"has_next":null,"status":"results","truncated":false,
@@ -3578,7 +2382,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","rank_type":"soar","word_type":"core",
   "page":1,"page_size":20,"total":"1","has_next":false,"status":"results","truncated":false,
@@ -3588,11 +2392,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋市场排行价格段目录
 
-`sycm_list_market_price_segments` 的最小请求为 `{"category_id":"901"}`。接受 `tab_id`、`end_date` 和 `period`，日期和类目权限约定同市场排行。返回市场版别、类目、身份、日期、`status`、`truncated` 和 `rows`，最多 200 行。`rows[].price_segment_id` 为十进制字符串，`label` 为人民币区间显示文字。两个市场排行可使用返回的 ID 作为 `price_segment_id`。 [市场排行价格段来源](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L122)
+`sycm_list_market_price_segments` 的最小请求为 `{"category_id":"901"}`。接受 `end_date` 和 `period`，日期和类目权限约定同市场排行。返回市场版别、类目、身份、日期、`status`、`truncated` 和 `rows`，最多 200 行。`rows[].price_segment_id` 为十进制字符串，`label` 为人民币区间显示文字。两个市场排行可使用返回的 ID 作为 `price_segment_id`。 [市场排行价格段来源](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L122)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","status":"results","truncated":false,
   "rows":[{"price_segment_id":"0","label":"0 ~ 30 元"}]
@@ -3601,11 +2405,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋市场类目洞察价格带
 
-`sycm_list_market_price_bands` 的最小请求为 `{"category_id":"901"}`。可传 `tab_id`、`period` 和 `end_date`，日期及授权同市场排行。返回市场普惠版身份、类目和日期、`status`、`truncated` 与最多 200 个 `rows`。`band_id` 为十进制字符串，`label` 为平台价格区间文字，`paid_buyers` 为支付买家人数的原始区间或 `null`。`quadrant` 分别取 `high_growth_high_sales`、`high_growth_low_sales`、`low_growth_high_sales`、`low_growth_low_sales`，对应增长快或慢、成交多或少。价格带按 ID 数值升序。 [价格带分组与工作台请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L189)
+`sycm_list_market_price_bands` 的最小请求为 `{"category_id":"901"}`。可传 `period` 和 `end_date`，日期及授权同市场排行。返回市场普惠版身份、类目和日期、`status`、`truncated` 与最多 200 个 `rows`。`band_id` 为十进制字符串，`label` 为平台价格区间文字，`paid_buyers` 为支付买家人数的原始区间或 `null`。`quadrant` 分别取 `high_growth_high_sales`、`high_growth_low_sales`、`low_growth_high_sales`、`low_growth_low_sales`，对应增长快或慢、成交多或少。价格带按 ID 数值升序。 [价格带分组与工作台请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L189)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","status":"results","truncated":false,
   "rows":[{"band_id":"120","label":"120 元起","quadrant":"high_growth_high_sales","paid_buyers":"7500 ~ 1万"}]
@@ -3616,7 +2420,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","status":"results","truncated":false,"band_id":"120","limit":20,
   "rows":[{"item_id":"9007199254740995","item_name":"区间热销商品","is_tmall":true,"payment_orders":"100 ~ 200","unit_paid_price":"120.05","paid_amount":null}]
@@ -3625,11 +2429,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋市场类目属性分析
 
-`sycm_list_market_category_attributes` 的最小请求为 `{"category_id":"901"}`，可传 `tab_id`。目录属于当前授权类目。返回 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`category_id`、`category_name`、`market_version: "free"`、`status`、`truncated` 及最多 200 个 `rows`。每行含十进制 `attribute_id` 和属性 `name`。 [工作台属性目录](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L245)
+`sycm_list_market_category_attributes` 的最小请求为 `{"category_id":"901"}`。目录属于当前授权类目。返回 `platform`、`account_id`、`store_id`、`timezone`、`category_id`、`category_name`、`market_version: "free"`、`status`、`truncated` 及最多 200 个 `rows`。每行含十进制 `attribute_id` 和属性 `name`。 [工作台属性目录](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L245)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "category_id":"901","category_name":"家纺","market_version":"free","status":"results","truncated":false,
   "rows":[{"attribute_id":"8","name":"颜色"},{"attribute_id":"9","name":"尺寸"}]
 }
@@ -3639,7 +2443,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","attribute_ids":["8","9"],
   "page":2,"page_size":1,"total":"3","has_next":true,"status":"results","truncated":false,
@@ -3648,11 +2452,11 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-`sycm_list_market_attribute_value_items` 的最小请求为 `{"category_id":"901","attribute_ids":["8"],"value_ids":"71"}`。使用属性分析返回的 `value_ids`，保留原顺序和分隔符。可传 `tab_id`、`period`、`end_date`、`limit`（1 至 50，默认 20）、`value_page`（1 至 1000，默认 1）和 `value_page_size`（1 至 100，默认 20）。若组合来自属性分析的其他页，传入对应页码和每页大小。工具重新核对类目、属性和组合，无法唯一确认时返回 `REPORT_FILTER_INVALID`。输出同价格带热销商品，选择字段为 `attribute_ids` 和 `value_ids`。 [属性组合热销商品接口](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L283)
+`sycm_list_market_attribute_value_items` 的最小请求为 `{"category_id":"901","attribute_ids":["8"],"value_ids":"71"}`。使用属性分析返回的 `value_ids`，保留原顺序和分隔符。可传 `period`、`end_date`、`limit`（1 至 50，默认 20）、`value_page`（1 至 1000，默认 1）和 `value_page_size`（1 至 100，默认 20）。若组合来自属性分析的其他页，传入对应页码和每页大小。工具重新核对类目、属性和组合，无法唯一确认时返回 `REPORT_FILTER_INVALID`。输出同价格带热销商品，选择字段为 `attribute_ids` 和 `value_ids`。 [属性组合热销商品接口](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L283)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","attribute_ids":["8","9"],"value_ids":"71,81",
   "status":"results","truncated":false,"limit":20,"rows":[{"item_id":"9007199254740997","item_name":"深蓝样品","is_tmall":null,
@@ -3662,20 +2466,20 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋竞店监控目录与表现
 
-`sycm_list_monitored_market_shops` 的最小请求为 `{}`，可传 `tab_id`。输出含 `platform`、`tab_id`、`account_id`、`store_id`、`timezone`、`market_version: "free"`、`status`、`truncated` 和最多 200 个 `rows`。每行含 `shop_name` 和平台明确给出的 `is_tmall`（布尔值或 `null`）。使用这里返回的完整店名选择竞店。同名无法唯一匹配时返回 `REPORT_FILTER_INVALID`，目录中没有店名时返回 `PERMISSION_DENIED`。竞店的查询标识留在内部。 [竞店目录及查询行为](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L19)
+`sycm_list_monitored_market_shops` 的最小请求为 `{}`。输出含 `platform`、`account_id`、`store_id`、`timezone`、`market_version: "free"`、`status`、`truncated` 和最多 200 个 `rows`。每行含 `shop_name` 和平台明确给出的 `is_tmall`（布尔值或 `null`）。使用这里返回的完整店名选择竞店。同名无法唯一匹配时返回 `REPORT_FILTER_INVALID`，目录中没有店名时返回 `PERMISSION_DENIED`。竞店的查询标识留在内部。 [竞店目录及查询行为](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L19)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "market_version":"free","status":"results","truncated":false,"rows":[{"shop_name":"竞店示例甲","is_tmall":true}]
 }
 ```
 
-`sycm_list_monitored_shop_performance` 的最小请求为 `{}`。可传 `tab_id`、`period`、`end_date`、`page`、`page_size`，按市场排行的日期和分页约定。返回身份、日期、市场版本、`status`、`truncated`、`page`、`page_size`、`total`、`has_next` 和 `rows`。每行含 `shop_name`、`is_tmall`、支付买家指数 `paid_buyer_index`、其周期变化 `paid_buyer_index_change`、访客指数 `visitor_index`、其周期变化 `visitor_index_change` 和最多 20 个 `tags`。指数和涨跌按平台文本返回，缺失为 `null`。 [竞店监控报表请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L165)
+`sycm_list_monitored_shop_performance` 的最小请求为 `{}`。可传 `period`、`end_date`、`page`、`page_size`，按市场排行的日期和分页约定。返回身份、日期、市场版本、`status`、`truncated`、`page`、`page_size`、`total`、`has_next` 和 `rows`。每行含 `shop_name`、`is_tmall`、支付买家指数 `paid_buyer_index`、其周期变化 `paid_buyer_index_change`、访客指数 `visitor_index`、其周期变化 `visitor_index_change` 和最多 20 个 `tags`。指数和涨跌按平台文本返回，缺失为 `null`。 [竞店监控报表请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/market.mjs#L165)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30","market_version":"free",
   "page":1,"page_size":20,"total":"1","has_next":false,"status":"results","truncated":false,
   "rows":[{"shop_name":"竞店示例甲","is_tmall":true,"paid_buyer_index":"100 ~ 220","paid_buyer_index_change":"-5% ~ 0%",
@@ -3685,22 +2489,22 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋已监控竞店对比
 
-`sycm_compare_monitored_shop_metrics` 的最小请求为 `{"shop_names":["竞店示例甲"]}`。支持一至两家不同的完整店名，`tab_id`、`period` 和 `end_date` 同市场排行。返回当前身份、日期、市场版本、`status`、`self` 和与输入顺序一致的 `rivals`。每家竞店含 `shop_name` 和 `metrics`。指标包括 `visitor_count`、`paid_buyers`、`cart_people`、`collectors`（人数）及 `payment_conversion_rate`。本店为精确数值字符串，转化率使用小数比例。竞店保留平台提供的数值、区间和百分号。缺失为 `null`。 [竞店指标、走势和授权目录](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L19)
+`sycm_compare_monitored_shop_metrics` 的最小请求为 `{"shop_names":["竞店示例甲"]}`。支持一至两家不同的完整店名，`period` 和 `end_date` 同市场排行。返回当前身份、日期、市场版本、`status`、`self` 和与输入顺序一致的 `rivals`。每家竞店含 `shop_name` 和 `metrics`。指标包括 `visitor_count`、`paid_buyers`、`cart_people`、`collectors`（人数）及 `payment_conversion_rate`。本店为精确数值字符串，转化率使用小数比例。竞店保留平台提供的数值、区间和百分号。缺失为 `null`。 [竞店指标、走势和授权目录](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L19)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30","market_version":"free","status":"results",
   "self":{"visitor_count":"30","paid_buyers":null,"payment_conversion_rate":"0.0500","cart_people":null,"collectors":null},
   "rivals":[{"shop_name":"竞店示例甲","metrics":{"visitor_count":"1000 ~ 2000","paid_buyers":null,"payment_conversion_rate":"1% ~ 5%","cart_people":"0","collectors":null}}]
 }
 ```
 
-`sycm_compare_monitored_shop_daily_trend` 的最小请求同竞店指标对比，固定返回 `period: "recent30"`。可传 `tab_id`、`end_date`、`metric`。`metric` 支持以上五项指标，默认 `visitor_count`。`rows[]` 含 `date`（北京时间自然日）、本店 `self` 和 `rivals[]`（`shop_name`、`value`）。最多 30 行。平台日期轴或序列长度不一致时返回 `PAGE_READ_FAILED`。 [平台日期序列与指标请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L69)
+`sycm_compare_monitored_shop_daily_trend` 的最小请求同竞店指标对比，固定返回 `period: "recent30"`。可传 `end_date`、`metric`。`metric` 支持以上五项指标，默认 `visitor_count`。`rows[]` 含 `date`（北京时间自然日）、本店 `self` 和 `rivals[]`（`shop_name`、`value`）。最多 30 行。平台日期轴或序列长度不一致时返回 `PAGE_READ_FAILED`。 [平台日期序列与指标请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L69)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent30","latest_available_date":"2026-11-30","start_date":"2026-11-01","end_date":"2026-11-30",
   "market_version":"free","status":"results","metric":"visitor_count",
   "rows":[{"date":"2026-11-30","self":"0","rivals":[{"shop_name":"竞店示例甲","value":"5 ~ 10"}]}]
@@ -3709,22 +2513,22 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ### 生意参谋竞店热门商品和经营动态
 
-`sycm_list_monitored_shop_top_items` 的最小请求为 `{"shop_name":"竞店示例甲"}`。可传 `tab_id`、`period`、`end_date`、`sort_by`（`paid_buyers` 默认或 `visitor_count`）、`limit`（1 至 50，默认 20）。返回身份、日期、市场版本、`shop_name`、`sort_by`、`limit`、`status`、`truncated` 和 `rows`。每行包括十进制 `item_id`、可空 `item_name`、所选指标 `value` 以及平台对比变化 `change`。两个指标以原始数值或区间字符串保存。 [竞店热销商品与动态请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L87)
+`sycm_list_monitored_shop_top_items` 的最小请求为 `{"shop_name":"竞店示例甲"}`。可传 `period`、`end_date`、`sort_by`（`paid_buyers` 默认或 `visitor_count`）、`limit`（1 至 50，默认 20）。返回身份、日期、市场版本、`shop_name`、`sort_by`、`limit`、`status`、`truncated` 和 `rows`。每行包括十进制 `item_id`、可空 `item_name`、所选指标 `value` 以及平台对比变化 `change`。两个指标以原始数值或区间字符串保存。 [竞店热销商品与动态请求](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L87)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30","market_version":"free",
   "shop_name":"竞店示例甲","sort_by":"visitor_count","limit":20,"status":"results","truncated":false,
   "rows":[{"item_id":"9007199254740995","item_name":"竞店样品","value":"100 ~ 200","change":"0"}]
 }
 ```
 
-`sycm_get_monitored_shop_activity` 的最小请求同竞店热门商品，支持 `tab_id`、`period`、`end_date`。返回身份、日期、市场版本、`shop_name`、`status` 和 `activity`。`activity` 为最多 500 字的纯文字摘要或 `null`。平台未提供摘要时为 `empty`，有摘要但无法按纯文字确认时为 `unrecognized`。
+`sycm_get_monitored_shop_activity` 的最小请求同竞店热门商品，支持 `period`、`end_date`。返回身份、日期、市场版本、`shop_name`、`status` 和 `activity`。`activity` 为最多 500 字的纯文字摘要或 `null`。平台未提供摘要时为 `empty`，有摘要但无法按纯文字确认时为 `unrecognized`。
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30","market_version":"free",
   "shop_name":"竞店示例甲","status":"results","activity":"近期新增热销商品"
 }
@@ -3736,7 +2540,7 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"recent7","latest_available_date":"2026-11-30","start_date":"2026-11-24","end_date":"2026-11-30",
   "category_id":"901","category_name":"家纺","market_version":"free","page":1,"page_size":20,"total":"1","has_next":false,
   "status":"results","truncated":false,"rows":[{"item_id":"9007199254740997","item_name":"本店商品","lost_paid_amount":"12.05",
@@ -3744,76 +2548,14 @@ SKU 结果附 `product_id`、`total_skus`、`pagination` 和 `coverage`。`visib
 }
 ```
 
-`sycm_get_competitor_loss_targets` 的最小请求为 `{}`。可用 `tab_id` 指定已登记标签，用 `end_date` 指定北京时间统计日。输出固定 `period: "day"`、身份、日期、市场版本、`main_category`（主营类目或 `null`）、`status`、`truncated`、`items`、`shops`。两组各最多 5 条。`items[]` 含商品 `item_id`、`item_name`、`loss_index`，`shops[]` 含 `shop_name`、`is_tmall`、`loss_index`。`loss_index` 为平台相对指数文本或 `null`。 [流失去向请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L184)
+`sycm_get_competitor_loss_targets` 的最小请求为 `{}`。用 `end_date` 指定北京时间统计日。输出固定 `period: "day"`、身份、日期、市场版本、`main_category`（主营类目或 `null`）、`status`、`truncated`、`items`、`shops`。两组各最多 5 条。`items[]` 含商品 `item_id`、`item_name`、`loss_index`，`shops[]` 含 `shop_name`、`is_tmall`、`loss_index`。`loss_index` 为平台相对指数文本或 `null`。 [流失去向请求及字段](https://github.com/mrsxs/taobao-seller-mcp/blob/90f6d9d1cca63783ac1017d895034676b9a43082/lib/rival.mjs#L184)
 
 ```json
 {
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
+  "platform":"sycm","account_id":"店铺账号","store_id":"42","timezone":"Asia/Shanghai",
   "period":"day","latest_available_date":"2026-11-30","start_date":"2026-11-30","end_date":"2026-11-30","market_version":"free",
   "main_category":"家纺","status":"results","truncated":false,
   "items":[{"item_id":"9007199254740997","item_name":"流失去向商品","loss_index":"0"}],
   "shops":[{"shop_name":"竞店示例甲","is_tmall":true,"loss_index":"99.01"}]
 }
 ```
-
-## 生意参谋当前流量来源和商品排行
-
-`sycm_read_current_report` 可读已打开的市场等语义表格。例如，打开「价格带」后传 `{"report_title":"价格带"}`，返回当前可见的数值区间和象限。
-
-「市场店铺排行」和「竞店监控」的数据行按榜单店铺读取。工具仍会校验报表区域或明确的报表归属标记中声明的当前店铺。
-
-```json
-{
-  "platform":"sycm","tab_id":"tab","account_id":"店铺账号","store_id":"42","report_title":"价格带",
-  "status":"results","columns":["价格带","支付买家数","象限"],"rows":[["120 元起","7500 ~ 1万","增长快、成交多"]],
-  "truncated":false,"pagination":null
-}
-```
-
-`sycm_read_current_traffic_sources` 和 `sycm_read_current_product_ranking` 的最小请求均为 `{}`。已登记生意参谋会话后调用。两个工具都接受可选字符串 `tab_id` 和整数 `max_rows`（1 至 200，默认 50）。工具检查当前页最多 200 个非空候选行，`max_rows` 限制筛选后返回的行数。页码和日期取自页面，调用前可在 Chrome 中切换筛选项。流量来源工具支持可选 `report_title`，取 `流量来源`、`店铺来源` 或 `商品来源`，用来消歧同时可见的不同报表。商品排行工具直接匹配 `商品排行`。仍有多个同名报表时返回 `REPORT_REQUIRED`。
-
-两个工具返回 `tab_id`、`account_id`、`store_id` 字符串和可空 `report_title`。`status` 取 `results`、`empty` 或 `unrecognized`。当前报表区域的统计周期可唯一核对时填入 `period_text`，页面有明确日期时填入 `start_date` 和 `end_date`（`YYYY-MM-DD`）。「近 7 天」等相对周期只保留文字。周期无法归属或可见值冲突时，周期和日期均为 `null`。`pagination` 沿用当前报表的页码和下一页状态。读到行上限、过长单元格、跳过读取层未登记列或省略无法确认身份的行时 `truncated` 为 `true`。专用输出只保留本节定义的指标。
-
-流量来源工具另外返回 `scope` 和 `item_id`。明确的店铺来源和商品来源标题分别返回 `store` 和 `item`，通用标题返回 `null`。商品标识从同一区域可核对的 `商品ID` 或 `商品 ID` 读取，保留十进制字符串，无可靠标记时为 `null`。`rows[].row_type` 为 `source` 或 `total`。`source` 为可见来源名，汇总行使用 `null`。汇总数值取自页面汇总行。
-
-商品排行的行提供 `rank`、`item_id` 和 `item_name`。`rank` 为可确认的页面正整数，缺少排名时为 `null`。`item_id` 保留可见的数字字符串，`item_name` 为可见商品名称。两者至少有一项才保留商品行。身份不足或仅显示合计的行不计入商品排行。
-
-| `rows[]` 指标 | 页面指标 | 单位 |
-| --- | --- | --- |
-| `visitor_count` | 访客数 | 人 |
-| `page_views` | 浏览量 | 次 |
-| `product_views` | 商品浏览量 | 次 |
-| `paid_amount` | 支付金额 | 人民币元 |
-| `paid_buyers` | 支付买家数 | 人 |
-| `payment_conversion_rate` | 支付转化率 | 小数比例 |
-| `paid_items` | 支付件数，仅商品排行 | 件 |
-| `cart_people` | 商品加购人数或加购人数，仅商品排行 | 人 |
-
-能精确解析的值用数字，包括 `0`。直接显示为万或亿的近似数保留为字符串，例如 `"1.2万人"`。缺失、`--` 和无法确认单位或格式的值为 `null`。支付转化率只解析可见百分比，输出数字或 `null`。阿里巴巴文档可用于核对访客数、商品浏览量、加购人数和支付相关指标的业务定义。页面布局和指标聚合口径仍待授权样本核对。[淘宝开放平台生意参谋指标说明](https://open.alitrip.com/docs/doc.htm?articleId=120314&docType=1&treeId=336) · [阿里巴巴商品分析说明](https://developer.alibaba.com/docs/doc.htm?articleId=103513&docType=1&treeId=47)
-
-流量来源受控请求 `{"report_title":"店铺来源","max_rows":1}`。
-
-```json
-{
-  "tab_id":"tab","account_id":"示例账号","store_id":"shop-42","report_title":"店铺来源",
-  "scope":"store","item_id":null,"status":"results","period_text":"2026-10-01 至 2026-10-07",
-  "start_date":"2026-10-01","end_date":"2026-10-07","pagination":{"page":3,"has_next":true},"truncated":true,
-  "rows":[{"row_type":"source","source":"搜索","visitor_count":1234,"page_views":2345,"product_views":200,
-    "paid_amount":2510.25,"paid_buyers":40,"payment_conversion_rate":0.032}]
-}
-```
-
-商品排行受控请求 `{"max_rows":1}`。
-
-```json
-{
-  "tab_id":"tab","account_id":"示例账号","store_id":"shop-42","report_title":"商品排行",
-  "status":"results","period_text":"近 7 天","start_date":null,"end_date":null,
-  "pagination":{"page":2,"has_next":false},"truncated":true,
-  "rows":[{"rank":5,"item_id":"9007199254740993","item_name":"商品甲","visitor_count":42,
-    "page_views":null,"product_views":null,"paid_amount":120,"paid_buyers":null,
-    "payment_conversion_rate":null,"paid_items":3,"cart_people":11}]
-}
-```
-
-识别到明确的空报表时返回 `status: "empty"`、`rows: []`。未登记会话、店铺与快照不匹配和报表选择有歧义分别用 `SESSION_REQUIRED`、`IDENTITY_MISMATCH` 和 `REPORT_REQUIRED` 报错。

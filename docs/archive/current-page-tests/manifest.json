@@ -1,0 +1,371 @@
+[
+  {
+    "name": "数据银行品牌增长机会按统计日读取人数、轮播和小样本状态",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 23826,
+    "tools": [
+      "taobao_databank_read_current_opportunity_audiences"
+    ],
+    "file": "taobao_databank_read_current_opportunity_audiences.ts.txt",
+    "sha256": "b1b70ba05c65bb4514d87d8da43e4110700d1a2e3ac91c8193003e449172941f"
+  },
+  {
+    "name": "数据银行行业排名核对统计日、完整行业名和原生报表请求",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 24055,
+    "tools": [
+      "taobao_databank_read_current_industry_ranking"
+    ],
+    "file": "taobao_databank_read_current_industry_ranking.ts.txt",
+    "sha256": "65226f088f9958fde371866c9fda7f60faf40bda06246739f20dd75d4897c827"
+  },
+  {
+    "name": "数据银行价值预测弹窗核对独立统计日、行业和可见提示",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 24253,
+    "tools": [
+      "taobao_databank_read_current_value_forecast_context"
+    ],
+    "file": "taobao_databank_read_current_value_forecast_context.ts.txt",
+    "sha256": "034c1376189823062401c08f1f986c452ed14f0c6f2f5fa454e49f092fe560d4"
+  },
+  {
+    "name": "数据银行链路分析核对标准 AIPL 筛选和消费者变化趋势",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 24471,
+    "tools": [
+      "taobao_databank_read_current_journey_trend"
+    ],
+    "file": "taobao_databank_read_current_journey_trend.ts.txt",
+    "sha256": "4de16cef6a6a8225b725824efbc0a3a6fad5e2052b41db6c113f10e80c00adee"
+  },
+  {
+    "name": "数据银行资产流转核对期初和期末人群及可见流转指标",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 24662,
+    "tools": [
+      "taobao_databank_read_current_asset_flow_cohorts",
+      "taobao_databank_read_current_asset_flow_transitions"
+    ],
+    "file": "taobao_databank_read_current_asset_flow_cohorts.ts.txt",
+    "sha256": "87626ee8d7b74517c231cd7adc874e31e99aae9aed5095b4f8c7d68371b1adbf"
+  },
+  {
+    "name": "数据银行活动人群列表核对已提交搜索、分页和可见计算状态",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 24974,
+    "tools": [
+      "taobao_databank_read_current_campaign_crowds"
+    ],
+    "file": "taobao_databank_read_current_campaign_crowds.ts.txt",
+    "sha256": "0a5e2f518536f091ca846d454a509ee5fa0b42cb2a42e41824b602cbc2b09ec5"
+  },
+  {
+    "name": "数据银行营销沉淀人群透视核对活动日期、三组统计日与可分析状态",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 25215,
+    "tools": [
+      "taobao_databank_read_current_marketing_crowd_insight"
+    ],
+    "file": "taobao_databank_read_current_marketing_crowd_insight.ts.txt",
+    "sha256": "772e7bfff63245d5444e7fccbb5aefd58a116a4f0a22131f43072d4973206640"
+  },
+  {
+    "name": "数据银行活动人群来源详情核对直播、短视频和营销平台的已保存规则",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 25498,
+    "tools": [
+      "taobao_databank_read_current_campaign_crowd_source"
+    ],
+    "file": "taobao_databank_read_current_campaign_crowd_source.ts.txt",
+    "sha256": "1d6b68778dab6c31d0f79a60f602d6273e107ad4fc0a137ae1634a7b5803e8b5"
+  },
+  {
+    "name": "数据银行直播和短视频报告通过活动列表核对报告归属",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 25724,
+    "tools": [
+      "taobao_databank_read_current_live_video_report"
+    ],
+    "file": "taobao_databank_read_current_live_video_report.ts.txt",
+    "sha256": "ba3b2504ed3b00e20c87a98c8b4fb995a18c75de298d49545a04d2ca8a98763f"
+  },
+  {
+    "name": "数据银行大促活动日历核对年份、数据截止日、活动筛选和跨月归属",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 25879,
+    "tools": [
+      "taobao_databank_read_current_campaign_calendar"
+    ],
+    "file": "taobao_databank_read_current_campaign_calendar.ts.txt",
+    "sha256": "ac45806cbeb6d215ae8e1402d5f8ca86a7ba48a47674c49139a015a64fbdf06f"
+  },
+  {
+    "name": "数据银行大促活动报告核对分析日期、阶段和目标人群开关",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 26073,
+    "tools": [
+      "taobao_databank_read_current_campaign_report"
+    ],
+    "file": "taobao_databank_read_current_campaign_report.ts.txt",
+    "sha256": "b9d42950e407c1cbc6d74f13b79c30d2e8ecbf240b94d640e778a724014b6dd5"
+  },
+  {
+    "name": "数据银行内容分析自定义报告核对当前目录、详情和筛选",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 26512,
+    "tools": [
+      "taobao_databank_list_current_video_content_reports",
+      "taobao_databank_read_current_video_content_report"
+    ],
+    "file": "taobao_databank_list_current_video_content_reports.ts.txt",
+    "sha256": "ed86d784ef35beb22f1a8bbe10dbd0742c7de8e53f3f5b5670aa384e2a209c04"
+  },
+  {
+    "name": "数据银行直播自定义报告核对已提交搜索和店铺发布者筛选",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 26724,
+    "tools": [
+      "taobao_databank_list_current_live_content_reports",
+      "taobao_databank_read_current_live_content_report"
+    ],
+    "file": "taobao_databank_list_current_live_content_reports.ts.txt",
+    "sha256": "741a54bf1803886a87f8cb6f518b769c258c5a3e7cac7de027d752375963fb3b"
+  },
+  {
+    "name": "淘宝星河搜索词、TOP 商品和转化分析复用多维分析权限及当前订单范围",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 27261,
+    "tools": [
+      "taobao_star_list_current_order_search_words",
+      "taobao_star_list_current_order_top_items",
+      "taobao_star_read_current_order_conversion"
+    ],
+    "file": "taobao_star_list_current_order_search_words.ts.txt",
+    "sha256": "2a20ea5e2d882aeda0e58265b8310a8590e2a522c9e26c2fe38a0d15b71fb59f"
+  },
+  {
+    "name": "淘宝星河货品转化效率按当前子页读取任务商品和全店成交",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 27833,
+    "tools": [
+      "taobao_star_read_current_order_goods_conversion"
+    ],
+    "file": "taobao_star_read_current_order_goods_conversion.ts.txt",
+    "sha256": "cff4e43ab7d3fae454508fb24b4abf8b8019d5670c0fbe30369d7c075b08ca4d"
+  },
+  {
+    "name": "淘宝星河人群漏斗和人群搜索词核对权限及独立的明细筛选",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 28087,
+    "tools": [
+      "taobao_star_read_current_order_crowd_funnel",
+      "taobao_star_read_current_order_crowd_search"
+    ],
+    "file": "taobao_star_read_current_order_crowd_funnel.ts.txt",
+    "sha256": "d582714fa4cbf4a1b49e4265701a12f6836c28e7729bd84ab9ae9fa4c9a13fb6"
+  },
+  {
+    "name": "淘宝星河人群画像按两种入口各自读取达摩盘并拒绝过期图表",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 28337,
+    "tools": [
+      "taobao_star_read_current_order_crowd_portrait"
+    ],
+    "file": "taobao_star_read_current_order_crowd_portrait.ts.txt",
+    "sha256": "05e1c556445157e4aae35b02c2c519c901d0b60709b5881e07be620ec15d7e58"
+  },
+  {
+    "name": "淘宝星河推广效果沿用已挂载的日期和筛选并核对当前订单",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 28738,
+    "tools": [
+      "taobao_star_read_current_order_effect",
+      "taobao_star_list_current_order_effect_details",
+      "taobao_star_list_current_order_content_links",
+      "taobao_star_list_current_order_feed_products",
+      "taobao_star_list_current_order_talents",
+      "taobao_star_list_current_order_creator_info"
+    ],
+    "file": "taobao_star_read_current_order_effect.ts.txt",
+    "sha256": "8f1ba7ae0426101242038c104c6103909d2f241ec14c90a5eea07d3fd8631ab9"
+  },
+  {
+    "name": "数据银行算力券与标签到期管理核对分组、分页、路径 Cookie 和人工验证",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 30449,
+    "tools": [
+      "taobao_databank_read_current_score_balance",
+      "taobao_databank_list_current_score_income",
+      "taobao_databank_read_current_tag_expiration"
+    ],
+    "file": "taobao_databank_read_current_score_balance.ts.txt",
+    "sha256": "257b36cc97a42b5c09fd38ba8e74edc5083209b0417345c0c54fd9ed0b78d36a"
+  },
+  {
+    "name": "多平台当前报表使用共享商家快照，保留可见表格并屏蔽凭据列",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 20271,
+    "tools": [
+      "sycm_read_current_report",
+      "sycm_read_current_traffic_sources",
+      "sycm_read_current_shop_overview",
+      "sycm_read_current_product_ranking",
+      "douyin_compass_read_current_report",
+      "taobao_affiliate_merchant_read_current_report",
+      "taobao_affiliate_merchant_read_current_account_detail",
+      "taobao_affiliate_merchant_read_current_settled_orders",
+      "taobao_affiliate_merchant_read_current_refund_orders",
+      "taobao_affiliate_partner_read_current_report",
+      "taobao_live_read_current_report"
+    ],
+    "file": "merchant-current-page-reports.ts.txt",
+    "sha256": "2087a440c1f9e406e16462663a949fe62b08def65e5cc30566aa4b3d0ca46dca",
+    "review": "The only flagged dynamic template builds a native identity API URL, not a tool name. All business tool calls are removed current-page entries."
+  },
+  {
+    "name": "读取罗盘经营版当前商品榜单和已加载分页（%s组件）",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 12294,
+    "tools": [
+      "douyin_compass_read_current_product_ranking",
+      "douyin_compass_read_current_report",
+      "douyin_compass_list_activities"
+    ],
+    "file": "migrated-mixed-1.ts.txt",
+    "sha256": "86a8f9c82ef04b04ba78b5ffbc00e86c8623ae756252677e29fe7b8b2721f40f",
+    "replacement": "罗盘活动目录和店铺概览通过托管接口核对身份、阶段和指标；当前商品榜单入口按指令删除"
+  },
+  {
+    "name": "通过 MCP stdio 选择真实 Chrome 标签并读取商品与搜索结果",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 13321,
+    "tools": [
+      "tb_search_current_page",
+      "tb_search",
+      "tb_item_detail",
+      "tb_item_reviews",
+      "tb_item_qa"
+    ],
+    "file": "migrated-mixed-2.ts.txt",
+    "sha256": "2fffe4ae2028b73719d6005f14064f03d0bb19373869d5e12a6caced0b368d8e",
+    "replacement": "淘宝商品详情 MCP 仅请求接口且不依赖用户商品标签；API detail/search/reviews/QA 单测；当前页搜索和 SSR 回退按指令删除"
+  },
+  {
+    "name": "万相台真实浏览器登记容许已知 Cookie 轮换，并独立计时核验账号和读取报表",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 13593,
+    "tools": [
+      "wxt_get_account",
+      "wxt_get_scene_summary",
+      "wxt_list_campaign_group_report_page"
+    ],
+    "file": "migrated-mixed-3.ts.txt",
+    "sha256": "2989ab0bedc1859fa10dc1c3dee916f856331f9b922bc6e294183f871bc773af",
+    "replacement": "src/cookie/wxt-cdp.integration.test.ts 同名托管接口场景"
+  },
+  {
+    "name": "万相台报表经选定 Chrome 标签读取，兼容既有 MCP 输出并隔离账号",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 13778,
+    "tools": [
+      "get_wxt_overview",
+      "wxt_get_scene_summary",
+      "wxt_compare_scene_summary",
+      "get_wxt_plans",
+      "wxt_list_campaign_page",
+      "wxt_get_account",
+      "wxt_get_campaign_adgroups",
+      "wxt_get_campaign_detail",
+      "wxt_list_operation_logs",
+      "wxt_get_crowd_bindings",
+      "wxt_list_creative_page",
+      "wxt_list_keyword_page",
+      "wxt_list_crowd_report_page",
+      "wxt_list_adgroup_report_page",
+      "wxt_get_adgroup_detail",
+      "wxt_list_marketing_scenes",
+      "wxt_list_campaign_group_report_page",
+      "wxt_list_negative_keywords",
+      "wxt_get_keyword_hourly_report",
+      "wxt_list_campaign_trend_topics",
+      "wxt_list_campaign_trend_keywords",
+      "wxt_list_potential_keywords",
+      "wxt_list_custom_creative_materials",
+      "wxt_get_personalized_creative_summary",
+      "wxt_get_creative_material_content",
+      "wxt_get_creative_material_interest_words"
+    ],
+    "file": "migrated-mixed-4.ts.txt",
+    "sha256": "4f5df7ddabd059ec17160b05f7caf0016ebe4345d94f04a8eb1dabc68d8e1889",
+    "replacement": "src/cookie/wxt-cdp.integration.test.ts 万相台全部报表通过托管接口查询，保留分页与权限语义并隔离账号"
+  },
+  {
+    "name": "$platform 按标签选择各自登记的商家账号，拒绝不匹配的店铺",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 20413,
+    "tools": [
+      "wxt_get_scene_summary",
+      "dmp_get_shop_overview"
+    ],
+    "file": "migrated-mixed-5.ts.txt",
+    "sha256": "fad027c17b988a5537b099dba399cf46632145125449deaa22901149068c2105",
+    "replacement": "WXT/DMP 完整托管场景：最新登记账号选择、旧账号不可自动回退、身份变化零业务请求；DMP default 不可冒充登记；旧显式 tab/焦点选账号契约删除"
+  },
+  {
+    "name": "数据银行使用共享商家快照核对品牌、路径 Cookie、消费者资产卡片和趋势",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 21904,
+    "tools": [
+      "taobao_databank_read_current_consumer_assets",
+      "taobao_databank_read_current_consumer_asset_trend",
+      "taobao_databank_read_current_consumer_value_kline",
+      "taobao_databank_read_current_category_assets",
+      "taobao_databank_read_current_category_asset_detail",
+      "taobao_databank_read_current_category_asset_volumes",
+      "taobao_databank_read_current_category_consumer_overlap",
+      "taobao_databank_read_current_report",
+      "taobao_databank_list_brands"
+    ],
+    "file": "migrated-mixed-6.ts.txt",
+    "sha256": "bbb74aa61ab3b72fc1c401e76a459fd903a1d5edc0df5fff1d409e8e113527e2",
+    "replacement": "数据银行四类目录通过托管接口保留分页、筛选、品牌和脱敏校验"
+  },
+  {
+    "name": "数据银行已购会员报告核对品牌目录、当前报告和可用统计日",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 23151,
+    "tools": [
+      "taobao_databank_read_current_purchased_member_report",
+      "taobao_databank_list_purchased_member_reports"
+    ],
+    "file": "migrated-mixed-7.ts.txt",
+    "sha256": "21c49ae56ce407bdaba9a526aed486ba04168bee93e1eb74fd615b8a61e6996e",
+    "replacement": "数据银行四类目录通过托管接口保留分页、筛选、品牌和脱敏校验"
+  },
+  {
+    "name": "数据银行商品自助分析按显式条件查询并核对已打开的报告",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 23659,
+    "tools": [
+      "taobao_databank_read_current_commodity_analysis_report",
+      "taobao_databank_list_current_commodity_report_items",
+      "taobao_databank_list_commodity_analysis_reports"
+    ],
+    "file": "migrated-mixed-8.ts.txt",
+    "sha256": "f356683b699ad417f4b4faef35849c3a984990c71fc0134af5beb90f16d26195",
+    "replacement": "数据银行四类目录通过托管接口保留分页、筛选、品牌和脱敏校验"
+  },
+  {
+    "name": "数据银行商品集目录和规则保留数量口径、条件关系及品牌权限",
+    "source": "src/cookie/cdp-zero-target.integration.test.ts",
+    "originalLine": 23971,
+    "tools": [
+      "taobao_databank_read_current_item_set_rules",
+      "taobao_databank_list_item_sets"
+    ],
+    "file": "migrated-mixed-9.ts.txt",
+    "sha256": "fef213b9edfaa0a41a9bbc0bedd829c2c350064d20f266c67e88e2a2e1422ef5",
+    "replacement": "数据银行四类目录通过托管接口保留分页、筛选、品牌和脱敏校验"
+  }
+]

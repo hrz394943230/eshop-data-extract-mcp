@@ -48,6 +48,29 @@ export const wxtCsrfExpression = `(() => {
   return state.token || parse(location.href, origin);
 })()`;
 
+/** Event-driven bootstrap wait: a newly opened native app may publish CSRF only
+ * after its first resource request. No report request is sent until it is ready.
+ */
+export function wxtCsrfReadyExpression(timeoutMs: number): string {
+  return `new Promise(resolve => {
+    const read = () => (${wxtCsrfExpression});
+    if (read()) { resolve(true); return; }
+    const signal = typeof readSignal === 'undefined' ? undefined : readSignal;
+    if (signal?.aborted) { resolve(false); return; }
+    let timer;
+    const stop = () => finish(false);
+    const finish = ready => { clearTimeout(timer); observer.disconnect(); removeEventListener('hashchange', check);
+      signal?.removeEventListener('abort', stop); resolve(ready); };
+    const check = () => { if (read()) finish(true); };
+    const observer = new PerformanceObserver(check);
+    observer.observe({ type: 'resource', buffered: true });
+    addEventListener('hashchange', check);
+    signal?.addEventListener('abort', stop, { once: true });
+    timer = setTimeout(() => finish(false), ${Math.max(1, Math.floor(timeoutMs))});
+    check();
+  })`;
+}
+
 /**
  * WXT 专用：从浏览器标签页 URL 或 performance entries 中提取 csrfId。
  * WXT 的 csrfId 不在 cookie 中，而是嵌入在页面 URL query 参数里。

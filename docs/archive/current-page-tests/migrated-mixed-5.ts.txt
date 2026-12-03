@@ -1,0 +1,208 @@
+  it.each([
+    { platform: 'wxt', origin: 'https://one.alimama.com', pagePath: '/index.html', loginPath: '/member/checkAccess.json',
+      tool: 'wxt_get_scene_summary', reportPath: '/report/query.json', reportOrigin: 'https://one.alimama.com',
+      args: { scene: 'onesite', startDate: '2026-10-01' } },
+    { platform: 'dmp', origin: 'https://dmp.taobao.com', pagePath: '/index_new.html', loginPath: '/api_2/login/loginuserinfo',
+      tool: 'dmp_get_shop_overview', reportPath: '/api/goods/shop/v3/overview', reportOrigin: 'https://dmp.advgateway.taobao.com',
+      args: { end_date: '2026-10-01', period: 1 } },
+  ])('$platform 按标签选择各自登记的商家账号，拒绝不匹配的店铺', async fixture => {
+    const { platform, origin, pagePath, loginPath, tool, reportPath, reportOrigin, args } = fixture;
+    const dataDir = path.join(profileDir, `${platform}-multiple-accounts`);
+    const cookieDir = path.join(dataDir, 'cookies', platform);
+    const mcp = new Client({ name: 'multiple-merchant-accounts', version: '1.0.0' });
+    const pages: Array<{ id: string; client: ChromeProtocol.Client }> = [];
+    await fs.mkdir(cookieDir, { recursive: true });
+    await fs.writeFile(path.join(cookieDir, 'damaged.json'), '{');
+
+    async function openAccount(suffix: string, storeId: number, amount: number, updatedAt: string) {
+      const accountId = `fixture-${platform}-${suffix} shop`;
+      const account = { accountId, storeId, reportReads: 0, accessReads: 0, expireAt: 0 };
+      const csrf = `fixture-${platform}-${suffix}-csrf`;
+      const snapshotFile = path.join(cookieDir, `${account.accountId}.json`);
+      await fs.writeFile(snapshotFile, JSON.stringify({
+        platformId: platform, accountId: account.accountId, storeId: String(storeId), authSource: 'alimama_login',
+        updatedAt, cookies: [], cookieString: '', csrfId: '', tokens: {},
+      }));
+      const { id } = await CDP.New({ port, url: 'about:blank' });
+      const client = await CDP({ port, target: id });
+      pages.push({ id, client });
+      await client.Page.enable();
+      await client.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      client.Fetch.requestPaused(({ requestId, resourceType, request }) => {
+        const url = new URL(request.url);
+        const send = (responseCode: number, data: unknown) => client.Fetch.fulfillRequest({
+          requestId, responseCode, responseHeaders: [
+            { name: 'Content-Type', value: resourceType === 'Document' ? 'text/html' : 'application/json' },
+            { name: 'Access-Control-Allow-Origin', value: origin },
+            { name: 'Access-Control-Allow-Credentials', value: 'true' },
+            { name: 'Access-Control-Allow-Headers', value: 'x-requested-with,content-type' },
+            { name: 'Access-Control-Allow-Methods', value: 'GET, POST, OPTIONS' },
+          ],
+          body: Buffer.from(typeof data === 'string' ? data : JSON.stringify(data)).toString('base64'),
+        });
+        if (resourceType === 'Document') return void send(200, '<!doctype html><title>商家报表</title>');
+        if (request.method === 'OPTIONS') return void send(204, '');
+        if (url.origin === origin && url.pathname === loginPath) {
+          if (++account.accessReads === account.expireAt) return void send(401, {});
+          const data = platform === 'wxt' ? { meta: { nickName: account.accountId, memberId: account.storeId } }
+            : { nick: account.accountId, shopId: account.storeId, csrfId: csrf };
+          return void send(200, { info: { ok: true }, data });
+        }
+        if (url.origin === reportOrigin && url.pathname === reportPath && url.searchParams.get('csrfId') === csrf) {
+          account.reportReads++;
+          const data = platform === 'wxt' ? { list: [{ charge: amount }] } : { gmv: amount };
+          return void send(200, { info: { ok: true }, data });
+        }
+        return void send(404, {});
+      });
+      const loaded = client.Page.loadEventFired();
+      await client.Page.navigate({ url: `${origin}${pagePath}?csrfId=${csrf}` });
+      await loaded;
+      return { id, client, account, amount, csrf, snapshotFile, updatedAt };
+    }
+
+    try {
+      const older = await openAccount('older', 17, 101, '2026-10-01T12:00:00.000Z');
+      const newer = await openAccount('newer', 28, 253, '2026-10-02T12:00:00.000Z');
+      await mcp.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+        env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore',
+      }));
+      const call = (tab_id?: string) => mcp.callTool({ name: tool, arguments: { ...args, ...(tab_id && { tab_id }) } });
+      const status = async () => jsonContent(await mcp.callTool({ name: "check_login_status", arguments: fixtureCheckArgs({ platform }) }));
+      const expected = (tab: typeof older) => ({
+        tab_id: tab.id, account_id: tab.account.accountId,
+        ...(platform === 'wxt' ? { member_id: String(tab.account.storeId), metrics: { spend: tab.amount } }
+          : { store_id: String(tab.account.storeId), shop: { metrics: { paid_amount: tab.amount } } }),
+      });
+      const navigateOlder = async (url: string) => {
+        const loaded = older.client.Page.loadEventFired();
+        await older.client.Page.navigate({ url });
+        await loaded;
+        await older.client.Page.bringToFront();
+      };
+      const results = await Promise.all([call(older.id), call(newer.id)]);
+      expect(results[0].structuredContent, JSON.stringify(results[0])).toMatchObject(expected(older));
+      expect(results[1].structuredContent, JSON.stringify(results[1])).toMatchObject(expected(newer));
+      for (const result of results) {
+        expect(JSON.stringify(result)).not.toContain(older.csrf);
+        expect(JSON.stringify(result)).not.toContain(newer.csrf);
+      }
+
+      const { id: loginId } = await CDP.New({ port, url: 'about:blank' });
+      const login = await CDP({ port, target: loginId });
+      pages.push({ id: loginId, client: login });
+      await login.Page.enable();
+      serveFixture = (_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>共享登录页</title>');
+      };
+      try {
+        const loaded = login.Page.loadEventFired();
+        await login.Page.navigate({ url: 'https://login.taobao.com/member/login.jhtml' });
+        await loaded;
+        await login.Page.bringToFront();
+        expect(resultCode(await call())).toBe('TAB_REQUIRED');
+        expect(await status()).toEqual([
+          { platform, status: 'NEEDS_SELECTION', code: 'TAB_REQUIRED', action: expect.any(String) },
+        ]);
+        expect(resultCode(await call(loginId))).toBe('AUTH_EXPIRED');
+      } finally {
+        serveFixture = undefined;
+      }
+
+      await older.client.Page.bringToFront();
+      expect((await call()).structuredContent).toMatchObject(expected(older));
+      expect(await status()).toMatchObject([{ platform, accountId: older.account.accountId, status: 'VALID' }]);
+      older.account.expireAt = older.account.accessReads + 2;
+      expect(await status()).toMatchObject([
+        { platform, accountId: older.account.accountId, updatedAt: older.updatedAt, status: 'EXPIRED', code: 'AUTH_EXPIRED' },
+      ]);
+      expect([older.account.reportReads, newer.account.reportReads]).toEqual([2, 1]);
+      for (const [page, code] of [['verify', 'PLATFORM_VERIFICATION'], ['login', 'AUTH_EXPIRED']] as const) {
+        await navigateOlder(`${origin}/_____tmd_____/${page}`);
+        expect(resultCode(await call())).toBe(code);
+        expect(await status()).toEqual([{ platform, status: code === 'PLATFORM_VERIFICATION' ? 'NEEDS_VERIFICATION' : 'EXPIRED', code, action: expect.any(String) }]);
+      }
+      const savedOlder = await fs.readFile(older.snapshotFile, 'utf8');
+      const unrelatedDamage = path.join(cookieDir, 'damaged.json');
+      await fs.rename(older.snapshotFile, path.join(dataDir, 'parked-earlier.json'));
+      await fs.rename(unrelatedDamage, path.join(dataDir, 'parked-damaged.json'));
+      try {
+        await navigateOlder(`${origin}/_____tmd_____/verify`);
+        expect(await status()).toEqual([
+          { platform, status: 'NEEDS_VERIFICATION', code: 'PLATFORM_VERIFICATION', action: expect.any(String) },
+        ]);
+      } finally {
+        await fs.rename(path.join(dataDir, 'parked-earlier.json'), older.snapshotFile);
+        await fs.rename(path.join(dataDir, 'parked-damaged.json'), unrelatedDamage);
+      }
+      await navigateOlder(`${origin}${pagePath}?csrfId=${older.csrf}`);
+      expect([older.account.reportReads, newer.account.reportReads]).toEqual([2, 1]);
+      older.account.storeId = newer.account.storeId;
+      expect(resultCode(await call(older.id))).toBe('IDENTITY_MISMATCH');
+      expect(await status()).toMatchObject([
+        { platform, accountId: older.account.accountId, updatedAt: older.updatedAt, status: 'UNVERIFIED', code: 'IDENTITY_MISMATCH' },
+      ]);
+      older.account.accountId = `fixture-${platform}-unregistered`;
+      expect(resultCode(await call(older.id))).toBe('IDENTITY_MISMATCH');
+      expect(await status()).toEqual([{ platform, status: 'UNVERIFIED', code: 'IDENTITY_MISMATCH', action: expect.any(String) }]);
+      expect([older.account.reportReads, newer.account.reportReads]).toEqual([2, 1]);
+      expect((await call(newer.id)).structuredContent).toMatchObject(expected(newer));
+
+      if (platform === 'dmp') {
+        const defaultFile = path.join(cookieDir, 'default.json');
+        const legacyCookie = { url: origin, name: 'legacy-dmp-session', secure: true, httpOnly: true };
+        await older.client.Network.setCookie({ ...legacyCookie, value: 'fixture-legacy-dmp-cookie' });
+        const { cookies } = await older.client.Network.getCookies({ urls: [origin] });
+        const cookieString = [...new Map(cookies.map(cookie => [cookie.name, cookie.value]))]
+          .map(([name, value]) => `${name}=${value}`).join('; ');
+        await fs.writeFile(defaultFile, JSON.stringify({ platformId: platform, accountId: 'default',
+          updatedAt: '2026-09-30T12:00:00.000Z', cookieString, csrfId: '', tokens: {}, cookies: [],
+        }));
+        older.account.storeId = 17;
+        expect((await call(older.id)).structuredContent).toMatchObject(expected(older));
+        expect(await status()).toMatchObject([{ platform, accountId: 'default', status: 'VALID' }]);
+        const legacyAccount = older.account.accountId;
+        const namedSnapshot = JSON.parse(savedOlder);
+        older.account.accountId = namedSnapshot.accountId;
+        older.account.storeId = newer.account.storeId;
+        const readsBeforeFallback = older.account.reportReads;
+        for (const damaged of [{ ...namedSnapshot, storeId: 17 }, { ...namedSnapshot, accountId: newer.account.accountId }]) {
+          await fs.writeFile(older.snapshotFile, JSON.stringify(damaged));
+          expect(resultCode(await call(older.id))).toBe('AUTH_UNVERIFIED');
+          expect(await status()).toEqual([{ platform, status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
+          expect((await call(newer.id)).structuredContent).toMatchObject(expected(newer));
+        }
+        expect(older.account.reportReads).toBe(readsBeforeFallback);
+        await fs.writeFile(older.snapshotFile, savedOlder);
+        await older.client.Network.deleteCookies({ url: origin, name: legacyCookie.name });
+        older.account.accountId = legacyAccount;
+        older.account.storeId = 17;
+        expect(resultCode(await call(older.id))).toBe('IDENTITY_MISMATCH');
+        await fs.writeFile(defaultFile, '{');
+      }
+
+      older.account.accountId = JSON.parse(savedOlder).accountId;
+      older.account.storeId = newer.account.storeId;
+      const reportReadsBeforeDamage = older.account.reportReads;
+      for (const damaged of [JSON.stringify({ ...JSON.parse(savedOlder), storeId: 17 }), '{']) {
+        await fs.writeFile(older.snapshotFile, damaged);
+        expect(resultCode(await call(older.id))).toBe('AUTH_UNVERIFIED');
+        expect(await status()).toEqual([{ platform, status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
+      }
+      expect(older.account.reportReads).toBe(reportReadsBeforeDamage);
+      expect((await call(newer.id)).structuredContent).toMatchObject(expected(newer));
+      await fs.writeFile(newer.snapshotFile, '{');
+      const previousReads = newer.account.reportReads;
+      expect(resultCode(await call(newer.id))).toBe('AUTH_UNVERIFIED');
+      expect(await status()).toEqual([{ platform, status: 'UNVERIFIED', code: 'AUTH_UNVERIFIED', action: expect.any(String) }]);
+      expect(newer.account.reportReads).toBe(previousReads);
+    } finally {
+      await mcp.close();
+      for (const { id, client } of pages) {
+        await client.close();
+        await CDP.Close({ port, id });
+      }
+    }
+  });

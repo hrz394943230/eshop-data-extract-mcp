@@ -96,9 +96,13 @@ export async function evaluateUntilVerification(page: PageProbe, expression: str
 export interface PageClassifier {
   classify(url: URL): 'supported' | 'login' | 'verification' | 'permission' | undefined;
   acceptsImplicitTab?(url: URL): boolean;
+  /** Opt in only when the native router adds/removes a bare # without changing state. */
+  ignoreEmptyFragment?: boolean;
 }
 
 export interface PageDefinition extends PageClassifier {
+  /** Wait for a platform's native request bootstrap in a newly managed context. */
+  prepare?(page: PageProbe): Promise<void>;
   identify(page: PageProbe): Promise<PageIdentity>;
 }
 
@@ -220,8 +224,14 @@ function assertSupported(definition: PageClassifier, url: string): void {
   }
 }
 
+export function pageUrlsEqual(url: string, expected: string, ignoreEmptyFragment = false): boolean {
+  if (url === expected) return true;
+  if (!ignoreEmptyFragment) return false;
+  return (!expected.includes('#') && url === expected + '#') || (!url.includes('#') && expected === url + '#');
+}
+
 function assertSameUrl(definition: PageClassifier, url: string, expected: string): void {
-  if (url === expected) return;
+  if (pageUrlsEqual(url, expected, definition.ignoreEmptyFragment)) return;
   const state = classify(definition, url);
   if (state === 'login') throw new CdpPageError('AUTH_EXPIRED');
   if (state === 'verification') throw new CdpPageError('PLATFORM_VERIFICATION');
@@ -399,7 +409,7 @@ async function bindPage(tab: ConnectedTab, definition: PageClassifier, selectedU
           if (source && isRedirectResult) redirects = observeReadRedirect(client, frame.id, source, definition);
           const { result, exceptionDetails } = await withTimeout(client.Runtime.evaluate({
             expression: `(async () => {
-              if (location.href !== ${JSON.stringify(url)}) return { state: 'changed' };
+              if (!(${pageUrlsEqual.toString()})(location.href, ${JSON.stringify(url)}, ${definition.ignoreEmptyFragment === true})) return { state: 'changed' };
               const value = await (${expression});
               if ((JSON.stringify(value)?.length ?? 0) > ${resultLimit}) {
                 return { state: 'too_large' };
@@ -477,7 +487,7 @@ async function withTimeout<T>(operation: Promise<T>, disconnection: AbortSignal,
   }
 }
 
-function confirmIdentity(identity: PageIdentity, expected: PageIdentity): void {
+export function confirmIdentity(identity: PageIdentity, expected: PageIdentity): void {
   if (identity.accountId !== expected.accountId || identity.masterAccountId !== expected.masterAccountId || identity.businessId !== expected.businessId ||
       identity.storeId !== expected.storeId || identity.brandId !== expected.brandId) {
     throw new CdpPageError('IDENTITY_MISMATCH');
@@ -536,13 +546,36 @@ async function navigate(tab: ConnectedTab, url: URL, confirmDestination: (url: s
   }
 }
 
+// Keep a platform challenge in its original document so the user can complete it.
+// Target IDs stay private and are revalidated against the connected browser on reuse.
+const pendingWorkPages = new Map<string, string>();
+const workPageOperations = new Map<string, Promise<void>>();
+
 async function withWorkPage<T>(
+  browser: CDP.Client, definition: PageDefinition, browserContextId: string | undefined,
+  url: URL, matchesWorkUrl: PageSelection['matchesWorkUrl'], read: (page: BoundPage, targetId: string) => Promise<T>,
+): Promise<T> {
+  const key = JSON.stringify([browserContextId ?? null, url.href]);
+  const previous = workPageOperations.get(key);
+  let release!: () => void;
+  const done = new Promise<void>(resolve => { release = resolve; });
+  workPageOperations.set(key, done);
+  await previous;
+  try {
+    return await withExclusiveWorkPage(browser, definition, browserContextId, url, matchesWorkUrl, read);
+  } finally {
+    release();
+    if (workPageOperations.get(key) === done) workPageOperations.delete(key);
+  }
+}
+
+async function withExclusiveWorkPage<T>(
   browser: CDP.Client,
   definition: PageDefinition,
   browserContextId: string | undefined,
   url: URL,
   matchesWorkUrl: PageSelection['matchesWorkUrl'],
-  read: (page: BoundPage) => Promise<T>,
+  read: (page: BoundPage, targetId: string) => Promise<T>,
 ): Promise<T> {
   assertSupported(definition, url.href);
   function confirmDestination(observed: string): void {
@@ -550,26 +583,68 @@ async function withWorkPage<T>(
     if (parsed && classify(definition, observed) === 'supported' && matchesWorkUrl?.(parsed)) return;
     assertSameUrl(definition, observed, url.href);
   }
-  const targetId = await createOwnedPageTarget(browser, { url: 'about:blank', browserContextId, background: true });
+  const pendingKey = JSON.stringify([browserContextId ?? null, url.href]);
+  const pendingId = pendingWorkPages.get(pendingKey);
+  pendingWorkPages.delete(pendingKey);
+  const pendingTarget = pendingId ? (await browser.Target.getTargets()).targetInfos.find(target =>
+    target.targetId === pendingId && isOwnedBrowserTarget(target)) : undefined;
+  const targetId = pendingTarget?.targetId ?? await createOwnedPageTarget(browser, { url: 'about:blank', browserContextId, background: true });
   let tab: ConnectedTab | undefined;
+  let preserve = false;
   try {
     tab = await attachTab(targetId);
     const { targetInfo } = await withTimeout(browser.Target.getTargetInfo({ targetId }), tab.disconnection);
-    if (targetInfo.browserContextId !== browserContextId) throw new CdpPageError('IDENTITY_MISMATCH');
-    await navigate(tab, url, confirmDestination);
+    if (browserContextId !== undefined && targetInfo.browserContextId !== browserContextId) throw new CdpPageError('IDENTITY_MISMATCH');
+    if (pendingTarget) {
+      // Do not reload a pending challenge or discard the result of a manual step.
+      assertSupported(definition, pendingTarget.url);
+      const pendingUrl = parseUrl(pendingTarget.url);
+      if (!pendingUrl || !matchesWorkUrl?.(pendingUrl)) await navigate(tab, url, confirmDestination);
+    } else await navigate(tab, url, confirmDestination);
     const { frameTree } = await withTimeout(tab.client.Page.getFrameTree(), tab.disconnection);
     const observed = frameUrl(frameTree.frame);
     confirmDestination(observed);
-    return await read(await bindPage(tab, definition, observed));
+    return await read(await bindPage(tab, definition, observed), targetId);
   } catch (error) {
+    if (isPlatformVerification(error)) {
+      preserve = true;
+      pendingWorkPages.set(pendingKey, targetId);
+    }
     throw tab?.disconnection.aborted ? new CdpPageError('PAGE_CHANGED') : error;
   } finally {
     await tab?.client.close().catch(() => {});
     try {
-      await closeOwnedPageTarget(browser, targetId);
+      if (!preserve) await closeOwnedPageTarget(browser, targetId);
     } catch {
       throw new CdpPageError('WORK_PAGE_CLEANUP_FAILED');
     }
+  }
+}
+
+/** Run an API adapter in the merchant profile, independent of user tabs and focus.
+ * The URL is supplied by the adapter, never accepted as an arbitrary tool argument.
+ * Browser-native SSO establishes credentials; no snapshot is injected into this page.
+ */
+export async function readManagedSessionPage<T>(
+  definition: PageDefinition, url: URL, expectedIdentity: PageIdentity,
+  read: (page: PageProbe, tabId: string, identity: PageIdentity) => Promise<T>,
+): Promise<T> {
+  const browser = await connect();
+  try {
+    return await withWorkPage(browser, definition, undefined, url,
+      destination => destination.origin === url.origin && definition.classify(destination) === 'supported', async (page, tabId) => {
+      await definition.prepare?.(page.probe);
+      const identity = await identify(definition, page.probe);
+      confirmIdentity(identity, { ...expectedIdentity,
+        authorizationScope: expectedIdentity.authorizationScope ?? identity.authorizationScope });
+      const result = await read(page.probe, tabId, identity);
+      confirmIdentity(await identify(definition, page.probe), identity);
+      return result;
+    });
+  } catch (error) {
+    throw error instanceof CdpPageError ? error : new CdpPageError('PAGE_READ_FAILED');
+  } finally {
+    await browser.close().catch(() => {});
   }
 }
 

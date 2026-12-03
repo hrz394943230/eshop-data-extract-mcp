@@ -1,0 +1,571 @@
+  it('淘宝星河搜索词、TOP 商品和转化分析复用多维分析权限及当前订单范围', async () => {
+    const origin = 'https://adstar.alimama.com';
+    const orderId = '9007199254741601', eventId = '9007199254741603', contentId = '9007199254741607';
+    const identity = { memberId: '71301', oaAssetAccountMemberId: '9007199254741611', noLogin: false };
+    const role = { assetAccountId: 'search-word-asset', employeeId: '71303', roleType: 5 };
+    const order = { orderId, settleSeqId: eventId, eventId: '73019', projectId: '73421', media: 'RED_BOOK',
+      buttonDetail: { orderFinalDataTab: { status: 1 } } };
+    const accountPath = '/openapi/param2/1/gateway.unionpub/union.adstar.userinfo.get.json';
+    const rolePath = '/openapi/param2/1/gateway.unionpub/union.oa.login.assetaccount.check';
+    const detailPath = '/api/one/order/get';
+    const tabsPath = '/api/report/multiscene/effect/tab/get';
+    const optionsPath = '/openapi/param2/1/gateway.unionpub/union.adstar.event.advanced.data.filter.json';
+    const wordsPath = '/openapi/param2/1/gateway.unionpub/union.adstar.event.effect.searchwords.json';
+    const topItemsPath = '/openapi/param2/1/gateway.unionpub/union.adstar.event.effect.top.items.json';
+    const conversionConfigPath = '/api/report/render/config/get';
+    const conversionPath = '/openapi/param2/1/gateway.unionpub/union.adstar.event.advanced.persona.conversion.json';
+    const conversionBizType = 'event_effect_advanced_persona_conversion_data';
+    const wordsCookie = 'fixture-star-search-words-cookie', optionsCookie = 'fixture-star-search-options-cookie';
+    const topItemsCookie = 'fixture-star-top-items-cookie';
+    const conversionCookie = 'fixture-star-conversion-cookie';
+    const conversionColumns = [
+      { title: '成交', children: [{ dataIndex: 'buyers', title: '成交人数', dataType: 'toInteger', tips: '<p>按人统计</p>',
+        popover: '只含已支付订单', balloon: '按去重人数计算', dataTypeProps: { unit: '人', fractionDigits: 0 } },
+        { dataIndex: 'rate', title: '转化率', dataType: 'toPercentage100', dataTypeName: 'toPercentage', dataTypeProps: { fractionDigits: 2 } }] },
+      { dataIndex: 'zkPrice', title: '成交金额', dataType: 'toMoneyYuan' },
+      { dataIndex: 'ownerType', title: '人群编码' },
+      { dataIndex: 'statTime', title: '统计时间', dataType: 'YYYY-MM-DD HH:mm:ss', dataTypeProps: { format: 'YYYY/MM/DD HH:mm' } },
+      { dataIndex: 'valid', title: '数据有效' }, { dataIndex: 'detailUrl', title: '来源链接', dataType: 'url' },
+      { dataIndex: 'passId', title: '凭据列' }, { dataIndex: 'hiddenCount', title: '隐藏列', hidden: true },
+    ];
+    const conversionOwners = [{ value: 0, label: '全域人群' }, { value: 'TARGET', label: '目标人群' }];
+    const html = `<!doctype html><meta charset="utf-8"><header data-spm="portalLayoutHeader">星河</header><main></main>
+      <script>
+      const identity = ${JSON.stringify(identity)}, role = ${JSON.stringify(role)}, order = ${JSON.stringify(order)};
+      const root = {stateNode:{}};
+      const roleContext = {Provider:{}}, userContext = {Provider:{}};
+      window.__umd_context_ = {RoleContext:roleContext,UserContext:userContext};
+      localStorage.setItem('__role__',JSON.stringify(role));
+      window.mountSearch = ({media=order.media, selected='', selectedOption=selected, active='topSearchKeywordData',
+        reportTab='topSearchKeywordData', mountedEnabled=true, orderDisplayId=order.settleSeqId,
+        reportEventId=orderDisplayId, orderProjectId=order.projectId, ownerType=0, ownerOptions=${JSON.stringify(conversionOwners)} }={}) => {
+        const main = document.querySelector('main'), header = document.querySelector('header');
+        const listPageUrl = '/portal/v2/pages/myAdstar/order/list.htm';
+        main.innerHTML='<nav><a href="'+listPageUrl+'">订单管理</a>订单详情</nav><section data-spm="closeCase">'+
+          '<div data-spm="'+reportTab+'"><p>内容选项</p><div class="cloud-chart">当前分析</div></div></section>';
+        const selectedOrder = {...order,media,settleSeqId:orderDisplayId,projectId:orderProjectId};
+        const userProvider = {tag:10,type:userContext.Provider,return:root,memoizedProps:{value:identity}};
+        const roleProvider = {tag:10,type:roleContext.Provider,return:userProvider,memoizedProps:{value:role}};
+        userProvider.child=roleProvider;
+        const attach = (node, parent) => {
+          const host={stateNode:node,return:parent};
+          node.__reactFiber$words=host;
+          return host;
+        };
+        const headerHost=attach(header,roleProvider);
+        roleProvider.child=headerHost;
+        const crumb={return:roleProvider,memoizedProps:{listPageUrl,listLabel:'订单管理',detailLabel:'订单详情',data:selectedOrder}};
+        headerHost.sibling=crumb;
+        crumb.child=attach(main.querySelector('a'),crumb);
+        const outer=attach(main.querySelector('section'),roleProvider);
+        crumb.sibling=outer;
+        const owner={return:outer,memoizedProps:{data:selectedOrder,tabsVisible:{[reportTab]:mountedEnabled}},
+          memoizedState:{memoizedState:active}};
+        outer.child=owner;
+        const pane=attach(main.querySelector('[data-spm="'+reportTab+'"]'),owner);
+        pane.stateNode.hidden=active!==reportTab;
+        owner.child=pane;
+        const report={return:pane,memoizedProps:{eventId:reportEventId,media}, memoizedState:{memoizedState:selected}};
+        pane.child=report;
+        const cloud=attach(pane.stateNode.lastElementChild,report);
+        report.child=cloud;
+        if(media!=='RED_BOOK' && reportTab!=='topPurchaseItemData') {
+          const select={return:report,elementType:{displayName:'MuxSelect'},memoizedProps:{emptyLabel:'全部内容',mode:'single',
+            value:selected,dataSource:[{label:'作品',value:selectedOption}]},sibling:cloud};
+          select.child=attach(pane.stateNode.firstElementChild,select);
+          report.child=select;
+        }
+        if(reportTab==='effectConversionAnalysisData') {
+          const contents=report.child===cloud ? null : report.child;
+          report.memoizedState.next={memoizedState:ownerType};
+          const audience={return:report,elementType:{displayName:'MuxSelect'},memoizedProps:{mode:'single',value:ownerType,dataSource:ownerOptions}};
+          audience.child=attach(pane.stateNode.appendChild(document.createElement('p')),audience);
+          audience.child.stateNode.textContent='人群画像维度数据';
+          const table={return:report,memoizedProps:{columns:${JSON.stringify(conversionColumns).replaceAll('<', '\\u003c')},dataSource:[],
+            emptyContentStr:'当前人群数量较少，暂无法分析'}};
+          table.child=attach(pane.stateNode.appendChild(document.createElement('p')),table);
+          table.child.stateNode.textContent='转化表格';
+          audience.sibling=table;
+          if(contents) contents.sibling=audience;
+          else report.child=audience;
+          cloud.sibling=undefined;
+          window.starConversionOwner=audience;
+        }
+        let child=cloud;
+        for(let i=0;i<4100;i++) child=child.child={return:child};
+        window.starSearchReport=report;
+        window.starAnalysisOwner=owner;
+        root.stateNode.current={child:userProvider};
+      };
+      mountSearch();
+      </script>`;
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'taobao-star-search-words-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'taobao-star-search-words') }, stderr: 'ignore',
+    });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const list = () => client.callTool({ name: 'taobao_star_list_current_order_search_words', arguments: { tab_id: target.id } });
+    const topItems = () => client.callTool({ name: 'taobao_star_list_current_order_top_items', arguments: { tab_id: target.id } });
+    const conversion = () => client.callTool({ name: 'taobao_star_read_current_order_conversion', arguments: { tab_id: target.id } });
+    const requests: Array<{ pathname: string; params: Record<string, string>; cookie: string }> = [];
+    let media = 'RED_BOOK';
+    let mode: 'normal' | 'no_detail_permission' | 'wrong_detail_order' | 'wrong_detail_display' | 'wrong_detail_project' |
+      'no_tab_permission' | 'wrong_tabs_order' | 'wrong_content' | 'wrong_event' | 'wrong_directory_content' | 'wrong_directory_option' |
+      'wrong_media_echo' | 'wrong_media_row' | 'wrong_media_option' |
+      'wrong_envelope' | 'directory_change' | 'empty' | 'large' | 'drift' | 'verification' | 'legacy_numbers' |
+      'numeric_zero_echo' | 'string_zero_echo' | 'string_zero_option' | 'numeric_zero_option' | 'fractional_option' |
+      'legacy_detail_display' | 'legacy_detail_project' | 'no_top_permission' | 'top_wrong_row' | 'top_wrong_media' |
+      'top_wrong_content' | 'top_empty' | 'top_large' | 'top_verification' | 'top_drift' | 'no_conversion_permission' |
+      'conversion_wrong_config' | 'conversion_wrong_config_media' | 'conversion_bad_options' | 'conversion_wrong_owner' | 'conversion_wrong_row_owner' |
+      'conversion_wrong_media' | 'conversion_wrong_media_type' | 'conversion_wrong_row_media_type' | 'conversion_wrong_option_media_type' |
+      'conversion_wrong_detail_media_type' | 'conversion_wrong_detail_model_media_type' | 'conversion_wrong_tabs_media_type' |
+      'conversion_wrong_directory_media_type' |
+      'conversion_wrong_tip' | 'conversion_empty' | 'conversion_drift' | 'conversion_verification' | 'conversion_no_default' = 'normal';
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, path: wordsPath, name: 'search-words-session', value: wordsCookie,
+        secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: origin, path: optionsPath, name: 'search-options-session', value: optionsCookie,
+        secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: origin, path: topItemsPath, name: 'top-items-session', value: topItemsCookie,
+        secure: true, httpOnly: true });
+      await page.Network.setCookie({ url: origin, path: conversionPath, name: 'conversion-session', value: conversionCookie,
+        secure: true, httpOnly: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin !== origin || request.method !== 'GET') return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        if (resourceType === 'Document') return page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }], body: Buffer.from(html).toString('base64') });
+        const pathname = url.pathname;
+        if (![accountPath, rolePath, detailPath, tabsPath, optionsPath, wordsPath, topItemsPath, conversionConfigPath, conversionPath].includes(pathname))
+          return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        const params = Object.fromEntries(url.searchParams);
+        if (pathname !== accountPath && pathname !== rolePath) requests.push({ pathname, params,
+          cookie: Object.entries(request.headers).find(([name]) => name.toLowerCase() === 'cookie')?.[1] ?? '' });
+        let payload: Record<string, unknown> = { success: true };
+        switch (pathname) {
+          case accountPath: payload.model = identity; break;
+          case rolePath: payload.model = { checkResult: true }; break;
+          case detailPath:
+            payload.orderId = mode === 'wrong_detail_order' ? '8707' : orderId;
+            if (mode === 'conversion_wrong_detail_media_type') payload.mediaType = 'TAOBAO';
+            payload.eventId = order.eventId;
+            if (mode === 'wrong_detail_display') payload.settleSeqId = '8709';
+            if (mode === 'wrong_detail_project') payload.projectId = '8711';
+            payload.model = { ...order, media, settleSeqId: mode === 'legacy_detail_display' ? 'wire-inexact-display' : eventId,
+              projectId: mode === 'legacy_detail_project' ? 'wire-inexact-project' : order.projectId,
+              mediaType: mode === 'conversion_wrong_detail_model_media_type' ? 'TAOBAO' : undefined,
+              buttonDetail: { orderFinalDataTab: { status: mode === 'no_detail_permission' ? 0 : 1 } } };
+            break;
+          case tabsPath:
+            if (mode === 'verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            if (mode === 'conversion_wrong_tabs_media_type') payload.mediaType = 'TAOBAO';
+            payload.model = { orderId: mode === 'wrong_tabs_order' ? '8701' : orderId, topSearchKeywordData: mode !== 'no_tab_permission',
+              topPurchaseItemData: mode !== 'no_top_permission', effectConversionAnalysisData: mode !== 'no_conversion_permission' };
+            break;
+          case conversionConfigPath:
+            if (mode === 'conversion_wrong_config_media') payload.mediaType = 'TAOBAO';
+            payload.model = { columns: mode === 'conversion_wrong_config' ? conversionColumns.slice(1) :
+              mode === 'conversion_wrong_tip' ? conversionColumns.map(column => Array.isArray(column.children)
+                ? { ...column, children: column.children.map(child => child.dataIndex === 'buyers' ? { ...child, popover: '口径变动' } : child) }
+                : column) : conversionColumns,
+              filters: [{ defaultValue: mode === 'conversion_no_default' ? 0 : 'TARGET',
+                dataSource: mode === 'conversion_bad_options' ? {} : mode === 'conversion_wrong_option_media_type'
+                  ? conversionOwners.map(option => ({ ...option, mediaType: 'TAOBAO' })) : conversionOwners }] };
+            break;
+          case optionsPath:
+            payload.contentId = mode === 'wrong_directory_content' ? '8723' : null;
+            if (mode === 'conversion_wrong_directory_media_type') payload.mediaType = 'TAOBAO';
+            payload.data = { eventId, dataSource: mode === 'directory_change' ? [] : [{
+              value: mode === 'string_zero_option' ? '0' : mode === 'numeric_zero_option' ? 0 :
+                mode === 'fractional_option' ? 'wire-fractional-id' : 'wire-content-id', label: '作品',
+              eventId: mode === 'wrong_directory_option' ? '8725' : undefined,
+              media: mode === 'wrong_media_option' ? 'RED_BOOK' : undefined,
+            }] };
+            break;
+          case wordsPath: {
+            if (mode === 'drift') await evaluate("window.starSearchReport.memoizedState.memoizedState='changed'; void 0");
+            if (mode === 'wrong_envelope') payload.contentId = null;
+            if (mode === 'wrong_media_echo') payload.media = 'RED_BOOK';
+            if (mode === 'string_zero_echo' || mode === 'numeric_zero_echo') payload.contentId = mode === 'string_zero_echo' ? '0' : 0;
+            const rowEvent = mode === 'wrong_event' ? '8703' : mode === 'legacy_numbers' ? eventId : 'wire-event-id';
+            const rows = [{ searchWord: '冬季羽绒服', value: 'wire-weight', eventId: rowEvent,
+              media: mode === 'wrong_media_row' ? 'RED_BOOK' : undefined,
+              contentId: mode === 'wrong_content' ? '8705' : params.contentId },
+            { searchWord: '保暖外套', value: 0 }, { searchWord: wordsCookie, value: '1e-7', secret: optionsCookie }];
+            payload.data = mode === 'empty' ? [] : mode === 'large' ? Array.from({ length: 5001 }, () => rows[1]) : rows;
+            break;
+          }
+          case topItemsPath: {
+            if (mode === 'top_verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            if (mode === 'top_drift') await evaluate("window.starAnalysisOwner.memoizedState.memoizedState='topSearchKeywordData'; void 0");
+            if (mode === 'top_wrong_media') payload.media = 'RED_BOOK';
+            const items = [
+              { itemId: 'wire-top-item', itemTitle: '保暖羽绒服', belongToEvent: true, eventId: mode === 'top_wrong_row' ? '8901' : eventId,
+                contentId: mode === 'top_wrong_content' ? '8903' : undefined, itemUrl: 'https://item.taobao.com/item.htm?id=7',
+                pictureUrl: '//img.alicdn.com/item.jpg', rank: 97, sessionToken: topItemsCookie },
+              { itemId: '9007199254741859', itemTitle: topItemsCookie, belongToEvent: 0,
+                itemUrl: 'https://item.taobao.com/item.htm?id=8&pass_id=private-product-value',
+                pictureUrl: 'https://img.alicdn.com/item.jpg?redirect=' + encodeURIComponent('https://example.com/?token=' + topItemsCookie) },
+              { itemId: '9007199254741861', itemTitle: '其他外套', belongToEvent: '1' },
+            ];
+            payload.data = mode === 'top_empty' ? [] : mode === 'top_large' ? Array(5001).fill(items[2]) : items;
+            break;
+          }
+          case conversionPath: {
+            if (mode === 'conversion_drift') await evaluate("window.starSearchReport.memoizedState.next.memoizedState='TARGET'; void 0");
+            if (mode === 'conversion_verification') {
+              await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+              return;
+            }
+            if (mode === 'conversion_wrong_media') payload.media = 'TAOBAO';
+            if (mode === 'conversion_wrong_media_type') payload.mediaType = 'TAOBAO';
+            const ownerType = params.ownerType === '0' ? 0 : params.ownerType;
+            payload.ownerType = mode === 'conversion_wrong_owner' ? '0' : ownerType;
+            payload.data = mode === 'conversion_empty' ? [] : [
+              { eventId, contentId: params.contentId, ownerType: mode === 'conversion_wrong_row_owner' ? 'TARGET' : ownerType,
+                buyers: 'wire-conversion-buyers', rate: '0.03125', valid: false, hiddenCount: 77, passId: 'private-conversion-id',
+                zkPrice: 0, statTime: '2026-12-01 09:30:00', mediaType: mode === 'conversion_wrong_row_media_type' ? 'TAOBAO' : undefined,
+                detailUrl: 'https://example.com/public?id=7' },
+              { buyers: 0, rate: conversionCookie, valid: true, detailUrl: 'https://example.com/p?pass_id=invalid-conversion' },
+            ];
+          }
+        }
+        const reply = JSON.stringify(payload).replaceAll('"wire-event-id"', eventId)
+          .replaceAll('"wire-content-id"', '9.007199254741607e15').replaceAll('"wire-fractional-id"', '9.0071992547416075e15')
+          .replaceAll('"wire-top-item"', '9.007199254741857e15')
+          .replaceAll('"wire-conversion-buyers"', '9007199254741881')
+          .replaceAll('"wire-inexact-display"', '123.000000000000001').replaceAll('"wire-inexact-project"', '73421.000000000000001')
+          .replaceAll('"wire-weight"', '9007199254741613.125');
+        return page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(reply).toString('base64') });
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/portal/v2/pages/myAdstar/order/detail.htm?orderId=${orderId}` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await list())).toBe('SESSION_REQUIRED');
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      const redBook = await list();
+      expect(redBook.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: eventId, media, content_id: null,
+        rows: [{ rank: 1, keyword: '冬季羽绒服', weight: '9007199254741613.125' },
+          { rank: 2, keyword: '保暖外套', weight: '0' }, { rank: 3, keyword: null, weight: '1e-7' }],
+      } });
+      expect(JSON.stringify(redBook)).not.toMatch(/fixture-star-search/);
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, wordsPath]);
+      expect(requests[2]?.params).not.toHaveProperty('contentId');
+      expect(requests[2]?.cookie).toContain(`search-words-session=${wordsCookie}`);
+
+      requests.length = 0;
+      mode = 'wrong_content';
+      expect(resultCode(await list())).toBe('IDENTITY_MISMATCH');
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, wordsPath]);
+      mode = 'string_zero_echo';
+      expect(resultCode(await list())).toBe('IDENTITY_MISMATCH');
+      mode = 'numeric_zero_echo';
+      expect((await list()).structuredContent).toMatchObject({ status: 'results', report: { content_id: null } });
+
+      mode = 'legacy_numbers';
+      await evaluate(`window.starSearchNativeParse = JSON.parse; JSON.parse = (text, reviver) => window.starSearchNativeParse(text,
+        typeof reviver === 'function' ? function (key, value) { return reviver.call(this, key, value); } : reviver); void 0`);
+      try {
+        expect((await list()).structuredContent).toMatchObject({ status: 'results', report: { rows: [
+          { rank: 1, weight: null }, { rank: 2, weight: null }, { rank: 3, weight: '1e-7' },
+        ] } });
+        for (const [caseMode, orderDisplayId] of [['legacy_detail_display', '123'], ['legacy_detail_project', eventId]] as const) {
+          mode = caseMode;
+          requests.length = 0;
+          await evaluate(`mountSearch({orderDisplayId:'${orderDisplayId}'}); void 0`);
+          expect(resultCode(await list())).toBe('IDENTITY_MISMATCH');
+          expect(requests.map(entry => entry.pathname)).toEqual([detailPath]);
+        }
+      } finally {
+        await evaluate('JSON.parse = window.starSearchNativeParse; delete window.starSearchNativeParse; void 0');
+      }
+      mode = 'normal';
+
+      media = 'DOUYIN';
+      for (const selected of ['', 0]) {
+        await evaluate(`mountSearch({media:'DOUYIN',selected:${JSON.stringify(selected)}}); void 0`);
+        requests.length = 0;
+        expect((await list()).structuredContent).toMatchObject({ status: 'results', report: { media, content_id: null } });
+        expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, wordsPath]);
+      }
+      await evaluate("mountSearch({media:'DOUYIN',selected:'0'}); void 0");
+      mode = 'numeric_zero_option';
+      requests.length = 0;
+      expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, optionsPath]);
+      mode = 'string_zero_option';
+      expect((await list()).structuredContent).toMatchObject({ status: 'results', report: { content_id: '0' } });
+      expect(requests.at(-1)?.params.contentId).toBe('0');
+      mode = 'normal';
+      const mountSelected = () => evaluate(`mountSearch({media:'DOUYIN',selected:'${contentId}'}); void 0`);
+      await mountSelected();
+      requests.length = 0;
+      expect((await list()).structuredContent).toMatchObject({ status: 'results', report: { media, content_id: contentId } });
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, optionsPath, wordsPath]);
+      expect(requests[2]?.params).toMatchObject({ eventId });
+      expect(requests[2]?.cookie).toContain(`search-options-session=${optionsCookie}`);
+      expect(requests[3]?.params).toMatchObject({ eventId, contentId });
+      for (const newScope of [{ media, selected: 'another-content' }, { media, selected: contentId, orderProjectId: '8729' }]) {
+        requests.length = 0;
+        await mountSelected();
+        await evaluate(`(() => {
+          window.starWordsNativeURL=URL;
+          let inspectCount=0;
+          window.URL=class extends window.starWordsNativeURL {
+            constructor(...args) {
+              super(...args);
+              if (args[0]===location.href && ++inspectCount===2) mountSearch(${JSON.stringify(newScope)});
+            }
+          };
+        })()`);
+        try {
+          expect(resultCode(await list())).toBe('PAGE_CHANGED');
+          expect(requests).toHaveLength(0);
+        } finally {
+          await evaluate('window.URL=window.starWordsNativeURL; delete window.starWordsNativeURL; void 0');
+        }
+      }
+      for (const [caseMode, expected, paths] of [
+        ['no_detail_permission', 'PERMISSION_DENIED', [detailPath]],
+        ['wrong_detail_order', 'IDENTITY_MISMATCH', [detailPath]],
+        ['wrong_detail_display', 'IDENTITY_MISMATCH', [detailPath]],
+        ['wrong_detail_project', 'IDENTITY_MISMATCH', [detailPath]],
+        ['no_tab_permission', 'PERMISSION_DENIED', [detailPath, tabsPath]],
+        ['wrong_tabs_order', 'IDENTITY_MISMATCH', [detailPath, tabsPath]],
+        ['directory_change', 'unrecognized', [detailPath, tabsPath, optionsPath]],
+        ['wrong_directory_content', 'IDENTITY_MISMATCH', [detailPath, tabsPath, optionsPath]],
+        ['wrong_directory_option', 'IDENTITY_MISMATCH', [detailPath, tabsPath, optionsPath]],
+        ['wrong_media_option', 'IDENTITY_MISMATCH', [detailPath, tabsPath, optionsPath]],
+        ['fractional_option', 'unrecognized', [detailPath, tabsPath, optionsPath]],
+        ['wrong_content', 'IDENTITY_MISMATCH', [detailPath, tabsPath, optionsPath, wordsPath]],
+        ['wrong_envelope', 'IDENTITY_MISMATCH', [detailPath, tabsPath, optionsPath, wordsPath]],
+        ['wrong_media_echo', 'IDENTITY_MISMATCH', [detailPath, tabsPath, optionsPath, wordsPath]],
+        ['wrong_media_row', 'IDENTITY_MISMATCH', [detailPath, tabsPath, optionsPath, wordsPath]],
+        ['wrong_event', 'IDENTITY_MISMATCH', [detailPath, tabsPath, optionsPath, wordsPath]],
+        ['empty', 'empty', [detailPath, tabsPath, optionsPath, wordsPath]],
+        ['large', 'PAGE_RESULT_TOO_LARGE', [detailPath, tabsPath, optionsPath, wordsPath]],
+        ['drift', 'PAGE_CHANGED', [detailPath, tabsPath, optionsPath, wordsPath]],
+        ['verification', 'PLATFORM_VERIFICATION', [detailPath, tabsPath]],
+      ] as const) {
+        mode = caseMode;
+        await mountSelected();
+        requests.length = 0;
+        const response = await list();
+        if (expected === 'unrecognized') expect(response.structuredContent).toMatchObject({ status: expected, report: null });
+        else if (expected === 'empty') expect(response.structuredContent).toMatchObject({ status: expected, report: { content_id: contentId, rows: [] } });
+        else expect(resultCode(response)).toBe(expected);
+        expect(requests.map(entry => entry.pathname)).toEqual(paths);
+      }
+      requests.length = 0;
+      expect(resultCode(await list())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(0);
+      mode = 'normal';
+      await evaluate("document.querySelector('[role=alertdialog]')?.remove(); mountSearch({media:'DOUYIN',active:'topPurchaseItemData'}); void 0");
+      expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      requests.length = 0;
+      await evaluate("mountSearch({media:'DOUYIN',reportEventId:'8703'}); void 0");
+      expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      for (const removedProperty of ['starSearchReport.memoizedState.memoizedState', 'starSearchReport.child.memoizedProps.value']) {
+        await mountSelected();
+        await evaluate(`delete window.${removedProperty}; void 0`);
+        expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+        expect(requests).toHaveLength(0);
+      }
+      await evaluate("mountSearch({media:'DOUYIN'}); delete window.starSearchReport.child.memoizedProps.dataSource; void 0");
+      expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+
+      await mountSelected();
+      await page.Network.setCookie({ url: origin, name: '_tb_token_', value: contentId, secure: true });
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      await page.Network.setCookie({ url: origin, name: '_tb_token_', value: 'fixture-search-cookie-csrf', secure: true });
+      await page.Network.setCookie({ url: origin, path: optionsPath, name: 'search-words-content-token', value: contentId,
+        secure: true, httpOnly: true });
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      const protectedContent = await list();
+      expect(protectedContent.structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(JSON.stringify(protectedContent)).not.toContain(contentId);
+      expect(requests).toHaveLength(0);
+
+      expect((await topItems()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      const mountTop = () => evaluate("mountSearch({media:'DOUYIN',active:'topPurchaseItemData',reportTab:'topPurchaseItemData'}); void 0");
+      await mountTop();
+      expect((await list()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      mode = 'no_tab_permission';
+      const products = await topItems();
+      expect(products.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: eventId, media: 'DOUYIN', rows: [
+          { rank: 1, item_id: '9007199254741857', item_title: '保暖羽绒服', item_type: '任务商品',
+            item_url: 'https://item.taobao.com/item.htm?id=7', image_url: 'https://img.alicdn.com/item.jpg' },
+          { rank: 2, item_id: '9007199254741859', item_title: null, item_type: '其他商品', item_url: null, image_url: null },
+          { rank: 3, item_id: '9007199254741861', item_title: '其他外套', item_type: '任务商品', item_url: null, image_url: null },
+        ],
+      } });
+      expect(JSON.stringify(products)).not.toMatch(/fixture-star-top-items-cookie|private-product-value|sessionToken/);
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, topItemsPath]);
+      expect(requests.at(-1)?.params).toMatchObject({ eventId });
+      expect(requests.at(-1)?.params).not.toHaveProperty('contentId');
+      expect(requests.at(-1)?.cookie).toContain(`top-items-session=${topItemsCookie}`);
+      await evaluate(`window.starSearchNativeParse = JSON.parse; JSON.parse = (text, reviver) => window.starSearchNativeParse(text,
+        typeof reviver === 'function' ? function (key, value) { return reviver.call(this, key, value); } : reviver); void 0`);
+      try {
+        expect((await topItems()).structuredContent).toMatchObject({ status: 'results', report: { rows: [
+          { rank: 1, item_id: null }, { rank: 2, item_id: '9007199254741859' }, { rank: 3, item_id: '9007199254741861' },
+        ] } });
+      } finally {
+        await evaluate('JSON.parse = window.starSearchNativeParse; delete window.starSearchNativeParse; void 0');
+      }
+      for (const [caseMode, expected, paths] of [
+        ['no_detail_permission', 'PERMISSION_DENIED', [detailPath]],
+        ['wrong_detail_display', 'IDENTITY_MISMATCH', [detailPath]],
+        ['no_top_permission', 'PERMISSION_DENIED', [detailPath, tabsPath]],
+        ['top_wrong_row', 'IDENTITY_MISMATCH', [detailPath, tabsPath, topItemsPath]],
+        ['top_wrong_content', 'IDENTITY_MISMATCH', [detailPath, tabsPath, topItemsPath]],
+        ['top_wrong_media', 'IDENTITY_MISMATCH', [detailPath, tabsPath, topItemsPath]],
+        ['top_empty', 'empty', [detailPath, tabsPath, topItemsPath]],
+        ['top_large', 'PAGE_RESULT_TOO_LARGE', [detailPath, tabsPath, topItemsPath]],
+        ['top_drift', 'PAGE_CHANGED', [detailPath, tabsPath, topItemsPath]],
+        ['top_verification', 'PLATFORM_VERIFICATION', [detailPath, tabsPath, topItemsPath]],
+      ] as const) {
+        mode = caseMode;
+        requests.length = 0;
+        await mountTop();
+        const result = await topItems();
+        if (expected === 'empty') expect(result.structuredContent).toMatchObject({ status: expected, report: { rows: [] } });
+        else expect(resultCode(result)).toBe(expected);
+        expect(requests.map(entry => entry.pathname)).toEqual(paths);
+      }
+      requests.length = 0;
+      expect(resultCode(await topItems())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(0);
+
+      await evaluate("document.querySelector('[role=alertdialog]')?.remove(); void 0");
+      await page.Network.setCookie({ url: origin, path: optionsPath, name: 'search-words-content-token', value: 'search-token-refresh',
+        secure: true, httpOnly: true });
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      mode = 'normal';
+      const mountConversion = (args: Record<string, unknown> = {}) => evaluate(`mountSearch(${JSON.stringify({
+        media, selected: media === 'RED_BOOK' ? '' : contentId, active: 'effectConversionAnalysisData',
+        reportTab: 'effectConversionAnalysisData', ...args,
+      })}); void 0`);
+      await mountTop();
+      expect((await conversion()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      await mountConversion();
+      const conversions = await conversion();
+      expect(conversions.structuredContent).toMatchObject({ status: 'results', report: {
+        order_id: orderId, display_order_id: eventId, media, content_id: contentId, owner_type: 0, owner_type_label: '全域人群',
+        columns: expect.arrayContaining([{ key: 'buyers', label: '成交人数', group: '成交', display_type: 'toInteger',
+          definition: '按人统计\n只含已支付订单\n按去重人数计算', display_unit: '人', fraction_digits: 0, display_format: null },
+        { key: 'rate', label: '转化率', group: '成交', display_type: 'toPercentage100', definition: null,
+          display_unit: null, fraction_digits: 2, display_format: null },
+        { key: 'statTime', label: '统计时间', group: null, display_type: 'YYYY-MM-DD HH:mm:ss', definition: null,
+          display_unit: null, fraction_digits: null, display_format: 'YYYY/MM/DD HH:mm' }]),
+        rows: [{ buyers: '9007199254741881', rate: '0.03125', valid: false, detailUrl: 'https://example.com/public?id=7',
+          zkPrice: '0', ownerType: '0', statTime: '2026-12-01 09:30:00' },
+        { buyers: '0', rate: null, valid: true, detailUrl: null, zkPrice: null, ownerType: null, statTime: null }],
+      } });
+      expect(JSON.stringify(conversions)).not.toMatch(/passId|hiddenCount|private-conversion-id|invalid-conversion|fixture-star-conversion-cookie/);
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, conversionConfigPath, optionsPath, conversionPath]);
+      expect(requests[2]?.params).toMatchObject({ bizType: conversionBizType, mediaType: media });
+      expect(requests[4]?.params).toMatchObject({ eventId, ownerType: '0', contentId });
+      expect(requests[4]?.cookie).toContain(`conversion-session=${conversionCookie}`);
+      const conversionRequests = [detailPath, tabsPath, conversionConfigPath, optionsPath, conversionPath];
+      for (const [caseMode, expected, paths] of [
+        ['conversion_wrong_detail_media_type', 'IDENTITY_MISMATCH', [detailPath]],
+        ['conversion_wrong_detail_model_media_type', 'IDENTITY_MISMATCH', [detailPath]],
+        ['conversion_wrong_tabs_media_type', 'IDENTITY_MISMATCH', [detailPath, tabsPath]],
+        ['no_conversion_permission', 'PERMISSION_DENIED', [detailPath, tabsPath]],
+        ['conversion_wrong_config', 'unrecognized', [detailPath, tabsPath, conversionConfigPath]],
+        ['conversion_wrong_config_media', 'IDENTITY_MISMATCH', [detailPath, tabsPath, conversionConfigPath]],
+        ['conversion_wrong_option_media_type', 'IDENTITY_MISMATCH', [detailPath, tabsPath, conversionConfigPath]],
+        ['conversion_wrong_directory_media_type', 'IDENTITY_MISMATCH', [detailPath, tabsPath, conversionConfigPath, optionsPath]],
+        ['conversion_wrong_tip', 'unrecognized', [detailPath, tabsPath, conversionConfigPath]],
+        ['conversion_bad_options', 'PAGE_READ_FAILED', [detailPath, tabsPath, conversionConfigPath]],
+        ['conversion_wrong_owner', 'IDENTITY_MISMATCH', conversionRequests],
+        ['conversion_wrong_row_owner', 'IDENTITY_MISMATCH', conversionRequests],
+        ['conversion_wrong_media', 'IDENTITY_MISMATCH', conversionRequests],
+        ['conversion_wrong_media_type', 'IDENTITY_MISMATCH', conversionRequests],
+        ['conversion_wrong_row_media_type', 'IDENTITY_MISMATCH', conversionRequests],
+        ['conversion_empty', 'empty', conversionRequests],
+        ['conversion_drift', 'PAGE_CHANGED', conversionRequests],
+        ['conversion_verification', 'PLATFORM_VERIFICATION', conversionRequests],
+      ] as const) {
+        mode = caseMode;
+        requests.length = 0;
+        await mountConversion();
+        const result = await conversion();
+        if (expected === 'unrecognized') expect(result.structuredContent).toMatchObject({ status: expected, report: null });
+        else if (expected === 'empty') expect(result.structuredContent).toMatchObject({ status: expected, report: { rows: [], owner_type: 0 } });
+        else expect(resultCode(result)).toBe(expected);
+        expect(requests.map(entry => entry.pathname)).toEqual(paths);
+      }
+      requests.length = 0;
+      expect(resultCode(await conversion())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(0);
+      await evaluate("document.querySelector('[role=alertdialog]')?.remove(); void 0");
+      mode = 'normal';
+      await mountConversion({ ownerType: conversionCookie, ownerOptions: [{ value: conversionCookie, label: '敏感值' }] });
+      expect((await conversion()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      await mountConversion({ media: conversionCookie });
+      expect((await conversion()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests).toHaveLength(0);
+      await mountConversion({ ownerType: '' });
+      expect((await conversion()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, conversionConfigPath]);
+      mode = 'conversion_no_default';
+      requests.length = 0;
+      expect((await conversion()).structuredContent).toMatchObject({ status: 'results', report: { owner_type: '', owner_type_label: null } });
+      expect(requests.map(entry => entry.pathname)).toEqual(conversionRequests);
+      expect(requests.at(-1)?.params).toMatchObject({ ownerType: '' });
+
+      media = 'RED_BOOK';
+      mode = 'normal';
+      requests.length = 0;
+      await mountConversion({ ownerType: 'TARGET' });
+      expect((await conversion()).structuredContent).toMatchObject({ status: 'results', report: {
+        media: 'RED_BOOK', content_id: null, owner_type: 'TARGET', owner_type_label: '目标人群',
+      } });
+      expect(requests.map(entry => entry.pathname)).toEqual([detailPath, tabsPath, conversionConfigPath, conversionPath]);
+      expect(requests.at(-1)?.params).not.toHaveProperty('contentId');
+      await evaluate(`window.starSearchNativeParse = JSON.parse; JSON.parse = (text, reviver) => window.starSearchNativeParse(text,
+        typeof reviver === 'function' ? function (key, value) { return reviver.call(this, key, value); } : reviver); void 0`);
+      try {
+        expect((await conversion()).structuredContent).toMatchObject({ status: 'results', report: { rows: [
+          { buyers: null, rate: '0.03125', valid: false }, { buyers: null, rate: null, valid: true },
+        ] } });
+      } finally {
+        await evaluate('JSON.parse = window.starSearchNativeParse; delete window.starSearchNativeParse; void 0');
+      }
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

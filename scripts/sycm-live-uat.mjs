@@ -2,23 +2,8 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { connectBrowserTarget } from '../src/cookie/cdp.ts';
 
 const port = process.env.CDP_PORT ?? '9222';
-
-const browser = await connectBrowserTarget();
-let tabId;
-try {
-  const { targetInfos } = await browser.Target.getTargets();
-  const pages = targetInfos.filter(target => target.type === 'page' && !target.subtype);
-  const selectedTab = process.env.SYCM_UAT_TAB_ID;
-  const matches = pages.filter(target => new URL(target.url).origin === 'https://sycm.taobao.com' &&
-    (selectedTab === undefined || target.targetId === selectedTab));
-  assert.equal(matches.length, 1, 'One 生意参谋 report tab is required');
-  tabId = matches[0].targetId;
-} finally {
-  await browser.close();
-}
 
 const client = new Client({ name: 'sycm-live-uat', version: '1.0.0' });
 const terminalCodes = new Set(['AUTH_EXPIRED', 'AUTH_UNVERIFIED', 'IDENTITY_MISMATCH', 'SESSION_REQUIRED', 'PLATFORM_VERIFICATION', 'PAGE_CHANGED']);
@@ -34,7 +19,7 @@ function unpack(response) {
 }
 
 async function check(name, more = {}, verify = () => {}) {
-  const response = await client.callTool({ name, arguments: { tab_id: tabId, ...more } });
+  const response = await client.callTool({ name, arguments: more });
   let data;
   try {
     data = unpack(response);
@@ -50,7 +35,7 @@ async function check(name, more = {}, verify = () => {}) {
   }
 
   try {
-    assert.equal(data.tab_id, tabId, 'tab');
+    assert.equal(Object.hasOwn(data, 'tab_id'), false, 'browser_handle');
     assert.equal(data.account_id, accountId, 'account');
     if (data.store_id) {
       storeId ??= data.store_id;
@@ -58,7 +43,7 @@ async function check(name, more = {}, verify = () => {}) {
     }
     verify(data);
   } catch (error) {
-    const check = ['tab', 'account', 'store'].includes(error.message) ? error.message : 'business_contract';
+    const check = ['browser_handle', 'account', 'store'].includes(error.message) ? error.message : 'business_contract';
     emit({ tool: name, outcome: 'assertion_failed', check });
     if (check !== 'business_contract') throw Error('UAT_SCOPE_MISMATCH');
     checkFailure = true;

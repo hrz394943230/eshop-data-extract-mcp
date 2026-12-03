@@ -1,6 +1,6 @@
 import { browserHasVerificationNotice, browserHasVerificationPayload, CdpPageError,
   isBrowserOpaqueRedirect, isBrowserVerificationResult } from './page-errors.js';
-import { MAX_BOUNDED_RESULT_CHARS, type PageDefinition, type PageIdentity, type PageProbe } from './page-session.js';
+import { confirmIdentity, MAX_BOUNDED_RESULT_CHARS, type PageDefinition, type PageIdentity, type PageProbe } from './page-session.js';
 
 export const feigeOrigin = 'https://im.jinritemai.com';
 const apiOrigin = 'https://pigeon.jinritemai.com';
@@ -13,6 +13,7 @@ const staffDataPath = '/pc_seller_v2/main/data/customerService/index';
 const shopPaths = [shopDataPath, `${shopDataPath}/`];
 const staffPaths = [staffDataPath, `${staffDataPath}/`];
 const reportPaths = [...shopPaths, ...staffPaths];
+export const feigeApiEntryUrls = [shopDataPath, staffDataPath].map(path => feigeOrigin + path);
 const routes = {
   account: '/backstage/currentuser',
   menu: '/backstage/menu/permission_list',
@@ -109,7 +110,7 @@ async function request(page: PageProbe, route: keyof typeof routes, { body, quer
   }
   if (result?.httpStatus === 403 || code === 0x244cf802 || code === 0x244cf803 ||
       code === 10011 || code === 10012 || code === 10020 || code === 10040) throw new CdpPageError('PERMISSION_DENIED');
-  if (code !== 0 || !result) throw new CdpPageError('PAGE_READ_FAILED');
+  if (code !== 0 || !result) throw new CdpPageError(route === 'account' ? 'AUTH_UNVERIFIED' : 'PAGE_READ_FAILED');
   return result;
 }
 
@@ -122,19 +123,30 @@ export function feigePageDefinition(definition: PageDefinition): PageDefinition 
       return isFeigeShopDataPage(url) || isFeigeStaffDataPage(url) ? 'supported' : undefined;
     },
     async identify(page) {
-      if (await page.evaluate('location.origin') !== feigeOrigin) return definition.identify(page);
-      const current = object((await request(page, 'account')).data);
-      const accountId = identifier(current?.id);
-      const storeId = identifier(current?.ShopId);
-      if (!accountId || !storeId) throw new CdpPageError('AUTH_UNVERIFIED');
-      const pathname = await page.evaluate('location.pathname');
-      if (typeof pathname === 'string' && staffPaths.includes(pathname)) {
-        return { accountId, storeId, authorizationScope: await readStaffAccess(page, storeId) };
-      }
-      await requireShopDataPermission(page, storeId);
-      return { accountId, storeId };
+      if (await page.evaluate('location.origin') !== feigeOrigin) throw new CdpPageError('PAGE_UNSUPPORTED');
+      return readFeigeIdentity(page);
     },
   };
+}
+
+async function readFeigeIdentity(page: PageProbe): Promise<PageIdentity> {
+  const current = object((await request(page, 'account')).data);
+  const accountId = identifier(current?.id);
+  const storeId = identifier(current?.ShopId);
+  if (!accountId || !storeId) throw new CdpPageError('AUTH_UNVERIFIED');
+  return { accountId, storeId };
+}
+
+/** Report access is independent from authentication and must remain valid through the read. */
+export async function withFeigeReportAccess<T>(page: PageProbe, identity: PageIdentity, staff: boolean,
+  read: (authorized: PageIdentity) => Promise<T>): Promise<T> {
+  if (!identity.storeId) throw new CdpPageError('AUTH_UNVERIFIED');
+  const permission = () => staff ? readStaffAccess(page, identity.storeId!) : requireShopDataPermission(page, identity.storeId!);
+  const before = await permission();
+  const result = await read({ ...identity, ...(before && { authorizationScope: before }) });
+  confirmIdentity(await readFeigeIdentity(page), identity);
+  if (await permission() !== before) throw new CdpPageError('PERMISSION_DENIED');
+  return result;
 }
 
 export const feigeReportPeriods = ['today', 'yesterday', 'last_7_days', 'last_30_days'] as const;

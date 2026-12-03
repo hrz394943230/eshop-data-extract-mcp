@@ -1,0 +1,282 @@
+  it('数据银行营销沉淀人群透视核对活动日期、三组统计日与可分析状态', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-marketing-insight-account';
+    const brand = '9007199254740142';
+    const crowdId = '9007199254740242';
+    const otherCrowd = '9007199254740243';
+    const name = '双十一直播活动';
+    const cookie = 'fixture-marketing-insight-private';
+    const start = '2026-11-01';
+    const end = '2026-11-11';
+    const activityData = { start: Date.UTC(2026, 9, 31, 18), end: '2026-11-11', privateId: cookie };
+    const coverageData = [
+      { type: 2, sum: 0, endDate: null },
+      { type: '0', sum: 5600, endDate: 20261122, privateField: cookie },
+      { type: 1, sum: '2050', endDate: '2026-11-21' },
+    ];
+    const requests: Array<{ pathname: string; query: Record<string, string> }> = [];
+    const permissionRequests: Array<Record<string, string>> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-marketing-insight-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-marketing-insight') }, stderr: 'ignore',
+    });
+    const read = (args: { tab_id?: string } = { tab_id: target.id }) =>
+      client.callTool({ name: 'taobao_databank_read_current_marketing_crowd_insight', arguments: args });
+    const html = `<!doctype html><meta charset="utf-8"><div id="content_container"><main class="marketing-insight___1cd7P">
+      <div class="marketingInsight-topBar___1cA-G">
+        <div class="textContainer___3TynN"><span class="textLabel___2fxiP">人群名称:</span>
+          <span class="textLabel___2fxiP text__ellipsis___3bGnq" title="${name}">${name}</span></div>
+        <div class="textContainer___3TynN secondaryText___3HH86"><span class="textLabel___2fxiP">活动时间:</span>
+          <span class="textLabel___2fxiP" id="marketingDates"></span></div>
+      </div>
+      <div class="nextBiContainer___1SKW5"><div role="tablist">
+        <button role="tab"><span class="radioLabel___2jO3u"></span></button>
+        <button role="tab"><span class="radioLabel___2jO3u"></span></button>
+        <button role="tab"><span class="radioLabel___2jO3u"></span></button>
+      </div></div></main></div>
+      <script>
+        const account = ${JSON.stringify(account)};
+        const brand = ${JSON.stringify(brand)};
+        const crowdId = ${JSON.stringify(crowdId)};
+        window.baseConfig = { nick: account, currentBrandId: brand };
+        window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: account } }) } };
+        const root = document.querySelector('main');
+        const owner = window.insightOwner = { render() {}, props: { params: { crowdId } }, state: {} };
+        Object.defineProperty(root, '__reactInternalInstance$marketing', { value: { stateNode: root, return: { stateNode: owner } } });
+        const labels = ['全部消费者', '新增消费者', '留存消费者'];
+        const tabs = [...root.querySelectorAll('[role="tab"]')];
+        const baseline = [
+          { total: 5600, endDate: '2026-11-22' }, { total: '2050', endDate: '2026-11-21' }, { total: 0, endDate: 'Invalid date' },
+        ];
+        window.mountInsight = (selected = 0, loaded = true, data = baseline) => {
+          const startDate = loaded ? '${start}' : '--';
+          const endDate = loaded ? '${end}' : '--';
+          const list = labels.map((text, value) => ({ text, value, disabled: loaded && value !== 0 && Number(data[value].total) < 2000 }));
+          owner.state = { customerType: selected, loadingData: false, startDate, endDate,
+            customerInfoObj: loaded ? Object.assign({}, data) : {}, list };
+          owner.selectionList = Object.entries({ brandId: brand, crowdId, customerType: selected }).map(([dimensionName, value]) =>
+              ({ dimensionName, restrictList: [{ value, hide: 1, oper: 'eq' }] }));
+          document.querySelector('#marketingDates').textContent = startDate + '至' + endDate;
+          for (const [index, tab] of tabs.entries()) {
+            tab.setAttribute('aria-selected', String(index === Number(selected)));
+            tab.setAttribute('aria-disabled', String(list[index].disabled));
+            const total = loaded && data[index].total;
+            const text = typeof total === 'number' ? Math.round(total).toLocaleString('en-US') : total;
+            tab.firstElementChild.textContent = labels[index] + (total ? '（共' + text + '人）' : '');
+          }
+        };
+        window.mountTouchDenial = () => {
+          const mount = document.getElementById('content_container');
+          root.remove();
+          const guard = window.touchGuard = {
+            props: { checkOnMount: true, operation: 'REPORT', crowdId,
+              noPermissionTitle: '该人群包中带有以下触点血缘，不可查看报告。' },
+            state: { checkStatus: 'denied' }, check() {},
+          };
+          mount._reactRootContainer = { _internalRoot: { current: { child: { stateNode: guard } } } };
+          document.body.insertAdjacentHTML('beforeend', '<div role="dialog" class="dt-oui-modal-wrap">' +
+            '<div role="document" class="dt-oui-modal dt-oui-modal-confirm-error"><div class="dt-oui-modal-confirm-title">' +
+            '<div><div>该人群包中带有以下触点血缘，不可查看报告。</div><div class="no-permission-content">' +
+            '<div>无权限触点列表：</div><ul><li>${cookie}</li></ul></div></div></div></div></div>');
+        };
+        window.mountInsight();
+      </script>`;
+    let activity: unknown = { errCode: 0, data: activityData };
+    let activityStatus = 200;
+    let coverage: unknown = { errCode: 0, data: coverageData };
+    let quota: unknown = { errCode: 0, data: [{ min: 2000 }] };
+    let holdQuota = false;
+    let heldQuotaRequest: string | undefined;
+    let holdInsightReports = false;
+    const heldReports: string[] = [];
+    let holdTouchCheck = false;
+    let heldTouchRequest: string | undefined;
+    let coverageBody: string | undefined;
+    const deniedTouch = { errCode: 4120001, data: [cookie] };
+    let touchCheck: unknown = { errCode: 0 };
+    let onTouchCheck = '';
+    let onCoverage = '';
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    try {
+      await page.Page.enable();
+      await page.Emulation.setTimezoneOverride({ timezoneId: 'Asia/Shanghai' });
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'insight-session', value: 'fixture-insight-session', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'insight-coverage', value: cookie, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && ['/api/ecapi', '/api/paasapi', '/api/smartapi'].includes(url.pathname) && request.method === 'GET' &&
+            request.headers['x-custom-router'] === 'databank-marketingInsight') {
+          if (url.pathname === '/api/paasapi' && url.searchParams.get('path') === '/api/v1/crowd/touchCheck') {
+            permissionRequests.push(Object.fromEntries(url.searchParams));
+            if (holdTouchCheck) {
+              heldTouchRequest = requestId;
+              await evaluate(`document.body.insertAdjacentHTML('beforeend',
+                '<div id="insight-verification" role="alertdialog">请完成安全验证</div>')`);
+              return;
+            }
+            if (onTouchCheck) await evaluate(onTouchCheck);
+            await page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+              responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+              body: Buffer.from(JSON.stringify(touchCheck)).toString('base64') });
+            return;
+          }
+          const coverageRequest = url.pathname === '/api/paasapi';
+          requests.push({ pathname: url.pathname, query: Object.fromEntries(url.searchParams) });
+          if (holdInsightReports) {
+            heldReports.push(requestId);
+            if (heldReports.length === 3) await evaluate(`document.body.insertAdjacentHTML('beforeend',
+              '<div id="insight-verification" role="alertdialog">请完成安全验证</div>')`);
+            return;
+          }
+          if (holdQuota && url.pathname === '/api/smartapi') {
+            heldQuotaRequest = requestId;
+            return;
+          }
+          if (coverageRequest && onCoverage) await evaluate(onCoverage);
+          const body = coverageRequest ? coverageBody ?? JSON.stringify(coverage) :
+            JSON.stringify(url.pathname === '/api/smartapi' ? quota : activity);
+          await page.Fetch.fulfillRequest({ requestId, responseCode: url.pathname === '/api/ecapi' ? activityStatus : 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+            body: Buffer.from(body).toString('base64') });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/marketingInsight/${crowdId}?crowdName=${encodeURIComponent(name)}` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(permissionRequests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: account });
+      const identity = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
+      const expected = { ...identity, status: 'results', crowd_id: crowdId, displayed_crowd_name: name,
+        activity_start_date: start, activity_end_date: end, selected_cohort: 'all_consumers', cohorts: [
+          { cohort: 'all_consumers', covered_consumer_count: 5600, latest_data_date: '2026-11-22', available_for_analysis: true },
+          { cohort: 'new_consumers', covered_consumer_count: 2050, latest_data_date: '2026-11-21', available_for_analysis: true },
+          { cohort: 'retained_consumers', covered_consumer_count: 0, latest_data_date: null, available_for_analysis: false },
+        ] };
+      const initial = await read({});
+      expect(initial.structuredContent).toEqual(expected);
+      expect(JSON.stringify(initial)).not.toContain(cookie);
+      expect(requests).toHaveLength(3);
+      expect(permissionRequests).toEqual([{ path: '/api/v1/crowd/touchCheck', crowdId, operation: 'REPORT' }]);
+      expect(requests).toEqual(expect.arrayContaining([
+        { pathname: '/api/ecapi', query: { path: '/crowd/marketing/activityDate', crowdId } },
+        { pathname: '/api/paasapi', query: { path: '/crowd/marketing/report/customer/get', crowdId } },
+        { pathname: '/api/smartapi', query: { path: '/v1/smart/api/crowd/count/limit', crowdId, scenarioName: 'ANALYSIS' } },
+      ]));
+      await evaluate(`window.mountInsight('1'); void 0`);
+      expect((await read()).structuredContent).toEqual({ ...expected, selected_cohort: 'new_consumers' });
+      const unrecognized = { ...identity, status: 'unrecognized', crowd_id: null, displayed_crowd_name: null,
+        activity_start_date: null, activity_end_date: null, selected_cohort: null, cohorts: [] };
+      const beforeCrowdChange = requests.length;
+      await evaluate(`location.hash = '#/marketingInsight/${otherCrowd}';
+        window.insightOwner.props.params.crowdId = '${otherCrowd}';
+        window.insightOwner.selectionList[1].restrictList[0].value = '${otherCrowd}'; void 0`);
+      touchCheck = deniedTouch;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      expect(permissionRequests.at(-1)).toEqual({ path: '/api/v1/crowd/touchCheck', crowdId: otherCrowd, operation: 'REPORT' });
+      expect(requests).toHaveLength(beforeCrowdChange);
+      touchCheck = { errCode: 0 };
+      quota = { errCode: 0, data: [{ min: '2500' }] };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests.slice(beforeCrowdChange)).toEqual(expect.arrayContaining([
+        { pathname: '/api/smartapi', query: { path: '/v1/smart/api/crowd/count/limit', crowdId: otherCrowd, scenarioName: 'ANALYSIS' } },
+      ]));
+      quota = { errCode: 0, data: [{ min: 2000 }] };
+      await evaluate(`location.hash = '#/marketingInsight/${crowdId}';
+        window.insightOwner.props.params.crowdId = '${crowdId}'; window.mountInsight('1'); void 0`);
+      const beforePermissionRace = requests.length;
+      onTouchCheck = 'window.mountInsight(0); void 0';
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforePermissionRace);
+      onTouchCheck = '';
+      await evaluate(`window.mountInsight('1'); void 0`);
+      coverageBody = JSON.stringify(coverage).replace('"sum":5600', '"sum":5600.00000000000000001');
+      expect((await read()).structuredContent).toEqual({ ...expected, selected_cohort: 'new_consumers', cohorts: [
+        { ...expected.cohorts[0], covered_consumer_count: null }, ...expected.cohorts.slice(1),
+      ] });
+      coverageBody = undefined;
+      coverage = { errCode: 0, data: coverageData.map(row => row.type === 1 ? { ...row, sum: 7 } : row) };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      coverage = { errCode: 0, data: coverageData };
+      activity = { errCode: 0, data: { ...activityData, end: '2026-11-12' } };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      activity = { errCode: 0, data: activityData };
+      activityStatus = 401;
+      coverage = { errCode: 'FAIL_SYS_USER_VALIDATE', errMsg: '请完成安全验证' };
+      holdQuota = true;
+      onCoverage = 'window.mountInsight(0); void 0';
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      expect(heldQuotaRequest).toBeDefined();
+      await page.Fetch.failRequest({ requestId: heldQuotaRequest!, errorReason: 'Aborted' }).catch(() => {});
+      holdQuota = false;
+      activityStatus = 200;
+      coverage = { errCode: 0, data: coverageData };
+      await evaluate("window.mountInsight('1'); void 0");
+      holdInsightReports = true;
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      expect(heldReports).toHaveLength(3);
+      holdInsightReports = false;
+      await Promise.all(heldReports.map(requestId => page.Fetch.failRequest({ requestId, errorReason: 'Aborted' }).catch(() => {})));
+      await evaluate("document.querySelector('#insight-verification').remove(); void 0");
+      holdTouchCheck = true;
+      const beforeTouchVerification = requests.length;
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(beforeTouchVerification);
+      expect(heldTouchRequest).toBeDefined();
+      await page.Fetch.failRequest({ requestId: heldTouchRequest!, errorReason: 'Aborted' }).catch(() => {});
+      holdTouchCheck = false;
+      await evaluate("document.querySelector('#insight-verification').remove(); void 0");
+      onCoverage = 'window.mountInsight(0); void 0';
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      onCoverage = '';
+      await evaluate(`window.mountInsight(0, false); void 0`);
+      coverage = { errCode: 477021001003 };
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      coverage = { errCode: 0, data: coverageData };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      await evaluate(`window.mountInsight(); window.insightOwner.selectionList[0].restrictList[0].value = '777'; void 0`);
+      const beforeWrongBrand = requests.length;
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeWrongBrand);
+      const beforePopup = permissionRequests.length;
+      touchCheck = deniedTouch;
+      await evaluate(`window.mountTouchDenial(); void 0`);
+      const denied = await read();
+      expect(resultCode(denied)).toBe('PERMISSION_DENIED');
+      expect(JSON.stringify(denied)).not.toContain(cookie);
+      expect(requests).toHaveLength(beforeWrongBrand);
+      expect(permissionRequests.slice(beforePopup)).toEqual([{ path: '/api/v1/crowd/touchCheck', crowdId, operation: 'REPORT' }]);
+      await evaluate(`document.querySelector('.dt-oui-modal-wrap').remove(); void 0`);
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      const beforeStaleGuard = permissionRequests.length;
+      await evaluate(`location.hash = '#/marketingInsight/${otherCrowd}'; void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(permissionRequests).toHaveLength(beforeStaleGuard);
+      await evaluate(`window.touchGuard.props.crowdId = '${otherCrowd}'; void 0`);
+      touchCheck = { errCode: 0 };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(permissionRequests.at(-1)).toEqual({ path: '/api/v1/crowd/touchCheck', crowdId: otherCrowd, operation: 'REPORT' });
+      expect(requests).toHaveLength(beforeWrongBrand);
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'insight-coverage', value: 'other-coverage-cookie', secure: true });
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeWrongBrand);
+      expect(permissionRequests).toHaveLength(beforeStaleGuard + 1);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

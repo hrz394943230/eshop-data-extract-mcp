@@ -1,0 +1,145 @@
+  it('数据银行已购会员报告核对品牌目录、当前报告和可用统计日', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-purchased-member-account';
+    const brand = '80215';
+    const first = 70163;
+    const second = 70164;
+    const third = 70165;
+    const secret = 'fixture-purchased-member-cookie-private';
+    const dates = ['20261128', '20261115'];
+    const report = { id: first, appType: 'EXCEL', dateList: [...dates, '2026-11-10', 20261101],
+      worksList: [{ previewurl: 'https://preview.invalid/?token=' + secret }, { previewurl: 'https://preview.invalid/second' }] };
+    const alternate = { id: second, appType: 'REPORT', dateList: ['20261031'], sheetIds: ['110'], sheetShowType: 'TABS' };
+    const dashboard = { id: third, appType: 'DASHBOARD', dateList: [], worksList: [] };
+    let catalog: unknown = { errCode: 0, data: [{ id: first, name: '粉丝购买力报告' }, { id: second, name: secret }] };
+    let reply: unknown = { errCode: 0, data: report };
+    let onDetail = '';
+    const requests: Array<Record<string, string>> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-purchased-member-report-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-purchased-member') }, stderr: 'ignore',
+    });
+    const list = (args: { offset?: number; limit?: number } = {}) => client.callTool({
+      name: 'taobao_databank_list_purchased_member_reports', arguments: { tab_id: target.id, ...args },
+    });
+    const read = () => client.callTool({ name: 'taobao_databank_read_current_purchased_member_report', arguments: {} });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const html = `<!doctype html><meta charset="utf-8"><main class="purchased-reports">
+      <nav class="dt-oui-tabs-nav">已购应用报告</nav><div class="datePicker"><input></div>
+      <div class="report-detail-report"><div class="report-detail-report-content">报表</div></div>
+      </main><script>
+      window.baseConfig = { nick: '${account}', currentBrandId: '${brand}' };
+      window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: '${account}' } }) } };
+      const configs = ${JSON.stringify([report, alternate, dashboard])};
+      const panel = document.querySelector('.report-detail-report');
+      const root = { stateNode: {} };
+      window.commitReport = (index, date = configs[index].dateList[0] ?? '') => {
+        const reportDetail = configs[index];
+        const owner = { memoizedProps: { dateSelected: date, reportDetail }, return: root };
+        const host = { stateNode: panel, return: owner };
+        owner.child = host;
+        root.stateNode.current = { child: owner };
+        panel.__reactFiber$fixture ??= host;
+        document.querySelector('input').value = date.replace(/^(....)(..)(..)$/, '$1-$2-$3');
+        location.hash = '#/memberfans/purchasedReports/' + reportDetail.id + '?source=memberAnalysis';
+      };
+      window.commitReport(0);
+      </script>`;
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'member-session', value: 'fixture-member-session', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'member-path-session', value: secret, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && url.pathname === '/api/paasapi' && request.method === 'GET' &&
+          request.headers['x-custom-router'] === 'databank-memberfans') {
+          const query = Object.fromEntries(url.searchParams);
+          requests.push(query);
+          const isCatalog = query.path === '/customizeReport/getInnerPurchaseReport';
+          if (!isCatalog && onDetail) await evaluate(onDetail);
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+            body: Buffer.from(JSON.stringify(isCatalog ? catalog : reply)).toString('base64') });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/memberfans/purchasedReports/${first}` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await list())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: account });
+      const identity = { platform: 'taobao_databank', account_id: account, brand_id: brand, tab_id: target.id };
+      const directory = { ...identity, status: 'results', current_report_id: String(first), total_count: 2 };
+      expect((await list({ limit: 1 })).structuredContent).toEqual({ ...directory, offset: 0, next_offset: 1,
+        rows: [{ report_id: String(first), report_name: '粉丝购买力报告' }] });
+      expect((await list({ offset: 1, limit: 1 })).structuredContent).toEqual({ ...directory, offset: 1, next_offset: null,
+        rows: [{ report_id: String(second), report_name: null }] });
+      const detail = await read();
+      const expected = { ...identity, status: 'results', report: { report_id: String(first), report_name: '粉丝购买力报告',
+        selected_date: '2026-11-28', available_dates: ['2026-11-28', '2026-11-15'], renderer: 'quick_bi_excel', workbook_count: 2 } };
+      expect(detail.structuredContent).toEqual(expected);
+      expect(JSON.stringify(detail)).not.toContain(secret);
+      expect(JSON.stringify(detail)).not.toContain('preview.invalid');
+      const catalogQuery = { path: '/customizeReport/getInnerPurchaseReport', source: 'CUSTOM', menu: 'memberFans' };
+      const detailQuery = { path: '/customizeReport/getReport', source: 'CUSTOM', reportId: String(first) };
+      expect(requests).toEqual([catalogQuery, catalogQuery, catalogQuery, detailQuery]);
+      const normalCatalog = catalog;
+      const fullCatalog = Array.from({ length: 100 }, (_, index) => ({ id: first + index, name: '报'.repeat(240) }));
+      catalog = { errCode: 0, data: fullCatalog };
+      expect((await list({ limit: 100 })).structuredContent).toEqual({ ...directory, offset: 0, next_offset: null,
+        total_count: 100, rows: fullCatalog.map(row => ({ report_id: String(row.id), report_name: row.name })) });
+      catalog = normalCatalog;
+      onDetail = `window.commitReport(0, '${dates[1]}'); void 0`;
+      const unrecognized = { ...identity, status: 'unrecognized', report: null };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      onDetail = '';
+      expect((await read()).structuredContent).toEqual({ ...expected, report: { ...expected.report, selected_date: '2026-11-15' } });
+      await evaluate('window.commitReport(1); void 0');
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      reply = { errCode: 0, data: alternate };
+      expect((await read()).structuredContent).toEqual({ ...identity, status: 'results', report: { report_id: String(second), report_name: null,
+        selected_date: '2026-10-31', available_dates: ['2026-10-31'], renderer: 'insight_engine', workbook_count: null } });
+      catalog = { errCode: 0, data: [{ id: third, name: '空日期应用' }] };
+      reply = { errCode: 0, data: dashboard };
+      await evaluate(`window.commitReport(2, '${alternate.dateList[0]}'); void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      await evaluate('window.commitReport(2); void 0');
+      expect((await read()).structuredContent).toEqual({ ...identity, status: 'results', report: { report_id: String(third), report_name: '空日期应用',
+        selected_date: null, available_dates: [], renderer: 'quick_bi_dashboard', workbook_count: 0 } });
+      reply = { errCode: 477021001003 };
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div role="alertdialog">请完成安全验证</div>'); void 0`);
+      const beforeVerification = requests.length;
+      expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
+      expect(requests).toHaveLength(beforeVerification);
+      await evaluate(`document.querySelector('[role="alertdialog"]').remove(); location.hash = '#/memberfans/other'; void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeVerification);
+      catalog = { errCode: 0, data: [] };
+      await evaluate(`location.hash = '#/memberfans/purchasedReports';
+        document.querySelector('.report-detail-report').remove();
+        document.querySelector('.purchased-reports').insertAdjacentHTML('beforeend', '<div class="databank-empty">暂无数据</div>'); void 0`);
+      expect((await list()).structuredContent).toEqual({ ...identity, status: 'empty', current_report_id: null,
+        total_count: 0, offset: 0, next_offset: null, rows: [] });
+      const beforeCookie = requests.length;
+      await page.Network.setCookie({ url: origin, path: '/api/paasapi', name: 'member-path-session', value: 'changed-member-session', secure: true });
+      expect(resultCode(await list())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeCookie);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

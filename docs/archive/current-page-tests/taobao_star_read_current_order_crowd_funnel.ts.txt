@@ -1,0 +1,249 @@
+  it('淘宝星河人群漏斗和人群搜索词核对权限及独立的明细筛选', async () => {
+    const origin = 'https://adstar.alimama.com', orderId = '9007199254741601', displayId = '9007199254741603';
+    const identity = { memberId: '71301', oaAssetAccountMemberId: '9007199254741611', noLogin: false };
+    const role = { assetAccountId: 'crowd-asset', employeeId: '71303', roleType: 5 };
+    const order = { orderId, settleSeqId: displayId, media: 'DOUYIN', businessMode: 2, saleType: 1,
+      buttonDetail: { orderFinalDataTab: { status: 1 } } };
+    const outerTab = 'crowdAnalysisData', chartTab = 'crowdFunnelChart';
+    const chartType = 'selfOfficial_businessOrderBuyerFunnel_detail', detailType = 'selfOfficial_businessOrderBuyerFunnelDetail_detail';
+    const wordType = 'selfOfficial_umpOrderFinalCrowdSearch_list', wordDetail = 'selfOfficial_umpOrderFinalCrowdSearch_detail';
+    const accountPath = '/openapi/param2/1/gateway.unionpub/union.adstar.userinfo.get.json';
+    const rolePath = '/openapi/param2/1/gateway.unionpub/union.oa.login.assetaccount.check';
+    const detailPath = '/api/one/order/get', tabsPath = '/api/report/multiscene/effect/tab/get';
+    const annualPath = '/api/order/annual/framework/get';
+    const dimsPath = '/openapi/param2/1/gateway.unionpub/union.adstar.multi.scene.query.tab.data.json';
+    const configPath = '/api/report/render/config/get', rowsPath = '/api/report/multiscene/detail/data/get', wordsPath = '/api/report/multiscene/list/data/get';
+    const secret = 'private-crowd-dim-cookie';
+    const chartFilters = { startTime: '2026-07-07', endTime: '2026-07-07', target: [0, 'new'] };
+    const range = { startTime: '2026-07-01 00:00:00', endTime: '2026-07-10 00:00:00' };
+    const chartColumns = [{ dataIndex: 'reach', title: '触达人群' }, { dataIndex: 'buyer', title: '成交人群' }];
+    const detailColumns = [{ dataIndex: 'label', title: '人群名称' }, { dataIndex: 'buyers', title: '成交人数', sortKey: 'buyCount',
+      dataType: 'toInteger', tips: '<b>去重人数</b>', dataTypeProps: { unit: '人', fractionDigits: 0 } },
+      { dataIndex: 'accountFile', title: '附件', dataType: 'ossFile' }];
+    const js = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c');
+    const html = `<!doctype html><meta charset=utf-8><header data-spm=portalLayoutHeader>星河</header><main></main><script>
+      const identity=${js(identity)}, role=${js(role)}, order=${js(order)}, chartFilters=${js(chartFilters)}, dateRange=${js(range)};
+      const outerTab='${outerTab}', chartTab='${chartTab}', chartType='${chartType}', detailType='${detailType}';
+      const columnConfig=${js(detailColumns)}, root={stateNode:{}}, ctx={Provider:{}};
+      const roleCtx={Provider:{}}, userCtx={Provider:{}};
+      window.__umd_context_={RoleContext:roleCtx,UserContext:userCtx};
+      localStorage.setItem('__role__',JSON.stringify(role));
+      const host=(node,parent)=>{const f={stateNode:node,return:parent}; node.__reactFiber$crowd=f; return f;};
+      const hooks=(...values)=>values.reduceRight((next,memoizedState)=>({next,memoizedState}),null);
+      const url='/portal/v2/pages/myAdstar/order/list.htm';
+      window.mountCrowd=({annual=true, tab=chartTab, dimension='crowdDay', page=2, chart=chartFilters, grade=0, sortType='asc'}={})=>{
+        const search=tab==='crowdSearchWordsAnalysis';
+        const chartBiz=search?'${wordType}':chartType, detailBiz=search?'${wordDetail}':detailType;
+        const main=document.querySelector('main');
+        main.innerHTML='<nav><a href="'+url+'">订单管理</a>订单详情</nav><section data-spm=closeCase><article data-spm="'+outerTab+
+          '"><p>漏斗筛选</p><p>数据明细</p><p>表格</p><p>分页</p></article></section>';
+        const user={tag:10,type:userCtx.Provider,return:root,memoizedProps:{value:identity}};
+        const operator={tag:10,type:roleCtx.Provider,return:user,memoizedProps:{value:role}};
+        root.stateNode.current={child:user}; user.child=operator;
+        const header=host(document.querySelector('header'),operator);
+        operator.child=header;
+        const crumb={return:operator,memoizedProps:{listPageUrl:url,listLabel:'订单管理',detailLabel:'订单详情',data:order}};
+        header.sibling=crumb;
+        crumb.child=host(main.querySelector('a'),crumb);
+        const section=host(main.querySelector('section'),operator);
+        crumb.sibling=section;
+        const owner={return:section,memoizedProps:{data:order,tabsVisible:{[outerTab]:true}},memoizedState:hooks(outerTab)};
+        section.child=owner;
+        const provider={tag:10,type:ctx.Provider,return:owner,memoizedProps:{value:{orderInfo:order,enumInfo:{}}}};
+        owner.child=provider;
+        const pane=host(main.querySelector('article'),provider);
+        provider.child=pane;
+        const report={return:pane,memoizedState:hooks(annual,tab)};
+        pane.child=report;
+        const mux={return:report,memoizedProps:{activeValue:tab}}; report.child=mux;
+        const y={return:mux,memoizedState:hooks(chart)};
+        mux.child=y;
+        const dispatch=()=>{};
+        y.memoizedState.queue={dispatch};
+        const control={return:y,memoizedProps:{filterValue:chart,bizType:chartBiz,onFilterChange:dispatch,
+          extExtraParam:search?{orderId:order.orderId,annual_framework_brand:annual}:{orderId:order.orderId,businessMode:order.businessMode}}};
+        y.child=control;
+        control.child=host(pane.stateNode.children[0],control);
+        const drawer={return:mux,memoizedProps:{data:order,bizType:detailBiz,isTimeRange:!search},memoizedState:hooks(dimension,annual)};
+        y.sibling=drawer;
+        drawer.child=host(pane.stateNode.children[1],drawer);
+        const tabs={return:drawer,memoizedProps:{activeValue:dimension,children:dimension===''?[]:[{props:{value:dimension,title:'人群分天'}}]}};
+        drawer.child.sibling=tabs;
+        if(dimension==='') return;
+        const detail={return:tabs,memoizedProps:{filterBizType:detailBiz,detailDataBizType:detailBiz,renderBizType:detailBiz,
+          extraParam:{dataBatch:dimension,...(search?{startTime:dateRange.startTime}:dateRange)},renderExtParam:{saleType:order.saleType,hasAnnualFramework:annual},
+          extExtraParam:{orderId:order.orderId,businessMode:order.businessMode,saleType:order.saleType,hasAnnualFramework:annual}},
+          memoizedState:hooks({grade},{},false,[],'',page,20,{sortItem:'buyCount',sortType})};
+        tabs.child=detail;
+        const table={return:detail,memoizedProps:{className:'report-table-body',columns:columnConfig,dataSource:[]}};
+        detail.child=table;
+        table.child=host(pane.stateNode.children[2],table);
+        const pagination={return:detail,memoizedProps:{className:'report-table-pagination',current:page,pageSize:20,total:22}};
+        table.sibling=pagination; pagination.child=host(pane.stateNode.children[3],pagination);
+        window.changeCrowdDate=()=>{detail.memoizedProps.extraParam={...detail.memoizedProps.extraParam,startTime:'2026-07-02 00:00:00'};};
+      };
+      mountCrowd();
+      </script>`;
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'taobao-star-crowd-funnel-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'taobao-star-crowd-funnel') }, stderr: 'ignore',
+    });
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    const call = () => client.callTool({ name: 'taobao_star_read_current_order_crowd_funnel', arguments: { tab_id: target.id } });
+    const search = () => client.callTool({ name: 'taobao_star_read_current_order_crowd_search', arguments: { tab_id: target.id } });
+    const requests: Array<{ path: string; params: Record<string, string>; cookie: string }> = [];
+    let scenario: 'normal' | 'no_tab' | 'no_annual' | 'wrong_dimension' | 'wrong_dimension_label' | 'no_dimensions' | 'wrong_media' |
+      'wrong_detail_range' | 'empty' | 'empty_row' | 'empty_model' | 'bad_model' | 'wrong_empty_scope' | 'drift' | 'verification' = 'normal';
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, path: dimsPath, name: 'crowd-dim-session', value: secret, secure: true, httpOnly: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url), path = url.pathname, params = Object.fromEntries(url.searchParams);
+        const fulfill = (body: string, type: string) => page.Fetch.fulfillRequest({ requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: type }], body: Buffer.from(body).toString('base64') });
+        if (url.origin !== origin || request.method !== 'GET') return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        if (resourceType === 'Document') return fulfill(html, 'text/html; charset=utf-8');
+        if (![accountPath, rolePath, detailPath, tabsPath, annualPath, dimsPath, configPath, rowsPath, wordsPath].includes(path))
+          return page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        if (path !== accountPath && path !== rolePath) requests.push({ path, params,
+          cookie: Object.entries(request.headers).find(([name]) => name.toLowerCase() === 'cookie')?.[1] ?? '' });
+        const body: Record<string, unknown> = { success: true };
+        switch (path) {
+          case accountPath: body.model = identity; break;
+          case rolePath: body.model = { checkResult: true }; break;
+          case detailPath: body.model = order; break;
+          case tabsPath: body.model = { orderId, [outerTab]: scenario !== 'no_tab' }; break;
+          case annualPath: body.model = { orderId, hasAnnualFramework: scenario !== 'no_annual' }; break;
+          case dimsPath:
+            body.model = scenario === 'no_dimensions' ? null : [{ value: scenario === 'wrong_dimension' ? 'removed' : 'crowdDay',
+              label: scenario === 'wrong_dimension_label' || JSON.parse(params.ext).annual_framework_brand ? '其他目录的同名编码' : '人群分天' }];
+            break;
+          case configPath:
+            body.model = params.bizType === chartType ? { columns: chartColumns } : { columns: detailColumns, sortItems: ['buyers'] };
+            break;
+          case wordsPath:
+            if (scenario === 'wrong_empty_scope') body.orderId = '701';
+            body.model = scenario === 'empty' || scenario === 'wrong_empty_scope' ? null : [
+              { searchWord: '人群关键词', searchPv: 'wire-count' }, { searchWord: '第二个词', searchPv: 0 }, { searchWord: secret },
+            ];
+            break;
+          case rowsPath:
+            if (params.bizType === chartType) {
+              body.mediaType = scenario === 'wrong_media' ? 'RED_BOOK' : 'SELF_OFFICIAL';
+              if (scenario === 'wrong_empty_scope') body.orderId = '701';
+              if (scenario === 'verification') {
+                await evaluate("document.body.insertAdjacentHTML('beforeend','<div role=alertdialog>请完成安全验证</div>'); void 0");
+                return;
+              }
+              body.model = scenario === 'empty' || scenario === 'wrong_empty_scope' ? null :
+                scenario === 'empty_model' ? {} : { result: scenario === 'empty_row' ? [{}] :
+                  [{ reach: 'wire-count', buyer: 0, buyerRate: 'wire-rate' }] };
+            } else {
+              if (scenario === 'drift') await evaluate('changeCrowdDate(); void 0');
+              if (scenario === 'wrong_detail_range') body.startTime = '2026-06-01 00:00:00';
+              body.model = scenario === 'empty' || scenario === 'empty_row' ? null : scenario === 'empty_model' ? { result: null } :
+                scenario === 'bad_model' ? { result: {} } : { totalCount: 42, pageNo: 2, pageSize: 20,
+                  result: [{ label: '人群 A', buyers: 0, accountFile: secret }] };
+            }
+            break;
+        }
+        return fulfill(JSON.stringify(body).replaceAll('"wire-count"', '9007199254741857')
+          .replaceAll('"wire-rate"', '0.125'), 'application/json');
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/portal/v2/pages/myAdstar/order/detail.htm?orderId=${orderId}` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await call())).toBe('SESSION_REQUIRED');
+      expect(jsonContent(await client.callTool({ name: "login", arguments: fixtureLoginArgs({ platform: 'taobao_star', tab_id: target.id }) })))
+        .toMatchObject({ success: true, accountId: identity.memberId });
+      const result = await call();
+      expect(result.structuredContent).toMatchObject({ status: 'results', report: { order_id: orderId, display_order_id: displayId, media: 'DOUYIN',
+        filters: chartFilters, stages: [
+          { key: 'reach', count: '9007199254741857', conversion_rate_percent: null },
+          { key: 'buyer', count: '0', conversion_rate_percent: '0.125' },
+        ], detail: { dimension: 'crowdDay', dimension_label: '人群分天', start_time: range.startTime, end_time: range.endTime,
+          filters: { grade: 0 }, page: 2, page_size: 20, total: 42, has_next: true, sort: { key: 'buyCount', direction: 'asc' },
+          columns: [{ key: 'label' }, { key: 'buyers', definition: '去重人数' }], rows: [{ label: '人群 A', buyers: '0' }] } } });
+      expect(JSON.stringify(result)).not.toMatch(/private-crowd|accountFile/);
+      expect(requests.map(entry => entry.path)).toEqual([detailPath, tabsPath, annualPath, dimsPath, configPath, rowsPath, configPath, rowsPath]);
+      const [, , annual, dims, chartConfig, chart, detailConfig, rows] = requests;
+      expect(annual.params.orderId).toBe(orderId);
+      expect(dims.cookie).toContain(`crowd-dim-session=${secret}`);
+      expect(JSON.parse(dims.params.ext)).toEqual({ annual_framework_brand: false, orderId });
+      expect(chartConfig.params.bizType).toBe(chartType);
+      expect(chart.params).toMatchObject({ bizType: chartType, mediaType: 'SELF_OFFICIAL' });
+      expect(chart.params).not.toHaveProperty('pageNo');
+      expect(JSON.parse(chart.params.ext)).toEqual({ orderId, businessMode: 2, ...chartFilters });
+      expect(detailConfig.params).toMatchObject({ bizType: detailType, dataBatch: 'crowdDay', ...range });
+      expect(JSON.parse(detailConfig.params.ext)).toEqual({ saleType: 1, hasAnnualFramework: true, grade: 0 });
+      expect(rows.params).toMatchObject({ bizType: detailType, dataBatch: 'crowdDay', ...range, pageNo: '2', pageSize: '20',
+        orderByColumn: 'buyCount', orderByDirection: 'asc' });
+      expect(JSON.parse(rows.params.ext)).toEqual({ orderId, businessMode: 2, saleType: 1, hasAnnualFramework: true, grade: 0 });
+
+      for (const [next, failure, last] of [['no_tab', 'PERMISSION_DENIED', tabsPath], ['no_annual', 'PERMISSION_DENIED', annualPath],
+        ['wrong_media', 'IDENTITY_MISMATCH', rowsPath], ['wrong_detail_range', 'IDENTITY_MISMATCH', rowsPath],
+        ['wrong_empty_scope', 'IDENTITY_MISMATCH', rowsPath], ['drift', 'PAGE_CHANGED', rowsPath],
+        ['bad_model', 'PAGE_READ_FAILED', rowsPath]] as const) {
+        await evaluate('mountCrowd(); void 0');
+        scenario = next; requests.length = 0;
+        expect(resultCode(await call()), next).toBe(failure);
+        expect(requests.at(-1)?.path).toBe(last);
+      }
+      await evaluate('mountCrowd(); void 0');
+      scenario = 'wrong_dimension'; requests.length = 0;
+      expect((await call()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.at(-1)?.path).toBe(dimsPath);
+      scenario = 'wrong_dimension_label'; requests.length = 0;
+      expect((await call()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+      expect(requests.at(-1)?.path).toBe(dimsPath);
+      for (const empty of ['empty', 'empty_row', 'empty_model'] as const) {
+        scenario = empty;
+        expect((await call()).structuredContent, empty).toMatchObject({ status: 'empty', report: { stages: [], detail: { rows: [], total: 0 } } });
+      }
+      await evaluate("mountCrowd({dimension:''}); void 0");
+      scenario = 'no_dimensions';
+      expect((await call()).structuredContent).toMatchObject({ status: 'results', report: { detail: null } });
+      for (const mount of ["mountCrowd({annual:false})", "mountCrowd({tab:'crowdSearchWordsAnalysis'})",
+        `mountCrowd({grade:'${secret}'})`]) {
+        await evaluate(mount + '; void 0'); requests.length = 0;
+        expect((await call()).structuredContent).toMatchObject({ status: 'unrecognized', report: null });
+        expect(requests).toHaveLength(0);
+      }
+      await evaluate("mountCrowd({annual:false,tab:'crowdSearchWordsAnalysis'}); void 0");
+      scenario = 'no_annual'; requests.length = 0;
+      const words = await search();
+      expect(words.structuredContent).toMatchObject({ status: 'results', report: { filters: chartFilters, words: [
+        { rank: 1, keyword: '人群关键词', search_pv: '9007199254741857' },
+        { rank: 2, keyword: '第二个词', search_pv: '0' }, { rank: 3, keyword: null, search_pv: null },
+      ], detail: { start_time: range.startTime, end_time: null, dimension: 'crowdDay', page: 2, filters: { grade: 0 } } } });
+      expect(requests.map(entry => entry.path)).toEqual([detailPath, tabsPath, annualPath, dimsPath, wordsPath, configPath, rowsPath]);
+      expect(JSON.parse(requests[3].params.ext)).toEqual({ annual_framework_brand: false, orderId });
+      expect(requests[4].params).toMatchObject({ bizType: wordType, pageNo: '1', pageSize: '20' });
+      expect(JSON.parse(requests[4].params.ext)).toEqual({ orderId, ...chartFilters });
+      for (const request of requests.slice(-2)) {
+        expect(request.params).toMatchObject({ bizType: wordDetail, startTime: range.startTime });
+        expect(request.params).not.toHaveProperty('endTime');
+        expect(request.params).not.toHaveProperty('mediaType');
+      }
+      expect(JSON.parse(requests[6].params.ext)).toMatchObject({ hasAnnualFramework: false, grade: 0 });
+      scenario = 'empty';
+      await evaluate("mountCrowd({tab:'crowdSearchWordsAnalysis'}); void 0");
+      expect((await search()).structuredContent).toMatchObject({ status: 'empty', report: { words: [], detail: { rows: [] } } });
+      scenario = 'wrong_empty_scope';
+      expect(resultCode(await search())).toBe('IDENTITY_MISMATCH');
+      await evaluate('mountCrowd(); void 0');
+      scenario = 'verification'; requests.length = 0;
+      expect(resultCode(await call())).toBe('PLATFORM_VERIFICATION');
+      expect(requests.at(-1)?.params.bizType).toBe(chartType);
+    } finally {
+      await client.close().catch(() => {});
+      await page.close().catch(() => {});
+      await CDP.Close({ port, id: target.id }).catch(() => {});
+    }
+  }, 20_000);

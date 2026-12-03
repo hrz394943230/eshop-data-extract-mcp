@@ -1,8 +1,8 @@
-import { browserHasVerificationNotice, CdpPageError, isCdpSessionFailure, isPlatformVerification } from '../../cdp/page-errors.js';
-import { readAuthorizedPage, resolvePlatformTab, type PageDefinition, type PageIdentity, type PageProbe } from '../../cdp/page-session.js';
+import { browserHasVerificationNotice, CdpPageError, isCdpSessionFailure } from '../../cdp/page-errors.js';
+import { evaluateUntilVerification, type PageDefinition, type PageIdentity, type PageProbe } from '../../cdp/page-session.js';
 import { createReportSanitizer, reportIdentityCookies } from '../../cdp/report-sanitizer.js';
-import { wxtCsrfExpression } from '../../cookie/cdp-wxt-csrf.js';
-import { resolveAlimamaReportSnapshot } from '../../cookie/manager.js';
+import { wxtCsrfExpression, wxtCsrfReadyExpression } from '../../cookie/cdp-wxt-csrf.js';
+import { resolveAlimamaReportSnapshot, withPlatformApiSession } from '../../cookie/manager.js';
 import { MAX_CONCURRENCY, REQUEST_TIMEOUT } from '../../config.js';
 import { API_BASE, HEADERS_BASE, PAGE_SIZE, SCENE_CONFIG, WXT_IDENTITY_COOKIE_NAMES } from '../config.js';
 import { readCreativeRatio, readDecimal, sceneSummaryValueIsSafe } from '../normalize/overview-scene.js';
@@ -1120,6 +1120,11 @@ export const wxtPageDefinition: PageDefinition = {
     if (url.pathname.startsWith('/_____tmd_____/')) return 'verification';
     if (url.pathname === '/' || url.pathname === '/index.html') return 'supported';
   },
+  async prepare(page) {
+    if (await evaluateUntilVerification(page, wxtCsrfReadyExpression(REQUEST_TIMEOUT - 1_000), 'isolated', 1024) !== true) {
+      throw new CdpPageError('AUTH_UNVERIFIED');
+    }
+  },
   async identify(page) {
     return await requestPage(page, 'access', 'universalBP', {}) as PageIdentity;
   },
@@ -1152,8 +1157,7 @@ export function assertReportOutcome(successCount: number, errors: SceneError[]):
 }
 
 export async function withWxtReportSession<T>(tabId: string | undefined, read: (session: ReportSession) => Promise<T>): Promise<T> {
-  const selected = await resolvePlatformTab(wxtPageDefinition, tabId);
-  const outcome = await readAuthorizedPage(wxtPageDefinition, { tabId: selected }, async (page, selectedTab, identity) => {
+  const outcome = await withPlatformApiSession('wxt', wxtPageDefinition, tabId, async (page, selectedTab, identity) => {
     await resolveAlimamaReportSnapshot('wxt', selectedTab, identity);
     const post: WxtReportPost = async <T>(operation: WxtReportOperation, bizCode: string, body: Record<string, unknown>,
       scope?: { itemId: string }) => ({
@@ -1167,8 +1171,10 @@ export async function withWxtReportSession<T>(tabId: string | undefined, read: (
     try {
       return { value: await read({ tabId: selectedTab, accountId: identity.accountId, memberId: identity.storeId, post, readLocalDay }) } as const;
     } catch (error) {
-      if (isPlatformVerification(error) || (error instanceof CdpPageError &&
-          (error.code === 'AUTH_EXPIRED' || error.code === 'AUTH_UNVERIFIED'))) throw error;
+      // A detected session failure must survive cleanup. In particular, an
+      // identity mismatch clears CSRF; another identity read could then replace
+      // the original mismatch with AUTH_UNVERIFIED in a managed document.
+      if (isCdpSessionFailure(error)) throw error;
       return { error } as const;
     }
   });

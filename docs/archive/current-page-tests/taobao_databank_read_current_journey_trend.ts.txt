@@ -1,0 +1,190 @@
+  it('数据银行链路分析核对标准 AIPL 筛选和消费者变化趋势', async () => {
+    const origin = 'https://databank.tmall.com';
+    const account = 'fixture-journey-account';
+    const brand = '9007199254740111';
+    const categoryId = '9007199254740211';
+    const apiCookie = 'fixture-journey-api-cookie';
+    const end = '2026-11-21';
+    const purchaseRows = [
+      { thedate: '20261119', statusId: 1030, available: 1, uv: '100', addUv: 0, subUv: -2, activeUv: 70, note: apiCookie },
+      { thedate: 20261120, statusId: '1030', available: true, uv: 105, addUv: 5, subUv: null, activeUv: 0 },
+      { thedate: '20261121', statusId: 1030, available: 0, uv: 999, addUv: 999, activeUv: 999 },
+    ];
+    const interestRows = [{ thedate: '20261120', statusId: 1020, available: true, uv: 0, addUv: 0, subUv: 0, activeUv: 999 }];
+    const requests: Array<Record<string, string>> = [];
+    const target = await CDP.New({ port, url: 'about:blank' });
+    const page = await CDP({ port, target: target.id });
+    const client = new Client({ name: 'databank-journey-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url))],
+      env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: path.join(profileDir, 'databank-journey-mcp') }, stderr: 'ignore',
+    });
+    const read = (args: { tab_id?: string } = { tab_id: target.id }) =>
+      client.callTool({ name: 'taobao_databank_read_current_journey_trend', arguments: args });
+    const html = `<!doctype html><meta charset="utf-8"><main>
+      <div><input data-glog-id="topTimeBar-datePicker" id="journeyDate" readonly></div>
+      <div class="fullLinkDistributionContainer___18zzX">
+        <div class="tabOverview___1j-t6"><ul class="modeHeader___3cc4q"><li class="activeLi___3yt27">
+          <div class="item___3nUWd" id="journeyStage"></div></li></ul>
+          <div class="chartContainer___3ulk2"><div id="journeyHost">
+            <div class="lineGrounpTrend___2zRJ_"><div id="journeyChart" style="height: 260px"></div>
+              <div class="noData___3ZlyK" hidden>暂无数据</div></div></div></div></div>
+      </div></main>
+      <script>
+        const account = ${JSON.stringify(account)};
+        window.baseConfig = { nick: account, currentBrandId: ${JSON.stringify(brand)} };
+        window.lib = { mtop: { request: async () => ({ ret: ['SUCCESS::ok'], data: { nick: account } }) } };
+        const root = document.querySelector('.fullLinkDistributionContainer___18zzX');
+        const chartHost = document.querySelector('#journeyHost');
+        const plotHost = document.querySelector('#journeyChart');
+        const owner = { render() {}, props: {} };
+        const plot = { render() {}, chart: plotHost, props: {} };
+        const drawing = { getDom: () => plotHost, isDisposed: () => false, getOption: () => drawing.option };
+        window['databank-vendors'] = { echarts: { getInstanceByDom: host => host === plotHost ? drawing : undefined } };
+        window.journeyChartOwner = { render() {}, props: {} };
+        for (const [node, instance] of [[root, owner], [chartHost, window.journeyChartOwner], [plotHost, plot]]) {
+          Object.defineProperty(node, '__reactInternalInstance$fixture', { value: { stateNode: node, return: { stateNode: instance } } });
+        }
+        window.setJourneyScope = (selectDate, cateId, name, stage) => {
+          const stageName = { 1010: '认知', 1020: '兴趣', 1030: '购买', 1040: '忠诚' }[stage];
+          owner.props.fldState = { selectDate, cateId: { cateId, name }, switchSelect: { key: stage, name: stageName } };
+          window.journeyChartOwner.props.fldState = owner.props.fldState;
+          document.querySelector('#journeyDate').value = selectDate;
+          const marker = document.querySelector('#journeyStage');
+          marker.setAttribute('data-glog-id', stageName);
+          marker.textContent = stageName;
+        };
+        window.setJourneyRows = (rows, loading = false, draw = true) => {
+          const items = rows.map(row => ({
+            x: row.thedate, statusId: row.statusId, value: row.available ? row.uv : '',
+            addUv: row.available ? row.addUv ?? '-' : '', subUv: row.available ? row.subUv ?? '-' : '',
+            activeUv: row.available ? row.activeUv ?? '-' : '', name: 'fixture-private-remark',
+          }));
+          window.journeyChartOwner.props.crowdTrendState = { crowTrendInfo: { loading, items } };
+          if (!draw) return;
+          const stage = owner.props.fldState.switchSelect;
+          const title = '"' + stage.name + '"';
+          const series = [[title + '消费者总量', 'value'], ['当天新增', 'addUv'], ['当天减少', 'subUv']];
+          if (stage.key === 1030) series.push(['活跃"购买"消费者', 'activeUv']);
+          drawing.option = { title: [{ text: title + '消费者变化趋势' }], xAxis: [{ data: items.map(item => item.x) }],
+            series: series.map(([name, key]) => ({ name, type: 'line', data: items.map(item => ({ value: item[key] })) })) };
+          plotHost.hidden = !rows.length;
+          document.querySelector('.noData___3ZlyK').hidden = Boolean(rows.length);
+        };
+        window.setJourneyScope(${JSON.stringify(end)}, '-1', '全部', 1030);
+        window.setJourneyRows(${JSON.stringify(purchaseRows)});
+      </script>`;
+    let httpStatus = 200;
+    let reply: unknown = { errCode: 0, data: purchaseRows };
+    let whileLoading = '';
+    const evaluate = (expression: string) => page.Runtime.evaluate({ expression, returnByValue: true });
+    try {
+      await page.Page.enable();
+      await page.Network.enable();
+      await page.Network.setCookie({ url: origin, name: 'journey-session', value: 'fixture-journey-cookie', secure: true });
+      await page.Network.setCookie({ url: origin, path: '/api', name: 'journey-api', value: apiCookie, secure: true });
+      await page.Fetch.enable({ patterns: [{ urlPattern: '*' }] });
+      page.Fetch.requestPaused(async ({ requestId, request, resourceType }) => {
+        const url = new URL(request.url);
+        if (url.origin === origin && resourceType === 'Document') {
+          await page.Fetch.fulfillRequest({ requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
+            body: Buffer.from(html).toString('base64') });
+        } else if (url.origin === origin && url.pathname === '/api/ecapi' && request.method === 'GET' &&
+            request.headers['x-custom-router'] === 'databank-fullLinkDistribution') {
+          requests.push(Object.fromEntries(url.searchParams));
+          if (whileLoading) await evaluate(whileLoading);
+          await page.Fetch.fulfillRequest({ requestId, responseCode: httpStatus,
+            responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+            body: Buffer.from(JSON.stringify(reply)).toString('base64') });
+        } else {
+          await page.Fetch.failRequest({ requestId, errorReason: 'BlockedByClient' });
+        }
+      });
+      const loaded = page.Page.loadEventFired();
+      await page.Page.navigate({ url: `${origin}/#/fullLinkDistribution?spm=fixture` });
+      await loaded;
+      await client.connect(transport);
+      expect(resultCode(await read())).toBe('SESSION_REQUIRED');
+      expect(requests).toHaveLength(0);
+      expect(jsonContent(await client.callTool({ name: "login",
+        arguments: fixtureLoginArgs({ platform: 'taobao_databank', tab_id: target.id }),
+      }))).toMatchObject({ success: true, accountId: account });
+
+      const result = await read({});
+      const scope = { platform: 'taobao_databank', tab_id: target.id, account_id: account, brand_id: brand };
+      expect(result.structuredContent).toEqual({ ...scope, status: 'results', report_date: end,
+        category: { id: null, name: '全部' }, stage: 'purchase', start_date: '2026-11-19', end_date: end, points: [
+          { date: '2026-11-19', available: true, consumer_count: 100, added_consumer_count: 0,
+            decreased_consumer_count: -2, active_purchase_consumer_count: 70 },
+          { date: '2026-11-20', available: true, consumer_count: 105, added_consumer_count: 5,
+            decreased_consumer_count: null, active_purchase_consumer_count: 0 },
+          { date: end, available: false, consumer_count: null, added_consumer_count: null,
+            decreased_consumer_count: null, active_purchase_consumer_count: null },
+        ] });
+      expect(requests).toEqual([{ path: '/datatable/fulllink/trend', thedate: '20261121', statusId: '1030' }]);
+      expect(jsonContent(result)).toEqual(result.structuredContent);
+      for (const secret of [apiCookie, 'fixture-private-remark']) expect(JSON.stringify(result)).not.toContain(secret);
+
+      const setInterest = `window.setJourneyScope('2026-11-20', ${JSON.stringify(categoryId)}, '文具', 1020);`;
+      await evaluate(setInterest);
+      reply = { errCode: 0, data: interestRows };
+      const unrecognized = { ...scope, status: 'unrecognized', report_date: null, category: null, stage: null,
+        start_date: null, end_date: null, points: [] };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      await evaluate(`window.setJourneyRows(${JSON.stringify(interestRows)}); void 0`);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', stage: 'interest', report_date: '2026-11-20',
+        category: { id: categoryId, name: '文具' }, points: [{ consumer_count: 0, active_purchase_consumer_count: null }] });
+      expect(requests.at(-1)).toEqual({ path: '/datatable/fulllink/trend', thedate: '20261120', statusId: '1020', cateId: categoryId });
+      const refreshed = [{ ...interestRows[0], uv: 7 }];
+      reply = { errCode: 0, data: refreshed };
+      await evaluate(`window.setJourneyRows(${JSON.stringify(refreshed)}, false, false); void 0`);
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      await evaluate(`window.setJourneyRows(${JSON.stringify(refreshed)}); void 0`);
+      expect((await read()).structuredContent).toMatchObject({ status: 'results', points: [{ consumer_count: 7 }] });
+      await evaluate(`window.setJourneyRows(${JSON.stringify(interestRows)}); void 0`);
+      reply = { errCode: 0, data: [{ ...interestRows[0], uv: 8 }] };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      reply = { errCode: 0, data: [{ ...interestRows[0], statusId: 1010 }] };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      reply = { errCode: 0, data: [{ ...interestRows[0], thedate: -20261120 }] };
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      reply = { errCode: 0, data: interestRows };
+
+      whileLoading = "window.setJourneyScope('2026-11-20', '-1', '全部', 1020); void 0";
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      whileLoading = '';
+      await evaluate(setInterest);
+      httpStatus = 403;
+      expect(resultCode(await read())).toBe('PERMISSION_DENIED');
+      httpStatus = 401;
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      httpStatus = 200;
+      reply = { errCode: 0, data: [] };
+      await evaluate('window.setJourneyRows([]); void 0');
+      expect((await read()).structuredContent).toMatchObject({ status: 'empty', report_date: '2026-11-20', stage: 'interest',
+        start_date: null, end_date: null, points: [] });
+      reply = { errCode: 0, data: null };
+      expect((await read()).structuredContent).toMatchObject({ status: 'empty', points: [] });
+      for (const [statusId, stage] of [[1010, 'awareness'], [1040, 'loyalty']] as const) {
+        const rows = [{ ...interestRows[0], statusId }];
+        await evaluate(`window.setJourneyScope('2026-11-20', '-1', '全部', ${statusId});
+          window.setJourneyRows(${JSON.stringify(rows)}); void 0`);
+        reply = { errCode: 0, data: rows };
+        expect((await read()).structuredContent).toMatchObject({ status: 'results', stage,
+          points: [{ consumer_count: 0, active_purchase_consumer_count: null }] });
+        expect(requests.at(-1)).toEqual({ path: '/datatable/fulllink/trend', thedate: '20261120', statusId: String(statusId) });
+      }
+      const beforeWrongRoute = requests.length;
+      await evaluate("location.hash = '#/linkflow'; void 0");
+      expect((await read()).structuredContent).toEqual(unrecognized);
+      expect(requests).toHaveLength(beforeWrongRoute);
+      await evaluate("location.hash = '#/fullLinkDistribution'; void 0");
+      await page.Network.setCookie({ url: origin, path: '/api', name: 'journey-api', value: 'changed-api-cookie', secure: true });
+      expect(resultCode(await read())).toBe('AUTH_EXPIRED');
+      expect(requests).toHaveLength(beforeWrongRoute);
+    } finally {
+      await client.close();
+      await page.close();
+      await CDP.Close({ port, id: target.id });
+    }
+  }, 20_000);

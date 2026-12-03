@@ -41,6 +41,7 @@
     "docs/tool-contracts/merchant-current-report.md",
     "docs/tool-contracts/platform-validation.md",
     "docs/authentication.md",
+    "docs/api-session-migration.md",
     "README.md",
     "LICENSE"
   ],

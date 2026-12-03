@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaobaoError } from '../taobao/api/errors.js';
+import { runInNewContext } from 'node:vm';
 
 const rootClose = vi.fn();
 const pageClose = vi.fn();
@@ -13,19 +14,17 @@ const loadEventFired = vi.fn();
 const loadLatestTaobaoBuyerCookie = vi.fn();
 
 vi.mock('../cookie/cdp.js', () => ({
-  ensureCdpAvailable: vi.fn().mockResolvedValue(true),
-  connectBrowserTarget: vi.fn(async () => ({
-    Target: {
-      createBrowserContext,
-      disposeBrowserContext,
-      createTarget,
-    },
-    Storage: {
-      setCookies,
-    },
-    close: rootClose,
-  })),
+  ensureCdpAvailable: () => { throw new Error('Buyer session must not use merchant browser'); },
+  connectBrowserTarget: () => { throw new Error('Buyer session must not use merchant browser'); },
 }));
+
+vi.mock('../cookie/taobao-buyer-login.js', async () => {
+  const { default: CDP } = await import('chrome-remote-interface');
+  return {
+    openBuyerChrome: vi.fn(() => CDP({ target: 'buyer-browser' })),
+    connectBuyerPageTarget: vi.fn((target: string) => CDP({ target })),
+  };
+});
 
 vi.mock('../cookie/manager.js', () => ({
   loadLatestTaobaoBuyerCookie,
@@ -70,7 +69,7 @@ vi.mock('chrome-remote-interface', () => {
   };
 });
 
-const { ensureWorkerTab, disposeWorkerTab } = await import('./session.js');
+const { ensureWorkerTab, disposeWorkerTab, verifyStoredTaobaoBuyer } = await import('./session.js');
 
 beforeEach(async () => {
   await disposeWorkerTab();
@@ -159,6 +158,22 @@ describe('ensureWorkerTab', () => {
     expect(disposeBrowserContext).not.toHaveBeenCalled();
   });
 
+  it.each(['location', 'identity'] as const)('首次初始化在 %s 要求验证时保留并续接同一买家工作页', async source => {
+    runtimeEvaluate.mockResolvedValueOnce({ result: { value: source === 'location' ? 'verification' : true } });
+    if (source === 'identity') runtimeEvaluate.mockResolvedValueOnce({ result: { value: { state: 'verification' } } });
+    await expect(ensureWorkerTab()).rejects.toMatchObject({ code: 'PLATFORM_VERIFICATION' });
+    expect(disposeBrowserContext).not.toHaveBeenCalled();
+    expect(pageClose).not.toHaveBeenCalled();
+    // The user completes the challenge in the same document; retry must not reload it.
+    const resumed = await ensureWorkerTab();
+    expect(resumed.targetId).toBe('target-1');
+    expect(createTarget).toHaveBeenCalledOnce();
+    expect(setCookies).toHaveBeenCalledOnce();
+    expect(pageNavigate).not.toHaveBeenCalled();
+    await verifyStoredTaobaoBuyer(await loadLatestTaobaoBuyerCookie());
+    expect(createTarget).toHaveBeenCalledOnce();
+  });
+
   it('淘宝买家 cookie 不可用时快速抛 AUTH_EXPIRED，而不是打开商家账号页面挂起', async () => {
     loadLatestTaobaoBuyerCookie.mockResolvedValue(null);
 
@@ -168,6 +183,24 @@ describe('ensureWorkerTab', () => {
     expect(createTarget).not.toHaveBeenCalled();
     expect(pageNavigate).not.toHaveBeenCalled();
     expect(createBrowserContext).not.toHaveBeenCalled();
+  });
+
+  it('状态查询首次遇验证后，业务调用复用同一页，官网回跳丢失工作标记也不重建', async () => {
+    const buyer = await loadLatestTaobaoBuyerCookie();
+    runtimeEvaluate.mockResolvedValueOnce({ result: { value: 'verification' } });
+    await expect(verifyStoredTaobaoBuyer(buyer)).rejects.toMatchObject({ code: 'PLATFORM_VERIFICATION' });
+    expect(disposeBrowserContext).not.toHaveBeenCalled();
+    runtimeEvaluate.mockImplementation(async ({ expression }: { expression: string }) => ({
+      result: { value: expression.includes('mtop.user.getUserSimple')
+        ? { state: 'verified', accountId: 'buyer' }
+        : runInNewContext(expression, { location: new URL('https://www.taobao.com/'),
+          window: { lib: { mtop: { request() {} } } }, document: { querySelectorAll: () => [] } }) },
+    }));
+    const resumed = await ensureWorkerTab();
+    expect(await ensureWorkerTab()).toBe(resumed);
+    expect(createTarget).toHaveBeenCalledOnce();
+    expect(setCookies).toHaveBeenCalledOnce();
+    expect(pageNavigate).not.toHaveBeenCalled();
   });
 
   it('买家切换后关闭旧工作页，并用最新 tb_login 快照建立隔离会话', async () => {

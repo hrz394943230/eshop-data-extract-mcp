@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { browserHasVerificationNotice, CdpPageError, isCdpSessionFailure, isPlatformVerification } from '../../cdp/page-errors.js';
-import { readAuthorizedPage, resolvePlatformTab, type PageDefinition, type PageIdentity, type PageProbe } from '../../cdp/page-session.js';
+import { type PageDefinition, type PageIdentity, type PageProbe } from '../../cdp/page-session.js';
 import { createReportSanitizer, decodeReportValue } from '../../cdp/report-sanitizer.js';
 import { taobaoPageDefinition } from '../../cdp/taobao-page.js';
-import { resolveAlimamaReportSnapshot } from '../../cookie/manager.js';
+import { resolveAlimamaReportSnapshot, withPlatformApiSession } from '../../cookie/manager.js';
 import { MAX_CONCURRENCY } from '../../config.js';
 import { RateLimiter } from '../../wxt/api/rate-limiter.js';
 import { DMP_API_BASE, DMP_GW_BASE, dmpAccountId } from '../config.js';
@@ -256,8 +256,7 @@ export async function getDmpReportCalendarDay(): Promise<unknown> {
 
 export async function withDmpReportPage<T>(read: () => Promise<T>, tabId?: string): Promise<T> {
   if (pageContext.getStore()) return read();
-  const selected = await resolvePlatformTab(dmpPageDefinition, tabId);
-  const outcome = await readAuthorizedPage(dmpPageDefinition, { tabId: selected }, async (page, selectedTab, identity) => {
+  const outcome = await withPlatformApiSession('dmp', dmpPageDefinition, tabId, async (page, selectedTab, identity) => {
     await resolveAlimamaReportSnapshot('dmp', selectedTab, identity);
     const session: DmpReportSession = { page, identity, tabId: selectedTab, reads: new RateLimiter(1), active: true };
     let outcome: { value: T } | { error: unknown };
