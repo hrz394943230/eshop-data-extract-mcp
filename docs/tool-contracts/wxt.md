@@ -1,67 +1,10 @@
 # 万相台取数工具契约
 
-带工具名的响应示例中，MCP 文本返回内层 JSON。
+工具使用已登记的万相台商家会话，通过浏览器内原生接口查询。调用方不需指定标签页或窗口。登录、人工验证和权限分别返回对应状态；身份变化返回 `IDENTITY_MISMATCH`。
 
-`get_wxt_overview` 和 `get_wxt_plans` 使用已登记的万相台商家会话，通过浏览器内原生接口读取报表。会话层从官方入口创建内部工作页，调用方无需打开或选择报表标签，零标签和重复后台标签的调用方式相同。开始与结束时均通过平台接口核验账号和会员身份，动态 CSRF 由同源请求取得。
+汇总与计划工具的 `scenes` 接受 `onesite`、`search`、`display`，默认仅 `onesite`，不接受重复或未知场景。日期省略时采用会话本地今天，只传一个日期则查询该日；结束日不得早于起始日。金额单位为元，CTR/CVR 为小数比例，ROI 为投产比，次数保持平台口径。
 
-业务工具不接受或返回 `tab_id`、`tab_ids`。账号变更返回 `IDENTITY_MISMATCH`，登录失效返回 `AUTH_EXPIRED`，人工验证返回 `PLATFORM_VERIFICATION` 并保留工作页等待用户完成。
-
-| 共同入参 | 类型和口径 |
-| --- | --- |
-| `scenes` | 可选字符串数组，默认 `onesite`、`search`、`display`。对应货品全站推广、关键词推广和人群推广。重复场景只读取一次，`meta.filters.scenes` 回显筛选列表。未知场景记入 `meta.errors`。 |
-| `startDate` | 可选 `YYYY-MM-DD` 字符串，默认为服务本地时区的今天。 |
-| `endDate` | 可选同格式字符串，默认为 `startDate`。结束日不得早于起始日。 |
-
-两者返回 JSON 文本，包含 `meta.source`（固定 `wxt`）、`storeName`、`accountId`、`filters`、按场景索引的 `byScene`、本地 `fetchedAt`、`toolVersion` 及 `errors`。部分场景失败时保留已经读取的场景。`errors` 项含 `scene`、`error`，已分类的 CDP 错误还含 `code`。若所有场景以同一 CDP 错误失败，工具直接返回该错误。典型例为 `{"code":"PERMISSION_DENIED","error":"当前账号没有读取此报表的权限"}`。登录失效返回 `AUTH_EXPIRED`，账号或会员 ID 变化返回 `IDENTITY_MISMATCH`。
-
-多个场景按输入顺序读取。页面、业务响应或同源验证跳转要求人工验证时，返回 `PLATFORM_VERIFICATION` 并立即停止后续报表和身份请求。同一响应同时声明权限错误和人工验证时优先返回人工验证。已识别的登录跳转返回 `AUTH_EXPIRED`，无法确认目的地的跳转返回 `AUTH_UNVERIFIED`。浏览器保持原页面，验证由账号使用人在 Chrome 中完成。 [Chrome 网络事件](https://chromedevtools.github.io/devtools-protocol/tot/Network/#event-responseReceivedExtraInfo)
-
-## get_wxt_overview
-
-最小请求 `{}`。
-
-读取场景汇总，沿用实时汇总、15 天效果归因和按效果发生时间的末次点击口径。工具按场景返回 `scenes` 对象。每项含 `scene_name` 和下列数字指标。`spend`、`gmv`、`cpc` 单位为元。`clicks`、`impressions`、`cart_count`、`order_count` 为次数。`ctr`、`cvr` 为小数比例，`roi` 为投产比。缺失指标保留兼容值 `0`。汇总优先取 `list` 首行，再取兼容字段 `result` 首行。接口明确返回空结果时，`meta.byScene[场景].empty` 为 `true`。
-
-示例请求 `{"scenes":["onesite"],"startDate":"2026-10-01"}`。
-
-```json
-{
-  "get_wxt_overview":{
-    "meta":{"source":"wxt","storeName":"merchant-1","accountId":"merchant-1",
-      "filters":{"scenes":["onesite"],"startDate":"2026-10-01","endDate":"2026-10-01"},
-      "byScene":{"onesite":{"fetchedAt":"2026-10-02 08:00:00"}},"fetchedAt":"2026-10-02 08:00:00",
-      "toolVersion":"0.2.0","errors":[]},
-    "scenes":{"onesite":{"scene_name":"货品全站推广","spend":12.5,"roi":3.2,"gmv":40,"clicks":10,
-      "impressions":250,"ctr":0.04,"cvr":0.2,"cpc":1.25,"cart_count":2,"order_count":2}}
-  }
-}
-```
-
-## get_wxt_plans
-
-最小请求 `{}`。
-
-读取计划明细，保留原场景、日期和实时归因口径。`statusList` 为可选字符串数组，支持 `start`、`pause`、`terminate` 和 `wait_pay`，省略或传空数组时使用 `['start']`。`itemIds` 为可选商品 ID 字符串数组，在计划页读完后按原始 ID 精确筛选，保留字符串前导零。
-
-`rows` 每项返回 `scene`、`campaign_id`、`campaign_name`、`item_id`、`product`、`plan`、`group` 字符串及与概览同单位的数字指标。`item_id` 取计划的第一个单元素材 ID，平台缺失时为空字符串。计划名派生字段沿用当前项目的命名解析。`meta.byScene` 同时给出平台 `totalCount` 和过滤后 `fetchedCount`，`meta.columns` 描述数据列，`meta.loadSnippet` 保留原加载提示。每页 40 条，读到不足 40 条时停止。平台明确返回成功但没有行列表时按空页处理，并保留前面已读取的计划，即使该页仍报告更大的总数。`totalCount` 取最后一个非空页报告的数值，缺失时为 `0`。空计划返回 `rows: []`。较大输出沿用本地文件保存和截断提示。
-
-示例请求 `{"scenes":["onesite"],"startDate":"2026-10-01","itemIds":["140"]}`。示例中 `columns` 只展示第一列，实际按 `rows` 的所有字段给出列名 `name`、类型 `type` 和中文说明 `desc`。
-
-```json
-{
-  "get_wxt_plans":{
-    "meta":{"source":"wxt","storeName":"merchant-1","accountId":"merchant-1",
-      "filters":{"scenes":["onesite"],"startDate":"2026-10-01","endDate":"2026-10-01","statusList":["start"],"itemIds":["140"]},
-      "byScene":{"onesite":{"totalCount":41,"fetchedCount":1}},
-      "columns":[{"name":"scene","type":"string","desc":"场景标识: onesite/search/display"}],
-      "loadSnippet":"df = pd.DataFrame(json.load(open('保存路径见 [TRUNCATED] 提示'))['rows'])",
-      "fetchedAt":"2026-10-02 08:00:00","toolVersion":"0.2.0","errors":[]},
-    "rows":[{"scene":"onesite","campaign_id":"41","campaign_name":"计划：雨伞 计划组：春季组","item_id":"140",
-      "product":"雨伞","plan":"雨伞_春季组","group":"春季组","spend":8.25,"roi":0,"gmv":0,"clicks":0,
-      "impressions":0,"ctr":0,"cvr":0,"cpc":0,"cart_count":0,"order_count":0}]
-  }
-}
-```
+旧 `get_wxt_overview`、`wxt_compare_scene_summary` 已合入 `wxt_get_scene_summary`；旧 `get_wxt_plans` 合入 `wxt_list_campaign_page`。以下为新契约，旧返回封装不再提供。
 
 ## wxt_get_account
 
@@ -89,60 +32,132 @@
 
 ## wxt_get_scene_summary
 
-最小请求为 `{}`。可传 `scene`、`startDate`、`endDate` 和 `mode`。场景默认为 `onesite`，可选 `search` 或 `display`。日期均省略时查询会话本地今天，只传一个日期时查该日。`mode` 可取 `realtime`（默认，包含实时口径）或 `settled`（请求结算口径）。两个模式均用 15 天归因窗口和 `last_click_by_effect_time` 模型，可按同一账户、场景和日期比较。显式回传的会员、场景、日期或归因必须与请求一致。
+最小请求 `{}`。`scenes` 控制场景，`mode` 为 `realtime`（默认）、`settled` 或 `both`。同一调用固定身份、日期、15 天归因窗口和 `last_click_by_effect_time` 模型。每场景返回对应模式的 `reports`，有数据时为 `results`，无数据为 `empty` 且指标为 `null`，单项指标缺失亦为 `null`。平台真实零值保留。
 
-返回 `account_id`、可空 `member_id`、`scene`、`scene_name`、`start_date`、`end_date`、`mode`、`attribution_window_days`、`attribution_model`、`status` 和 `metrics`。这些字段同时包含在 MCP 结构化结果中。`status` 为 `empty` 时，`metrics` 为 `null`。有平台汇总行时 `status` 为 `results`，各指标为数字或 `null`。缺失或无法解析的指标为 `null`，平台给出的零值为 `0`。金额、次数和比率沿用场景汇总单位。
-
-受控示例请求 `{"scene":"onesite","startDate":"2026-10-01","endDate":"2026-10-02","mode":"settled"}`。
+单个场景/模式权限不足返回该项 `permission_denied`，其他项继续；全部无权限时返回 `PERMISSION_DENIED`。认证、人工验证、身份错配仍结束整次读取。生产实时与结算口径差异需授权对账。
 
 ```json
 {
-  "account_id":"示例店","member_id":"18","scene":"onesite","scene_name":"货品全站推广",
-  "start_date":"2026-10-01","end_date":"2026-10-02","mode":"settled","status":"results",
-  "attribution_window_days":15,"attribution_model":"last_click_by_effect_time",
-  "metrics":{"spend":8,"roi":null,"gmv":null,"clicks":null,"impressions":null,"ctr":0.01,"cvr":null,"cpc":null,"cart_count":null,"order_count":0}
-}
-```
-
-## wxt_compare_scene_summary
-
-最小请求为 `{}`。`scene`、`startDate`、`endDate` 的类型、可选性、范围和缺省值沿用 `wxt_get_scene_summary`，工具自动读取实时与结算口径。两次读取使用同一已核验账户、场景、日期、15 天归因窗口和按效果发生时间的末次点击模型。
-
-共同字段为 `account_id`、可空 `member_id`、`scene`、`scene_name`、`start_date`、`end_date`、`attribution_window_days`、`attribution_model`。`realtime` 和 `settled` 各自返回 `status` 和 `metrics`。明确空汇总的状态为 `empty`，且 `metrics` 为 `null`。单条汇总行至少有一项可读指标时返回 `results`。指标字段和单位沿用单口径场景汇总，单项缺值为 `null`，平台的零值保留。任一请求发生权限、登录或身份变化时，整次调用返回对应错误。响应缺少有效成功标记、汇总行无可读指标、汇总行或列表结构异常、兼容列表互相矛盾，或总数与汇总行数不同，均返回 `PAGE_READ_FAILED`。两种口径的生产差异及结算时效待授权对账。
-
-受控示例请求 `{"scene":"onesite","startDate":"2026-10-01","endDate":"2026-10-02"}`。
-
-```json
-{
-  "account_id":"示例店","member_id":"18","scene":"onesite","scene_name":"货品全站推广",
-  "start_date":"2026-10-01","end_date":"2026-10-02","attribution_window_days":15,
-  "attribution_model":"last_click_by_effect_time",
-  "realtime":{"status":"results","metrics":{"spend":12.5,"roi":null,"gmv":40,"clicks":null,"impressions":null,"ctr":0.04,"cvr":null,"cpc":null,"cart_count":null,"order_count":null}},
-  "settled":{"status":"empty","metrics":null}
+  "wxt_get_scene_summary": {
+    "account_id": "merchant-1",
+    "member_id": "18",
+    "start_date": "2026-10-01",
+    "end_date": "2026-10-02",
+    "attribution_window_days": 15,
+    "attribution_model": "last_click_by_effect_time",
+    "mode": "both",
+    "scenes": [
+      {
+        "scene": "onesite",
+        "scene_name": "货品全站推广",
+        "reports": [
+          {
+            "mode": "realtime",
+            "status": "results",
+            "metrics": {
+              "spend": 12.5,
+              "roi": null,
+              "gmv": 40,
+              "clicks": null,
+              "impressions": null,
+              "ctr": 0.04,
+              "cvr": null,
+              "cpc": null,
+              "cart_count": null,
+              "order_count": 0
+            }
+          },
+          {
+            "mode": "settled",
+            "status": "empty",
+            "metrics": null
+          }
+        ]
+      }
+    ]
+  }
 }
 ```
 
 ## wxt_list_campaign_page
 
-最小输入为 `{}`。可选 `startDate`、`endDate`，日期与场景汇总工具同样以会话本地日历为准。当天单日查询实时，其他日期查询结算。`statusList` 省略时使用 `['start']`，传空数组时查询全部状态。`scene` 为单个场景枚举，默认 `onesite`。`offset` 为非负整数，默认 `0`。工具一次读取最多 40 条计划。续页将 `next_offset` 传为 `offset`，同时使用上一页的 `scene`、`start_date`、`end_date`、`mode` 和 `account_id` 与 `member_id`，分别填入 `scene`、`startDate`、`endDate`、`expected_mode` 和 `expected_identity`，沿用原 `statusList`。分页内容与平台总数矛盾时返回 `PAGE_READ_FAILED`。
+最小请求 `{}`。接受 `scenes`、`startDate`、`endDate`、`statusList`、`item_ids`、`offsets`、`max_pages`、`expected_identity` 和 `expected_mode`。当天单日查询实时，其余日期查询结算。状态省略时使用 `['start']`，空数组查询全部；`item_ids` 为最多 100 个非空字符串，读取后按商品 ID 精确筛选。
 
-返回 `account_id`、可空的 `member_id`、`scene`、`start_date`、`end_date`、`mode`、`attribution_window_days`、`attribution_model`、`statuses`、`offset`、可空数字 `total_count`、可空数字 `next_offset` 及 `rows`。行保留计划明细字段，另含可空平台整数状态 `online_status`、`adgroups` 和可空的十项 `metrics`。指标取起止日期、口径和归因相符的唯一报表行，缺失的单项指标为 `null`，旧的扁平字段沿用兼容零值。单元 `id`、`name`、`material_id`、`material_name` 为字符串或 `null`。缺少单元时为 `[]`，缺少平台总数时 `total_count` 为 `null`。明确末页或空页返回 `next_offset: null`。启用截断保存时，各页写入各自的本地文件。
+每场景每页最多 40 个计划，`max_pages` 为每场景读取上限，1–10，默认 1。返回按场景的 `groups` 和 `next_offsets`。续页把完整 `next_offsets` 传入 `offsets`，固定原 `scenes`、日期、状态、商品筛选，同时传入上次身份和模式。`null` 表示该场景已读完，续页不重读；数字偏移来自未筛选的平台页，因此过滤后空行不表示没有下页。
 
-示例为同一业务范围续查第 2 页。空结果的 `rows` 为 `[]`。
+每组回显平台 `total_count`、实际 `pages_read`、`next_offset` 和 `rows`；权限不足保留已读行并给 `partial` 或 `permission_denied`、对应错误码及失败页偏移。认证或身份变更结束调用。`metrics` 保留可空指标；扁平数字字段沿用兼容零值。计划单元、名称与标识保留。各组读取完成后无后续页可不再调用；全部传 `null` 不产生业务查询结果。
 
 ```json
 {
-  "wxt_list_campaign_page":{
-    "account_id":"merchant-1","member_id":"18","scene":"onesite",
-    "start_date":"2026-10-01","end_date":"2026-10-01","mode":"settled","attribution_window_days":15,
-    "attribution_model":"last_click_by_effect_time",
-    "statuses":["start"],"offset":40,"total_count":41,"next_offset":null,
-    "rows":[{"scene":"onesite","campaign_id":"41","campaign_name":"计划：雨伞 计划组：春季组","item_id":"140",
-      "product":"雨伞","plan":"雨伞_春季组","group":"春季组","spend":8.25,"roi":0,"gmv":0,"clicks":0,
-      "impressions":0,"ctr":0,"cvr":0,"cpc":0,"cart_count":0,"order_count":0,"online_status":1,
-      "metrics":{"spend":8.25,"roi":null,"gmv":null,"clicks":null,"impressions":null,"ctr":null,"cvr":null,
-        "cpc":null,"cart_count":null,"order_count":null},
-      "adgroups":[{"id":"901","name":"推广单元甲","material_id":"140","material_name":null}]}]
+  "wxt_list_campaign_page": {
+    "account_id": "merchant-1",
+    "member_id": "18",
+    "start_date": "2026-10-01",
+    "end_date": "2026-10-01",
+    "mode": "settled",
+    "attribution_window_days": 15,
+    "attribution_model": "last_click_by_effect_time",
+    "statuses": [
+      "start"
+    ],
+    "item_ids": [
+      "140"
+    ],
+    "groups": [
+      {
+        "scene": "onesite",
+        "total_count": 41,
+        "pages_read": 1,
+        "next_offset": null,
+        "rows": [
+          {
+            "scene": "onesite",
+            "campaign_id": "41",
+            "campaign_name": "计划：雨伞 计划组：春季组",
+            "item_id": "140",
+            "product": "雨伞",
+            "plan": "雨伞_春季组",
+            "group": "春季组",
+            "spend": 8.25,
+            "roi": 0,
+            "gmv": 0,
+            "clicks": 0,
+            "impressions": 0,
+            "ctr": 0,
+            "cvr": 0,
+            "cpc": 0,
+            "cart_count": 0,
+            "order_count": 0,
+            "online_status": 1,
+            "metrics": {
+              "spend": 8.25,
+              "roi": null,
+              "gmv": null,
+              "clicks": null,
+              "impressions": null,
+              "ctr": null,
+              "cvr": null,
+              "cpc": null,
+              "cart_count": null,
+              "order_count": null
+            },
+            "adgroups": [
+              {
+                "id": "901",
+                "name": "推广单元甲",
+                "material_id": "140",
+                "material_name": null
+              }
+            ]
+          }
+        ],
+        "status": "results",
+        "code": null
+      }
+    ],
+    "next_offsets": {
+      "onesite": null
+    }
   }
 }
 ```

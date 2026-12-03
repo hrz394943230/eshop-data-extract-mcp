@@ -1,7 +1,9 @@
+import { readStarNativeReport, starNativeInputs, starNativeResult, type StarNativeArgs, type StarNativeKind } from '../cdp/taobao-star-native.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CdpPageError } from '../cdp/page-errors.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
+import { starPortraitCookieUrls } from '../cdp/taobao-star-crowd-portrait.js';
 import { sanitizeStarContentLink } from '../cdp/taobao-star-content-links.js';
 import { isTaobaoStarOrderList, readTaobaoStarOrders, taobaoStarIdPattern,
   taobaoStarPageSizes, taobaoStarRoleTypes } from '../cdp/taobao-star.js';
@@ -81,6 +83,39 @@ function amountFen(value: string | null): number | null {
 }
 
 export function registerTaobaoStarTools(server: McpServer): void {
+  const reports = [
+    ['content_links', 'taobao_star_list_order_content_links', '按订单 ID 和页码读取内容挂链、达人 PID 和关联商品。'],
+    ['feed_products', 'taobao_star_list_order_feed_products', '按订单 ID、任务状态和页码读取投流产品及预算。'],
+    ['search_words', 'taobao_star_list_order_search_words', '按订单 ID 和可选内容 ID 读取搜索词及权重。'],
+    ['effect', 'taobao_star_get_order_effect', '按订单 ID、日期和投放类型读取同口径效果汇总与趋势。'],
+    ['effect_details', 'taobao_star_list_order_effect_details', '按订单 ID、日期、分组和分页读取效果明细。'],
+    ['talents', 'taobao_star_list_order_talents', '按订单 ID、任务状态和分页读取达人任务费用及同订单费用汇总。'],
+    ['creator_info', 'taobao_star_list_order_creator_info', '按订单 ID 和分页读取达人作品交付信息。'],
+    ['conversion', 'taobao_star_get_order_conversion', '按订单 ID、内容范围和人群编码读取转化人群指标。'],
+    ['goods_conversion', 'taobao_star_get_order_goods_conversion', '按订单 ID、日期和日明细或汇总口径读取任务商品转化及趋势。'],
+    ['shop_top_items', 'taobao_star_list_order_shop_top_items', '按订单 ID 和日期读取订单分析中的全店 TOP50 商品；范围为全店。'],
+    ['crowd_funnel', 'taobao_star_get_order_crowd_funnel', '按订单 ID、明确筛选和可选维度下钻读取转化漏斗。'],
+    ['crowd_search', 'taobao_star_get_order_crowd_search', '按订单 ID、明确筛选和可选维度下钻读取人群搜索词统计。'],
+    ['crowd_portrait', 'taobao_star_get_order_crowd_portrait', '按订单 ID、人群名称、标签、时间范围读取画像，可比较同口径人群。'],
+    ['top_items', 'taobao_star_list_order_top_items', '按订单 ID 读取平台归因的成交 TOP 商品。'],
+  ] as const;
+  for (const [kind, name, description] of reports) {
+    server.registerTool(name, { description, inputSchema: starNativeInputs[kind],
+      outputSchema: starNativeResult.extend({ platform: z.literal(platform), account_id: id, asset_member_id: id }),
+      annotations: { readOnlyHint: true },
+    }, (args: StarNativeArgs) => pageToolResponse(() => withRegisteredMerchantSession(platform, undefined, async (page, _tab, identity, stored) => {
+      if (!identity.businessId) throw new CdpPageError('AUTH_UNVERIFIED');
+      const gatewayCookies = kind === 'crowd_portrait' ? await page.readCookies(starPortraitCookieUrls, true) : [];
+      const sanitizer = createReportSanitizer([...stored.redactionCookies, ...gatewayCookies]);
+      if (JSON.stringify(sanitizer.json(args)) !== JSON.stringify(args)) throw new CdpPageError('REPORT_FILTER_INVALID');
+      const report = await readStarNativeReport(page, identity, kind as StarNativeKind, args);
+      const afterGatewayCookies = kind === 'crowd_portrait' ? await page.readCookies(starPortraitCookieUrls, true) : [];
+      const outputSanitizer = createReportSanitizer([...stored.redactionCookies, ...gatewayCookies, ...afterGatewayCookies]);
+      return { platform, account_id: identity.accountId, asset_member_id: identity.businessId,
+        ...starNativeResult.parse(outputSanitizer.json(report)) };
+    }, isTaobaoStarOrderList)));
+  }
+
   server.registerTool('taobao_star_list_orders', {
     description: '通过淘宝星河订单接口按页码、订单名称或编号和订单状态查询已登记资产账号的订单。',
     inputSchema: input, outputSchema: output, annotations: { readOnlyHint: true },

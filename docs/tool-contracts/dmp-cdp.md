@@ -742,8 +742,6 @@ SPU 页面在流入和加深方向展示渠道，在流入和流出方向展示�
 | --- | --- | --- |
 | `dmp_boom_list_shop_categories` | `{}` | 一级、二级、叶子类目的树形业务数据。 |
 | `dmp_boom_list_shop_items` | `{}`。可选类目 `cate1_id`、`cate2_id`、`leaf_cate_id`，以及 `keyword`、`life_stage_codes`、`page`、`page_size`、`sort`、`order`、`begin_date`、`end_date`。 | `list` 与 `pager`。省略截止日时取所选店铺最新可用数据日期，平台未提供日期时沿用昨天回退。 |
-| `dmp_boom_get_item_info` | `{"item_id":"123"}`，明确商品 ID。 | 已有核心字段，包括 `id`、`name`、`cateId`、`lifeStageCode`、`reservePrice` 和近 30 日指标，以及有值的扩展字段。 |
-| `dmp_boom_get_item_labels` | `{"item_id":"123"}` | `labelList`，含标签类别、分数与推广建议。 |
 | `dmp_boom_get_latest_date` | `{}`，可传 `scene_code`。 | 数据截止日 `latestDate` 及平台提供的相关字段。 |
 | `dmp_boom_list_success_items` | `{"item_id":"123"}`，可传数值 `max_count`、`cate_id`。 | 同类成功品和分页信息，包括平台提供的商品、店铺、价格。 |
 | `dmp_boom_compare_key_metrics` | 四个对比共有请求。 | `my` 和 `comp`，按指标名映射到数值或原始脱敏文本。 |
@@ -759,51 +757,299 @@ SPU 页面在流入和加深方向展示渠道，在流入和流出方向展示�
 | `dmp_insight_get_asset_overview` | `benchmark_id`、`end_date` | 平台资产概览卡片载荷。 |
 | `dmp_insight_get_grow_diagnose` | `benchmark_id` | 平台成长路径与诊断文案。 |
 | `dmp_insight_get_strategy_diagnose` | `deliver_ids`（数值数组，默认 `[163]`）、`module_id`（字符串，默认 `"20"`） | 原有策略分组及投放建议的业务字段。 |
-| `dmp_insight_get_asset_flow_analysis` | `benchmark_id`、`start_date`、`end_date`、`period` | `competeDiagnose`、`flowOverview`、`benchmarkFlowOverview`，本品和标杆各自的 `inflowTransferChannel`、`deepenTransferChannel`、`outflowTransferChannel`，以及 `channelContribution`、`peerInflow`、`peerOutflow`。兼容别名 `transferChannel`、`benchmarkTransferChannel` 指向流入渠道。 |
+| `dmp_insight_get_asset_flow_analysis` | `benchmark_id`、`end_date`、`period`、`sections`、`direction` | 默认仅查询 `overview`（本品/标杆）；可选 `diagnosis` 和指定方向 `channels`。不再捆绑同行分页与渠道贡献，也不返回重复别名。 |
 | `dmp_insight_get_context` | `benchmark_id`、`end_date` | `endDate`、`benchmarkId`、`itemInfo`、`benchmarkList`、`assetOverview`。标杆选择与 `benchmarkList` 共用同一次目录返回。 |
-| `dmp_insight_get_item_info` | — | 平台单品信息卡片载荷。 |
+| `dmp_insight_get_item_info` | — | 核验后的身份、`item_id`、完整 `product` 信息卡及归一化 `new_product` 新品字段；缺失新品字段为 `null`。 |
 | `dmp_insight_get_labels` | — | 平台商品标签与策略洞察载荷。 |
-| `dmp_insight_get_traffic_analysis` | 通用报表选项 | `indicators`、`trend`、`channel`。渠道周期默认一天。 |
-| `dmp_insight_get_channel_analysis` | 通用报表选项 | `distribution`、`distributionAd`、`distributionBrandAd`、`memberValueDiff`。 |
-| `dmp_insight_get_crowd_analysis` | 通用报表选项，保留旧版数值 `benchmark_id` 参数 | `portraitLatestDay`、`featureLatestDay`、`portraitChannels`、`compareChannels`、`crowd`、`coverage`、`feature`。取数由各子报表的人群口径确定。个别子请求失败时返回含 `error` 的子项，会话异常会结束整次读取。 |
-| `dmp_insight_get_keyword_analysis` | 通用报表选项、`scene_id` | `dateRange`、`deliveredKeywords`、`undeliveredKeywords`、`deliveredItems`、`overview`。关键词列表默认第一页，每页五条。 |
+| `dmp_insight_get_traffic_analysis` | `benchmark_id`、`period` | `indicators`、`trend`、`channel`；`period` 仅作用于渠道，默认一天。趋势使用平台固定窗口。 |
+| `dmp_insight_get_crowd_analysis` | `period` | 人群画像、覆盖及特征；组合入口默认统一 30 天；分别查询时，独立画像/特征入口仍各有自己的默认周期。仅业务子项权限失败可保留其他项，会话异常结束整次读取。 |
+| `dmp_insight_get_keyword_analysis` | `benchmark_id`、`page`、`page_size` | `dateRange`、`deliveredKeywords`、`undeliveredKeywords`、`overview`。两个关键词列表共用页码，默认第一页、每页五条；不含商品列表。 |
 
-通用报表 schema 接受 `benchmark_id`、`start_date`、`end_date`、`period`、`page`、`page_size`。各子报表依据自身查询口径使用对应字段。已知生效参数以现有查询实现为准，组合结果没有统一的分页或起止日期语义。 [单品洞察查询实现](../../src/dmp/api/insight-raw.ts)
+各工具仅接受实际生效的筛选字段。日期、分页与标杆参数按上表分别定义，无效参数会被拒绝。
 
-显式指定商品时，信息卡中提供的商品标识必须与请求相符。`dmp_insight_get_context` 先核验信息卡的商品 ID，再读取日期、标杆和资产数据，统一使用移除前导零的商品编号。卡片缺少可核验商品编号时，返回 `PAGE_READ_FAILED`。`dmp_boom_get_item_info` 必须提供商品 ID，不再读取页面当前商品。
+显式指定商品时，信息卡中提供的商品标识必须与请求相符。`dmp_insight_get_context` 先核验信息卡的商品 ID，再读取日期、标杆和资产数据，统一使用移除前导零的商品编号。卡片缺少可核验商品编号时，返回 `PAGE_READ_FAILED`。`dmp_insight_get_item_info` 必须提供商品 ID，不读取页面当前商品。
 
 既有调用的 MCP 文本业务结果示例。商品卡和报表行只展示典型字段，平台新增的业务字段随原载荷返回。
 
 ```json
 {
-  "dmp_boom_list_shop_categories":[{"cate1Id":32,"cate1Name":"一级终止类目"}],
-  "dmp_boom_list_shop_items":{"list":[{"id":123,"name":"示例商品"}],"pager":{"total":1,"page":2}},
-  "dmp_boom_get_item_info":{"id":123,"name":"示例商品","cateId":19},
-  "dmp_boom_get_item_labels":{"labelList":[{"id":5,"name":"投放洞察","score":0}]},
-  "dmp_boom_get_latest_date":{"latestDate":"2026-10-02"},
-  "dmp_boom_list_success_items":{"list":[{"itemId":900,"itemTitle":"同行商品"}],"pager":{"total":1,"currentPage":1}},
-  "dmp_boom_compare_key_metrics":{"my":{"ipv":123},"comp":{"ipv":"100-200"}},
-  "dmp_boom_compare_promo_scene":{"colNames":["impressions"],"rowNames":["关键字渠道"],"data":[{"_row":"关键字渠道","impressions":123,"impressions_comp":"100-200"}],"stat_days":2},
-  "dmp_boom_compare_crowd":{"colNames":["crowd_size"],"rowNames":["宝贝老客"],"data":[{"_row":"宝贝老客","crowd_size":0,"crowd_size_comp":"<10"}]},
-  "dmp_boom_get_promo_scene_detail":{"colNames":["impressions"],"rowNames":["关键字渠道"],"data":[{"_row":"关键字渠道","impressions":123}]},
-  "dmp_insight_get_benchmark_list":{"list":[{"benchmarkId":"45"}]},
-  "dmp_insight_get_asset_overview":{"list":[{"laminationKey":"A1","laminationName":"认知","uv":0}]},
-  "dmp_insight_get_grow_diagnose":{"tips":"成长路径建议"},
-  "dmp_insight_get_strategy_diagnose":{"result":[{"deliverId":163,"moduleId":20,"strategyCenterId":12}]},
-  "dmp_insight_get_context":{"endDate":"2026-10-02","benchmarkId":45,"itemInfo":{"id":123,"name":"示例商品"},"benchmarkList":{"list":[{"benchmarkId":"45"}]},"assetOverview":{"list":[{"laminationKey":"A1","laminationName":"认知","uv":0}]}},
-  "dmp_insight_get_item_info":{"id":123,"name":"示例商品","cateId":19},
-  "dmp_insight_get_labels":{"labelList":[{"id":5,"name":"投放洞察","score":0}]},
-  "dmp_insight_get_traffic_analysis":{"indicators":[{"key":"uv","name":"访客数","valueType":0}],"trend":{"list":[{"date":"2026-10-01","uv":25}]},"channel":[{"channelName":"商品详情","indicators":[{"name":"访客数","value":"100-200"}]}]},
-  "dmp_insight_get_channel_analysis":{"distribution":{"list":[{"channelName":"示例渠道"}]},"distributionAd":{"list":[{"channelName":"示例渠道"}]},"distributionBrandAd":{"list":[{"channelName":"示例渠道"}]},"memberValueDiff":[{"product":"搜索推广","cost":"28.00","click":0}]},
-  "dmp_insight_get_crowd_analysis":{"portraitLatestDay":{"latestDate":"2026-10-02"},"featureLatestDay":{"latestDate":"2026-10-01"},"portraitChannels":{"list":[]},"compareChannels":{"list":[]},"crowd":{"list":[{"name":"商品详情浏览人群"}]},"coverage":{"error":"当前账号没有读取此报表的权限","code":"PERMISSION_DENIED"},"feature":{"list":[]}},
-  "dmp_insight_get_keyword_analysis":{"dateRange":{"minDate":"2026-09-28","maxDate":"2026-10-02"},"deliveredKeywords":{"list":[{"name":"帆布包","ctr":0}],"pager":{"total":11}},"undeliveredKeywords":{"list":[]},"deliveredItems":{"list":[]},"overview":{"wordCnt":0,"charge":"23.50","chargeComparisonCode":2}},
-  "dmp_insight_get_asset_flow_analysis":{
-    "competeDiagnose":{"list":[{"name":"流入","desc":"诊断示例"}]},"flowOverview":{"list":[{"statusName":"流入"}]},"benchmarkFlowOverview":{"list":[{"statusName":"流入"}]},
-    "inflowTransferChannel":{"list":[{"channelName":"商品详情","value":"100-200"}]},"benchmarkInflowTransferChannel":{"list":[{"channelName":"商品详情","value":"100-200"}]},
-    "deepenTransferChannel":{"list":[]},"benchmarkDeepenTransferChannel":{"list":[]},"outflowTransferChannel":{"list":[]},"benchmarkOutflowTransferChannel":{"list":[]},
-    "transferChannel":{"list":[{"channelName":"商品详情","value":"100-200"}]},"benchmarkTransferChannel":{"list":[{"channelName":"商品详情","value":"100-200"}]},
-    "channelContribution":{"TABLE":{"columns":[{"cells":[{"field":{"id":6911,"name":"浏览量"}}]}],"rows":[{"cells":[{"value":"关键字渠道"}]}],"values":[[{"value":123,"c_value":"100-200"}]]}},
-    "peerInflow":{"list":[]},"peerOutflow":{"list":[]}
+  "dmp_boom_list_shop_categories": [
+    {
+      "cate1Id": 32,
+      "cate1Name": "一级终止类目"
+    }
+  ],
+  "dmp_boom_list_shop_items": {
+    "list": [
+      {
+        "id": 123,
+        "name": "示例商品"
+      }
+    ],
+    "pager": {
+      "total": 1,
+      "page": 2
+    }
+  },
+  "dmp_boom_get_latest_date": {
+    "latestDate": "2026-10-02"
+  },
+  "dmp_boom_list_success_items": {
+    "list": [
+      {
+        "itemId": 900,
+        "itemTitle": "同行商品"
+      }
+    ],
+    "pager": {
+      "total": 1,
+      "currentPage": 1
+    }
+  },
+  "dmp_boom_compare_key_metrics": {
+    "my": {
+      "ipv": 123
+    },
+    "comp": {
+      "ipv": "100-200"
+    }
+  },
+  "dmp_boom_compare_promo_scene": {
+    "colNames": [
+      "impressions"
+    ],
+    "rowNames": [
+      "关键字渠道"
+    ],
+    "data": [
+      {
+        "_row": "关键字渠道",
+        "impressions": 123,
+        "impressions_comp": "100-200"
+      }
+    ],
+    "stat_days": 2
+  },
+  "dmp_boom_compare_crowd": {
+    "colNames": [
+      "crowd_size"
+    ],
+    "rowNames": [
+      "宝贝老客"
+    ],
+    "data": [
+      {
+        "_row": "宝贝老客",
+        "crowd_size": 0,
+        "crowd_size_comp": "<10"
+      }
+    ]
+  },
+  "dmp_boom_get_promo_scene_detail": {
+    "colNames": [
+      "impressions"
+    ],
+    "rowNames": [
+      "关键字渠道"
+    ],
+    "data": [
+      {
+        "_row": "关键字渠道",
+        "impressions": 123
+      }
+    ]
+  },
+  "dmp_insight_get_benchmark_list": {
+    "list": [
+      {
+        "benchmarkId": "45"
+      }
+    ]
+  },
+  "dmp_insight_get_asset_overview": {
+    "list": [
+      {
+        "laminationKey": "A1",
+        "laminationName": "认知",
+        "uv": 0
+      }
+    ]
+  },
+  "dmp_insight_get_grow_diagnose": {
+    "tips": "成长路径建议"
+  },
+  "dmp_insight_get_strategy_diagnose": {
+    "result": [
+      {
+        "deliverId": 163,
+        "moduleId": 20,
+        "strategyCenterId": 12
+      }
+    ]
+  },
+  "dmp_insight_get_context": {
+    "endDate": "2026-10-02",
+    "benchmarkId": 45,
+    "itemInfo": {
+      "id": 123,
+      "name": "示例商品"
+    },
+    "benchmarkList": {
+      "list": [
+        {
+          "benchmarkId": "45"
+        }
+      ]
+    },
+    "assetOverview": {
+      "list": [
+        {
+          "laminationKey": "A1",
+          "laminationName": "认知",
+          "uv": 0
+        }
+      ]
+    }
+  },
+  "dmp_insight_get_item_info": {
+    "account_id": "merchant",
+    "store_id": "18",
+    "item_id": "123",
+    "product": {
+      "id": 123,
+      "name": "示例商品",
+      "cateId": 19
+    },
+    "new_product": {
+      "item_name": "示例商品",
+      "is_new": null,
+      "is_brand_new": null,
+      "new_item_label": null,
+      "online_days": null,
+      "stage_days": null,
+      "life_stage_code": null,
+      "life_stage": null,
+      "potential_level": null,
+      "support_rights": null
+    }
+  },
+  "dmp_insight_get_labels": {
+    "labelList": [
+      {
+        "id": 5,
+        "name": "投放洞察",
+        "score": 0
+      }
+    ]
+  },
+  "dmp_insight_get_traffic_analysis": {
+    "indicators": [
+      {
+        "key": "uv",
+        "name": "访客数",
+        "valueType": 0
+      }
+    ],
+    "trend": {
+      "list": [
+        {
+          "date": "2026-10-01",
+          "uv": 25
+        }
+      ]
+    },
+    "channel": [
+      {
+        "channelName": "商品详情",
+        "indicators": [
+          {
+            "name": "访客数",
+            "value": "100-200"
+          }
+        ]
+      }
+    ]
+  },
+  "dmp_insight_get_crowd_analysis": {
+    "portraitLatestDay": {
+      "latestDate": "2026-10-02"
+    },
+    "featureLatestDay": {
+      "latestDate": "2026-10-01"
+    },
+    "portraitChannels": {
+      "list": []
+    },
+    "compareChannels": {
+      "list": []
+    },
+    "crowd": {
+      "list": [
+        {
+          "name": "商品详情浏览人群"
+        }
+      ]
+    },
+    "coverage": {
+      "error": "当前账号没有读取此报表的权限",
+      "code": "PERMISSION_DENIED"
+    },
+    "feature": {
+      "list": []
+    }
+  },
+  "dmp_insight_get_keyword_analysis": {
+    "dateRange": {
+      "minDate": "2026-09-28",
+      "maxDate": "2026-10-02"
+    },
+    "deliveredKeywords": {
+      "list": [
+        {
+          "name": "帆布包",
+          "ctr": 0
+        }
+      ],
+      "pager": {
+        "total": 11
+      }
+    },
+    "undeliveredKeywords": {
+      "list": []
+    },
+    "overview": {
+      "wordCnt": 0,
+      "charge": "23.50",
+      "chargeComparisonCode": 2
+    }
+  },
+  "dmp_insight_get_asset_flow_analysis": {
+    "item_id": "123",
+    "benchmark_id": 45,
+    "end_date": "2026-10-02",
+    "period": 30,
+    "sections": [
+      "overview"
+    ],
+    "direction": "inflow",
+    "overview": {
+      "item": {
+        "list": [
+          {
+            "statusName": "流入",
+            "inflowUv": 10
+          }
+        ]
+      },
+      "benchmark": {
+        "list": [
+          {
+            "statusName": "流入",
+            "inflowUv": 20
+          }
+        ]
+      }
+    }
   }
 }
 ```
@@ -893,42 +1139,16 @@ SPU 页面在流入和加深方向展示渠道，在流入和流出方向展示�
 
 平台给本品返回空列表、给标杆返回 `null` 时，两侧分别返回 `empty` 和 `unavailable`，各自的 `rows` 为 `[]`、`skipped_rows` 为 `0`。
 
-## dmp_insight_get_new_product_profile
-
-最小请求 `{"item_id":"123"}`。`item_id` 为 1 至 32 位正十进制数字字符串，可以带前导零。省略时由统一会话选择可用标签。工具用店铺会话读取商品信息卡一次，使用去除前导零后的商品 ID。原始响应至少提供 `id` 或 `itemId` 之一，所有出现的 ID 均需有效且与请求一致。脱敏后仍须能核对商品。两个标识都缺失，或任一已返回标识为空、与请求冲突或超出数字安全范围时，返回 `PAGE_READ_FAILED`。
-
-| 出参 | 类型及来源 |
-| --- | --- |
-| `account_id`、`store_id`、`item_id` | 字符串。经核验的标签、账号、店铺和规范化商品 ID。 |
-| `item_name`、`life_stage` | 字符串或 `null`，分别取自平台 `name`、`lifeStage`。 |
-| `is_new`、`is_brand_new` | 布尔值或 `null`，分别取自 `isNew`、`isBrandNew`。原始布尔值与数字 `0`、`1` 可识别，其他值返回 `null`。 |
-| `new_item_label`、`life_stage_code` | 非负安全整数或 `null`，分别保留 `newItemLabel`、`lifeStageCode` 原始码值。 |
-| `online_days`、`stage_days` | 非负安全整数或 `null`，单位为天。分别取自 `onlineDays`、`curStageDays`。 |
-| `potential_level` | 字符串或 `null`，取自 `extension.newProductPotentialLevel`。 |
-| `support_rights` | 字符串数组或 `null`，取自 `extension.newProductSupportRights`。明确空数组返回 `[]`，字段缺失或无法读取完整列表时返回 `null`。可读列表保留平台顺序。 |
-
-普通字段缺失时返回 `null`，数字 `0` 和布尔值 `false` 单独保留。店铺无法核验或变更时沿用统一会话错误。新品标记口径、潜力等级含义及扶持权益的适用条件仍需授权对账。
-
-受控响应示例
-
-```json
-{
-  "account_id":"示例店","store_id":"18","item_id":"123","item_name":"示例新品",
-  "is_new":true,"is_brand_new":false,"new_item_label":2,"online_days":0,"stage_days":0,
-  "life_stage_code":2,"life_stage":"新品","potential_level":"高潜","support_rights":["新品曝光"]
-}
-```
-
 ## 独立读取渠道、关键词和人群明细
 
-以下工具均取数于选定的达摩盘标签。必填 `item_id` 为 1 至 32 位数字字符串。出参包含实际的 `account_id`、`store_id`、`item_id`，均为字符串。已有店铺登记时，当前店铺与登记不同或当前店铺标识缺失会返回 `IDENTITY_MISMATCH`；尚无店铺登记且无法从页面核验时返回 `AUTH_UNVERIFIED`。业务结果放在 `report`，保留达摩盘的 JSON 结构、单位、区间、缺值和空列表。
+以下工具均取数于已登记的达摩盘商家会话。必填 `item_id` 为 1 至 32 位数字字符串。出参包含实际的 `account_id`、`store_id`、`item_id`，均为字符串。已有店铺登记时，当前店铺与登记不同或当前店铺标识缺失会返回 `IDENTITY_MISMATCH`；尚无店铺登记且无法从页面核验时返回 `AUTH_UNVERIFIED`。业务结果放在 `report`，保留达摩盘的 JSON 结构、单位、区间、缺值和空列表。
 
 | 工具 | 最小请求 | 可选参数与实际查询范围 |
 | --- | --- | --- |
 | `dmp_insight_get_asset_transfer_channels` | `{"item_id":"123","direction":"inflow"}` | `direction` 为 `inflow`（流入）、`deepen`（加深）或 `outflow`（流出）。`scope` 为 `item`（本品）或 `benchmark`（标杆），有 `benchmark_id` 时默认标杆，其余默认本品。本品返回 `benchmark_id: null`。可传 `end_date`、`period`（正整数天，默认 30）。`report.list` 每行含渠道名称 `channelName` 和可选原始指标 `value`。 |
 | `dmp_insight_get_channel_distribution` | `{"item_id":"123"}` | `channel` 可取 `all`、`advertising`、`brand_advertising`，默认 `all`。可传 `benchmark_id` 和 `end_date`。`report.list` 每行含 `channelName`，可含 `channelId`、本品人数 `uv` 和标杆人数 `benchmarkUv`。 |
 | `dmp_insight_get_member_value_difference` | `{"item_id":"123"}` | 可传 `start_date`、`end_date`。未传起始日时按截止日和 `period` 倒推，默认 30 天并计入截止日。返回 `effective_days: 1` 和 `attribution_model_id: 1`，以及按推广渠道 `product` 排列的 `report.list`。 |
-| `dmp_insight_get_keyword_report_page` | `{"item_id":"123","kind":"delivered_keywords"}` | `kind` 可取 `delivered_keywords`（已投放词）、`undelivered_keywords`（未投放词）、`delivered_items`（已投放商品）。`page` 从 1 开始，`page_size` 接受 1 至 100，默认 5。返回所选 `kind`、`page`、`page_size`、`date_range` 和报表的 `list`、`pager.total`。 |
+| `dmp_insight_get_keyword_report_page` | `{"item_id":"123","kind":"delivered_keywords"}` | `kind` 可取 `delivered_keywords`（已投放词）、`undelivered_keywords`（未投放词）。`page` 从 1 开始，`page_size` 接受 1 至 100，默认 5。返回所选 `kind`、`page`、`page_size`、`date_range` 和报表的 `list`、`pager.total`。 |
 | `dmp_insight_get_audience_report` | `{"item_id":"123","view":"detail_view"}` | `view` 取 `detail_view`（全部渠道的商详浏览画像）或 `features`（商品人群特征）。`period` 默认为 1 或 30 天。商详浏览要求可精确表示为 JSON 整数的商品 ID。人群特征支持字符串 ID。返回 `view`、`period` 和平台报告日 `date.latestDate`。 |
 
 明确传入的日期采用公历 `YYYY-MM-DD`。含 `end_date` 的结果同时标明 `end_date_source` 为 `requested`（请求指定）、`platform`（平台有效日期）或 `fallback`（平台成功响应中无有效日期时使用昨日 UTC 日期）。鉴权、权限和请求错误照常返回。 [单品洞察标杆选择](#单品洞察标杆选择)
@@ -985,7 +1205,6 @@ SPU 页面在流入和加深方向展示渠道，在流入和流出方向展示�
 | 工具 | 可选入参和输出范围 |
 | --- | --- |
 | `dmp_insight_get_traffic_indicators` | 使用固定 `channel_mode: 1`，返回指标目录 `metrics` 和跳过数量 `skipped_metrics`。每项含字符串 `key`、`name`，以及可为空的 `display_format`（`number`、`decimal`、`rate`）。缺少名称或键、重复键和保留键 `date` 不列入目录。 |
-| `dmp_insight_get_traffic_trend` | 使用相同指标目录和流量口径。`points` 每项有平台日期 `date` 和按目录键组织的 `values`。缺失的键省略，原值无效或明确为空时返回 `null`。`skipped_points` 为日期无效的行数。`status` 为 `results`（有业务值）、`empty`（明确空列表）或 `unavailable`（缺失或无可用值）。 |
 | `dmp_insight_get_traffic_channels` | 可传 `benchmark_id` 和正整数 `period`（天，默认 1）。输出 `benchmark_id`、`period` 和 `channel_type: 2`。`report.list` 每项含 `channelName` 和 `indicators`。指标保留 `name`、`value`、`valueType`、`growthRate` 和类目均值对比文本 `leafCateAvgComparison` 及其状态码 `leafCateAvgComparisonCode`。 |
 | `dmp_insight_get_keyword_overview` | 可传 `benchmark_id`。`report` 提供在投关键词数 `wordCnt`、推广消耗 `charge`、展现次数 `pv`、点击次数 `click`、平均点击消耗 `ppc`、成交金额 `alipayAmt` 和投入产出比 `roi`，附平台提供的同一指标 `ComparisonCode` 后缀字段。码 1 表示同行对比偏高，码 2 表示偏低。 |
 
@@ -995,10 +1214,54 @@ SPU 页面在流入和加深方向展示渠道，在流入和流出方向展示�
 
 ```json
 {
-  "dmp_insight_get_traffic_indicators":{"account_id":"merchant","store_id":"18","item_id":"123","channel_mode":1,"metrics":[{"key":"uv","name":"访客数","display_format":"number"}],"skipped_metrics":0},
-  "dmp_insight_get_traffic_trend":{"account_id":"merchant","store_id":"18","item_id":"123","channel_mode":1,"metrics":[{"key":"uv","name":"访客数","display_format":"number"}],"skipped_metrics":0,"status":"results","skipped_points":0,"points":[{"date":"2026-10-01","values":{"uv":25}},{"date":"2026-10-02","values":{"uv":null}}]},
-  "dmp_insight_get_traffic_channels":{"account_id":"merchant","store_id":"18","item_id":"123","benchmark_id":45,"period":1,"channel_type":2,"report":{"list":[{"channelName":"商品详情","indicators":[{"name":"访客数","value":"100-200","valueType":0,"growthRate":0}]}]}},
-  "dmp_insight_get_keyword_overview":{"account_id":"merchant","store_id":"18","item_id":"123","benchmark_id":45,"report":{"wordCnt":0,"charge":"23.50","chargeComparisonCode":2}}
+  "dmp_insight_get_traffic_indicators": {
+    "account_id": "merchant",
+    "store_id": "18",
+    "item_id": "123",
+    "channel_mode": 1,
+    "metrics": [
+      {
+        "key": "uv",
+        "name": "访客数",
+        "display_format": "number"
+      }
+    ],
+    "skipped_metrics": 0
+  },
+  "dmp_insight_get_traffic_channels": {
+    "account_id": "merchant",
+    "store_id": "18",
+    "item_id": "123",
+    "benchmark_id": 45,
+    "period": 1,
+    "channel_type": 2,
+    "report": {
+      "list": [
+        {
+          "channelName": "商品详情",
+          "indicators": [
+            {
+              "name": "访客数",
+              "value": "100-200",
+              "valueType": 0,
+              "growthRate": 0
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "dmp_insight_get_keyword_overview": {
+    "account_id": "merchant",
+    "store_id": "18",
+    "item_id": "123",
+    "benchmark_id": 45,
+    "report": {
+      "wordCnt": 0,
+      "charge": "23.50",
+      "chargeComparisonCode": 2
+    }
+  }
 }
 ```
 
@@ -1035,3 +1298,15 @@ SPU 页面在流入和加深方向展示渠道，在流入和流出方向展示�
 受控 Chrome/MCP 测试从空目录经 `login` 登记达摩盘，再读取该店铺最新数据日期。其他测试核对原有分页和默认日期、本域与网关调用、独立子报表、SPU 与市场、店铺新品、渠道与漏斗、对比指标的数值和区间、店铺切换及旧快照、权限失败和凭据过滤。同域 HTTP 302，以及跨域 HTTPS 预检和报表 POST 返回 302 时，均核对中止后的请求记录。授权商家的实际报表值、店铺和商品维度、对标口径与多层人群数据留待统一验收。 [Chrome 网络事件](https://chromedevtools.github.io/devtools-protocol/tot/Network/#event-responseReceivedExtraInfo)
 
 竞争关系探测和竞争态势分析的公开页面分别读取 `compete_detect` 和 `compete-situation` 组件配置。公开的服务模型登记了竞争关系和指标接口。匿名请求两个组件配置均未取得有效业务配置。需要有权限的店铺在这两个页面实际选择商品，记录可比范围、交集人群的分母、期间、样本门槛和返回字段，以确认商品对商品的重叠契约。 [关系探测页面](https://g.alicdn.com/mm/dmp-new/20261126.151604.335/dmp-new/views/pages/compete/compete-detect.js) · [竞争态势页面](https://g.alicdn.com/mm/dmp-new/20261126.151604.335/dmp-new/views/pages/compete/compete-situation.js) · [组件配置读取](https://g.alicdn.com/mm/dmp-new/20261126.151604.335/dmp-new/viewBrix.js)
+
+## dmp_insight_list_promoted_items
+
+最小请求 `{"item_id":"123"}`。`page` 默认 1，`page_size` 默认 5，范围 1–100。读取已投放商品报表，保留商品 ID、标题及其原始指标，不使用关键词行投影。`date_range` 为平台可用窗口，业务报表与分页在 `report` 中。与关键词报表分开，避免用关键词名称解释商品。
+
+```json
+{"dmp_insight_list_promoted_items":{"account_id":"merchant","store_id":"18","item_id":"123","page":1,"page_size":5,"date_range":{"minDate":"2026-10-01","maxDate":"2026-10-02"},"report":{"list":[{"itemId":"456","itemTitle":"推广商品","charge":12.5}],"pager":{"total":1}}}}
+```
+
+## 入口迁移
+
+`dmp_boom_get_item_info` 和 `dmp_insight_get_new_product_profile` 合入 `dmp_insight_get_item_info`；`dmp_boom_get_item_labels` 合入 `dmp_insight_get_labels`；`dmp_insight_get_traffic_trend` 合入带商品归属校验的 `dmp_insight_get_traffic_chart`。`dmp_insight_get_channel_analysis` 退出公开目录，分别使用渠道分布和会员价值差异两个业务入口。关键词分页不再接受 `kind: delivered_items`，改用商品分页工具。

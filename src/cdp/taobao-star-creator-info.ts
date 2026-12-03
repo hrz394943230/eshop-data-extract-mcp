@@ -32,11 +32,11 @@ const creatorRanges = ['coopEcpe', 'coopEcpm', 'expectedCpe', 'expectedCpm', 'pe
     'Count', 'InteractionCountAvg', 'InteractionsMedian', 'PlayCountAvg', 'PlayCountMedian',
   ].map(metric => 'content' + kind + metric + days)))];
 const creatorDistributions = ['Age', 'Device', 'Gender', 'Region'].map(dimension => 'fans' + dimension + 'Distribution');
-const creatorFilterKeys = [...creatorSelections, ...creatorRanges.flatMap(key => [key + 'Min', key + 'Max']),
+export const starCreatorInfoFilterKeys = [...creatorSelections, ...creatorRanges.flatMap(key => [key + 'Min', key + 'Max']),
   ...creatorDistributions.flatMap(key => [key + 'Min', key + 'Max', key + 'Enum'])];
 
 export const starCreatorInfoBrowserFunctions = () => String.raw`
-  const creatorFilterKeys = new Set(${JSON.stringify(creatorFilterKeys)});
+  const creatorFilterKeys = new Set(${JSON.stringify(starCreatorInfoFilterKeys)});
   const creatorPageSize = ${starCreatorInfoPageSize};
   const creatorMaxPage = ${starCreatorInfoMaxPage};
   const creatorLinkTypes = ['url', 'shortUrl', 'urlList', 'shortUrlList'];

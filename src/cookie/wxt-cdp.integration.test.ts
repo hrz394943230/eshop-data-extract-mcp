@@ -209,7 +209,7 @@ function resultCode(result: Awaited<ReturnType<Client['callTool']>>): unknown {
 function jsonContent(result: Awaited<ReturnType<Client['callTool']>>): Record<string, unknown> {
   const content = result.content;
   if (!Array.isArray(content) || content[0]?.type !== 'text') throw new Error('MCP error content is missing');
-  return fixtureAuthResult(JSON.parse(content[0].text));
+  try { return fixtureAuthResult(JSON.parse(content[0].text)); } catch { throw new Error(content[0].text); }
 }
 
 // With this fixture-only TLS identity, Chrome can map vendor origins to loopback
@@ -481,10 +481,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       slowReport = true;
       const report = await mcp.callTool({
         name: 'wxt_get_scene_summary',
-        arguments: { scene: 'onesite', startDate: '2026-10-02', mode: 'settled' },
+        arguments: { scenes: ['onesite'], startDate: '2026-10-02', mode: 'settled' },
       }, undefined, { timeout: 55_000 });
       expect(jsonContent(report), observed.join(', ')).toMatchObject({
-        account_id: account, status: 'results', metrics: { spend: 12.5 },
+        account_id: account, scenes: [{ scene: 'onesite', reports: [{ status: 'results', metrics: { spend: 12.5 } }] }],
       });
       expect(JSON.stringify(report)).not.toContain('fixture-parent-token');
       expect(JSON.stringify(report)).not.toContain(anchor);
@@ -640,7 +640,24 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       'legacy-counted-empty-tail' = 'ready';
     let completedCalls = 0;
     const call = async (name: string, args: Record<string, unknown> = {}) => {
-      const result = await mcp.callTool({ name, arguments: args });
+      const { scene, offset, itemIds, ...rest } = args;
+      const canonicalArgs = name === 'wxt_get_scene_summary' ? { ...rest, ...(scene && { scenes: [scene] }) }
+        : name === 'wxt_list_campaign_page' ? { ...rest, ...(scene && { scenes: [scene] }), ...(offset !== undefined && { offsets: { [String(scene ?? 'onesite')]: offset } }), ...(itemIds && { item_ids: itemIds }), max_pages: rest.max_pages ?? (scene ? 1 : 2) } : args;
+      const result = await mcp.callTool({ name, arguments: canonicalArgs });
+      if (!result.isError && name === 'wxt_get_scene_summary') {
+        const payload = jsonContent(result);
+        const first = payload.scenes[0];
+        const { scenes: _scenes, ...scope } = payload;
+        const view = { ...scope, scene: first.scene, ...first.reports[0],
+          ...Object.fromEntries(first.reports.map((report: { mode: string }) => [report.mode, report])),
+          scenes: Object.fromEntries(payload.scenes.map((group: { scene: string; reports: Array<{ metrics: unknown }> }) => [group.scene, group.reports[0].metrics])) };
+        return { ...result, structuredContent: view, content: [{ type: 'text' as const, text: JSON.stringify(view) }] };
+      }
+      if (!result.isError && name === 'wxt_list_campaign_page') {
+        const payload = jsonContent(result);
+        const view = { ...payload, ...payload.groups[0], rows: payload.groups.flatMap((group: { rows: unknown[] }) => group.rows) };
+        return { ...result, structuredContent: view, content: [{ type: 'text' as const, text: JSON.stringify(view) }] };
+      }
       if (++completedCalls % 50 === 0) console.info('Managed WXT regression calls completed:', completedCalls);
       return result;
     };
@@ -1083,9 +1100,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))
         .toMatchObject([{ status: 'VALID', accountId: account }]);
       const args = { scenes: ['onesite'], startDate: '2026-10-01', endDate: '2026-10-02' };
-      const overview = await call('get_wxt_overview', args);
+      const overview = await call('wxt_get_scene_summary', args);
       expect(jsonContent(overview)).toMatchObject({
-        meta: { source: 'wxt', accountId: account, filters: args, errors: [] },
+        account_id: account, start_date: args.startDate, end_date: args.endDate,
         scenes: { onesite: { spend: 12.5, gmv: 40, ctr: 0.04 } },
       });
       expect(JSON.stringify(overview)).not.toContain(privateValue);
@@ -1113,7 +1130,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       }
       const invalidWindow = await call('wxt_get_scene_summary', { ...summaryArgs, startDate: '2026-10-03' });
       expect(invalidWindow.isError).toBe(true);
-      expect(JSON.stringify(invalidWindow)).toContain('结束日期不能早于开始日期');
+      expect(JSON.stringify(invalidWindow)).toContain('日期范围无效');
       expect(observed).toHaveLength(beforeInvalidSummary);
       for (const invalid of ['invalid-summary-row', 'invalid-summary-count'] as const) {
         reportState = invalid;
@@ -1121,10 +1138,11 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       }
       reportState = 'ready';
 
-      const compareSummary = 'wxt_compare_scene_summary';
+      const compareSummary = 'wxt_get_scene_summary';
+      const compareArgs = { ...summaryArgs, mode: 'both' };
       const compareRequestsAfter = (index: number) => observed.slice(index).filter(row => row.endpoint === '/report/query.json');
       const beforeComparison = observed.length;
-      const sceneComparison = await call(compareSummary, summaryArgs);
+      const sceneComparison = await call(compareSummary, compareArgs);
       expect(sceneComparison.structuredContent).toMatchObject({ ...sceneContext, realtime: { status: 'results',
         metrics: { spend: 12.5, gmv: 40, ctr: 0.04, roi: null } }, settled: { status: 'results',
         metrics: { spend: 8, order_count: 0, gmv: null, clicks: null, impressions: null, ctr: 0.01, cvr: null } } });
@@ -1137,35 +1155,34 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const beforeInvalidIdentity = observed.length;
       for (const invalidMemberId of [{ id: 18 }, true, 18.5, Number.MAX_SAFE_INTEGER + 1]) {
         memberIdOverride = invalidMemberId;
-        expect(resultCode(await call(compareSummary, summaryArgs))).toBe('AUTH_UNVERIFIED');
+        expect(resultCode(await call(compareSummary, compareArgs))).toBe('AUTH_UNVERIFIED');
       }
       expect(compareRequestsAfter(beforeInvalidIdentity)).toEqual([]);
       memberIdOverride = undefined;
       for (const isRealtime of [true, false]) {
         emptySummaryMode = isRealtime;
-        expect((await call(compareSummary, summaryArgs)).structuredContent).toMatchObject({
+        expect((await call(compareSummary, compareArgs)).structuredContent).toMatchObject({
           [isRealtime ? 'realtime' : 'settled']: { status: 'empty', metrics: null },
           [isRealtime ? 'settled' : 'realtime']: { status: 'results' },
         });
       }
       emptySummaryMode = undefined;
       reportState = 'empty';
-      expect((await call(compareSummary, summaryArgs)).structuredContent).toMatchObject({
+      expect((await call(compareSummary, compareArgs)).structuredContent).toMatchObject({
         realtime: { status: 'empty', metrics: null }, settled: { status: 'empty', metrics: null },
       });
       reportState = 'ready';
       denySettledSummary = true;
-      const comparisonDenied = await call(compareSummary, summaryArgs);
-      expect(resultCode(comparisonDenied)).toBe('PERMISSION_DENIED');
-      expect(comparisonDenied.structuredContent).toBeUndefined();
+      const comparisonDenied = await call(compareSummary, compareArgs);
+      expect(comparisonDenied.structuredContent).toMatchObject({ realtime: { status: 'results' }, settled: { status: 'permission_denied', code: 'PERMISSION_DENIED' } });
       denySettledSummary = false;
       settledSummaryEnvelope = { info: { ok: false, code: 'NO_PERMISSION', message: '登录账号权限不足' } };
-      expect(resultCode(await call(compareSummary, summaryArgs))).toBe('PERMISSION_DENIED');
+      expect((await call(compareSummary, compareArgs)).structuredContent).toMatchObject({ settled: { status: 'permission_denied', code: 'PERMISSION_DENIED' } });
       settledSummaryEnvelope = { info: { ok: false, code: 'LOGIN_REQUIRED', message: '权限状态待确认' } };
-      expect(resultCode(await call(compareSummary, summaryArgs))).toBe('AUTH_EXPIRED');
+      expect(resultCode(await call(compareSummary, compareArgs))).toBe('AUTH_EXPIRED');
       for (const info of [undefined, {}, { ok: null }, { ok: 'error' }]) {
         settledSummaryEnvelope = { info, data: { list: [] } };
-        expect(resultCode(await call(compareSummary, summaryArgs))).toBe('PAGE_READ_FAILED');
+        expect(resultCode(await call(compareSummary, compareArgs))).toBe('PAGE_READ_FAILED');
       }
       expect(resultCode(await call('wxt_get_scene_summary', { ...summaryArgs, mode: 'settled' }))).toBe('PAGE_READ_FAILED');
       settledSummaryEnvelope = undefined;
@@ -1177,7 +1194,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         [{ list: [{ charge: 12, condition: { effectEqual: 7 } }] }, 'REPORT_FILTER_INVALID'],
       ] as const) {
         settledSummaryOverride = wrongRange;
-        expect(resultCode(await call(compareSummary, summaryArgs))).toBe(expected);
+        expect(resultCode(await call(compareSummary, compareArgs))).toBe(expected);
         expect(resultCode(await call('wxt_get_scene_summary', { ...summaryArgs, mode: 'settled' }))).toBe(expected);
       }
       for (const contradictory of [{ list: [], result: [{ charge: '8.00' }] }, { list: [], count: 1 },
@@ -1187,80 +1204,78 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         { list: [{}] }, { list: [{ unexpected: 1 }] }, { list: [{ charge: '--', click: '1.5', ctr: null }] },
         { list: [{ charge: '8.00', ctr: {} }], result: [{ charge: '8.00', ctr: null }] }]) {
         settledSummaryOverride = contradictory;
-        const invalidSummary = await call(compareSummary, summaryArgs);
+        const invalidSummary = await call(compareSummary, compareArgs);
         expect(resultCode(invalidSummary)).toBe('PAGE_READ_FAILED');
         expect(invalidSummary.structuredContent).toBeUndefined();
       }
       settledSummaryOverride = { list: [], result: [{ charge: '8.00' }] };
       expect(resultCode(await call('wxt_get_scene_summary', { ...summaryArgs, mode: 'settled' }))).toBe('PAGE_READ_FAILED');
       realtimeSummaryOverride = settledSummaryOverride;
-      expect(jsonContent(await call('get_wxt_overview', args))).toMatchObject({ scenes: { onesite: { spend: 8 } } });
+      expect(resultCode(await call('wxt_get_scene_summary', args))).toBe('PAGE_READ_FAILED');
       settledSummaryOverride = { count: 2, list: [{ charge: 8 }, { charge: 12 }] };
       expect(resultCode(await call('wxt_get_scene_summary', { ...summaryArgs, mode: 'settled' }))).toBe('PAGE_READ_FAILED');
       settledSummaryOverride = { list: [{ charge: 8 }], result: [{ memberId: '19', charge: 8 }] };
       expect(resultCode(await call('wxt_get_scene_summary', { ...summaryArgs, mode: 'settled' }))).toBe('IDENTITY_MISMATCH');
       for (const emptyOverview of [{}, { list: [null] }]) {
         realtimeSummaryOverride = emptyOverview;
-        expect(jsonContent(await call('get_wxt_overview', args))).toMatchObject({
-          meta: { byScene: { onesite: { empty: true } } }, scenes: { onesite: { spend: 0 } },
-        });
+        expect(resultCode(await call('wxt_get_scene_summary', args))).toBe('PAGE_READ_FAILED');
       }
       realtimeSummaryOverride = undefined;
       settledSummaryOverride = { list: [{}] };
       expect((await call('wxt_get_scene_summary', { ...summaryArgs, mode: 'settled' })).structuredContent)
-        .toMatchObject({ mode: 'settled', status: 'results', metrics: { spend: null } });
+        .toBeUndefined();
       settledSummaryOverride = { list: [{ charge: '8.00', ctr: '0.01' }], result: [{ ctr: '0.01', charge: '8.00' }] };
-      expect((await call(compareSummary, summaryArgs)).structuredContent)
+      expect((await call(compareSummary, compareArgs)).structuredContent)
         .toMatchObject({ settled: { status: 'results', metrics: { spend: 8, ctr: 0.01 } } });
       settledSummaryOverride = undefined;
       const listCookie = 'fixture-list-session-cookie';
       const chargeCookie = 'fixture-charge-cookie';
       await page.Network.setCookie({ url: origin, path: '/report', name: 'list', value: listCookie, secure: true, httpOnly: true });
       await page.Network.setCookie({ url: origin, path: '/report', name: 'charge', value: chargeCookie, secure: true, httpOnly: true });
-      const comparisonWithNamedCookies = await call(compareSummary, summaryArgs);
+      const comparisonWithNamedCookies = await call(compareSummary, compareArgs);
       expect(comparisonWithNamedCookies.structuredContent).toMatchObject({ realtime: { status: 'results', metrics: { spend: 12.5 } },
         settled: { status: 'results', metrics: { spend: 8 } } });
       expect(JSON.stringify(comparisonWithNamedCookies)).not.toContain(listCookie);
       expect(JSON.stringify(comparisonWithNamedCookies)).not.toContain(chargeCookie);
       expect((await call('wxt_get_scene_summary', summaryArgs)).structuredContent)
         .toMatchObject({ status: 'results', metrics: { spend: 12.5 } });
-      expect(jsonContent(await call('get_wxt_overview', args)))
+      expect(jsonContent(await call('wxt_get_scene_summary', args)))
         .toMatchObject({ scenes: { onesite: { spend: 12.5 } } });
       const reportCredential = '9876543';
       await page.Network.setCookie({ url: origin, path: '/report', name: 'report-numeric-credential', value: reportCredential,
         secure: true, httpOnly: true });
       settledSummaryOverride = { list: [{ charge: Number(reportCredential), click: 0 }] };
-      const comparisonWithCredentialValue = await call(compareSummary, summaryArgs);
+      const comparisonWithCredentialValue = await call(compareSummary, compareArgs);
       expect(comparisonWithCredentialValue.structuredContent)
         .toMatchObject({ settled: { status: 'results', metrics: { spend: null, clicks: 0 } } });
       expect(JSON.stringify(comparisonWithCredentialValue)).not.toContain(reportCredential);
       settledSummaryOverride = { list: [{ charge: '9.876543e6', click: 0 }] };
-      const comparisonWithAlternateSpelling = await call(compareSummary, summaryArgs);
+      const comparisonWithAlternateSpelling = await call(compareSummary, compareArgs);
       expect(comparisonWithAlternateSpelling.structuredContent)
         .toMatchObject({ settled: { status: 'results', metrics: { spend: null, clicks: 0 } } });
       expect(JSON.stringify(comparisonWithAlternateSpelling)).not.toContain(reportCredential);
       settledSummaryOverride = { list: [{ charge: Number(reportCredential) }] };
-      expect(resultCode(await call(compareSummary, summaryArgs))).toBe('PAGE_READ_FAILED');
+      expect(resultCode(await call(compareSummary, compareArgs))).toBe('PAGE_READ_FAILED');
       settledSummaryOverride = undefined;
       await page.Network.deleteCookies({ domain: 'one.alimama.com', path: '/report', name: 'list' });
       await page.Network.deleteCookies({ domain: 'one.alimama.com', path: '/report', name: 'charge' });
       await page.Network.deleteCookies({ domain: 'one.alimama.com', path: '/report', name: 'report-numeric-credential' });
       const beforeCompareSwitch = observed.length;
       transientMemberAfterReport = observed.filter(row => row.endpoint !== '/member/checkAccess.json').length + 1;
-      const comparisonSwitched = await call(compareSummary, summaryArgs);
+      const comparisonSwitched = await call(compareSummary, compareArgs);
       expect(resultCode(comparisonSwitched)).toBe('IDENTITY_MISMATCH');
       expect(comparisonSwitched.structuredContent).toBeUndefined();
       expect(compareRequestsAfter(beforeCompareSwitch).map(row => row.parameters.fromRealTime)).toEqual([true]);
       transientMemberAfterReport = undefined;
       const beforeInvalidComparison = observed.length;
-      for (const invalid of [{ endDate: '2026-09-30' }, { startDate: '2026-02-29' }, { mode: 'settled' }]) {
-        expect((await call(compareSummary, { ...summaryArgs, ...invalid })).isError).toBe(true);
+      for (const invalid of [{ endDate: '2026-09-30' }, { startDate: '2026-02-29' }, { mode: 'invalid' }]) {
+        expect((await call(compareSummary, { ...compareArgs, ...invalid })).isError).toBe(true);
       }
       expect(observed).toHaveLength(beforeInvalidComparison);
 
-      const plans = await call('get_wxt_plans', { ...args, statusList: [], itemIds: ['140'] });
+      const plans = await call('wxt_list_campaign_page', { ...args, statusList: ['start'], itemIds: ['140'] });
       expect(jsonContent(plans)).toMatchObject({
-        meta: { filters: { statusList: ['start'] }, byScene: { onesite: { totalCount: 41, fetchedCount: 1 } } },
+        total_count: 41, pages_read: 2,
         rows: [{ campaign_id: '41', item_id: '140', spend: 8.25 }],
       });
       expect(JSON.stringify(plans)).not.toContain(token);
@@ -1269,30 +1284,27 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(observed.filter(row => row.endpoint.includes('/findPage')).map(row => row.parameters.statusList))
         .toEqual([['start'], ['start']]);
       for (const planRequest of observed.filter(row => row.endpoint.includes('/findPage'))) {
-        expect(planRequest.parameters).toMatchObject({ rptQuery: { conditionList: [{ isRt: true }] } });
+        expect(planRequest.parameters).toMatchObject({ rptQuery: { conditionList: [{ isRt: false }] } });
       }
       const beforeLegacyLag = observed.length;
       reportState = 'legacy-lagging-total';
-      const laggingPlans = await call('get_wxt_plans', { ...args, itemIds: ['140'] });
+      const laggingPlans = await call('wxt_list_campaign_page', { ...args, itemIds: ['140'] });
       expect(jsonContent(laggingPlans)).toMatchObject({
-        meta: { byScene: { onesite: { totalCount: 41, fetchedCount: 1 } } },
-        rows: [{ campaign_id: '41', item_id: '140' }],
+        total_count: 40, pages_read: 1, next_offset: null, rows: [],
       });
       expect(observed.slice(beforeLegacyLag).filter(row => row.endpoint === '/campaign/horizontal/findPage.json')
-        .map(row => row.parameters.offset)).toEqual([0, 40]);
+        .map(row => row.parameters.offset)).toEqual([0]);
       for (const state of ['legacy-empty-tail', 'legacy-counted-empty-tail'] as const) {
         reportState = state;
-        expect(jsonContent(await call('get_wxt_plans', { ...args, itemIds: ['100'] }))).toMatchObject({
-          meta: { byScene: { onesite: { totalCount: 40, fetchedCount: 1 } } },
+        expect(jsonContent(await call('wxt_list_campaign_page', { ...args, itemIds: ['100'] }))).toMatchObject({
+          total_count: 40,
           rows: [{ campaign_id: '1', item_id: '100' }],
         });
       }
       reportState = 'ready';
       for (const emptyReply of [null, {}]) {
         campaignPageOverride = emptyReply;
-        expect(jsonContent(await call('get_wxt_plans', args))).toMatchObject({
-          meta: { byScene: { onesite: { totalCount: 0, fetchedCount: 0 } } }, rows: [],
-        });
+        expect(resultCode(await call('wxt_list_campaign_page', args))).toBe('PAGE_READ_FAILED');
         expect(resultCode(await call('wxt_list_campaign_page', {}))).toBe('PAGE_READ_FAILED');
       }
       campaignPageOverride = { count: 3, list: [
@@ -1303,11 +1315,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         { campaignId: 42, adgroupList: [{ campaignId: '00042', material: { materialId: 'item-b' } }],
           reportInfoList: [{ charge: 10, condition: { campaignId: '42' } }] },
       ] };
-      expect(jsonContent(await call('get_wxt_plans', { ...args, itemIds: ['000140', 'item-a', 'item-b'] }))).toMatchObject({
-        rows: [{ campaign_id: '00041', item_id: '000140', spend: 8 }, { campaign_id: 'campaign-a', item_id: 'item-a', spend: 9 },
-          { campaign_id: '42', item_id: 'item-b', spend: 10 }],
+      expect(resultCode(await call('wxt_list_campaign_page', { ...args, itemIds: ['000140', 'item-a', 'item-b'] }))).toBe('PAGE_READ_FAILED');
+      campaignPageOverride = { count: 1, list: [{ campaignId: '00041', adgroupList: [{ campaignId: 41, material: { materialId: '000140' } }] }] };
+      expect(jsonContent(await call('wxt_list_campaign_page', { ...args, itemIds: ['140'] }))).toMatchObject({
+        rows: [{ campaign_id: '41', item_id: '140', metrics: null }],
       });
-      expect(jsonContent(await call('get_wxt_plans', { ...args, itemIds: ['140'] }))).toMatchObject({ rows: [] });
+      expect(jsonContent(await call('wxt_list_campaign_page', { ...args, itemIds: ['141'] }))).toMatchObject({ rows: [] });
       campaignPageOverride = undefined;
       const campaignCookiePath = '/campaign/horizontal';
       for (const name of ['list', 'campaignId', 'alipayInshopAmt']) {
@@ -1315,10 +1328,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       }
       try {
         campaignPageOverride = { list: [{ campaignId: 41, campaignName: `示例 ${campaignCookie}`,
-          reportInfoList: [{ charge: '8.675309e6', alipayInshopAmt: '14.00' }],
+          reportInfoList: [{ charge: '8.675309e6', alipayInshopAmt: '14.00', condition: { startTime: args.startDate, endTime: args.endDate, isRt: false, effectEqual: '15', unifyType: 'last_click_by_effect_time' } }],
           adgroupList: [{ material: { materialId: 140 } }],
         }], count: 1 };
-        const projectedPlans = await call('get_wxt_plans', args);
+        const projectedPlans = await call('wxt_list_campaign_page', args);
         expect(jsonContent(projectedPlans)).toMatchObject({
           rows: [{ campaign_id: '41', item_id: '140', spend: 0, gmv: 14 }],
         });
@@ -1340,7 +1353,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const campaignPage = await call('wxt_list_campaign_page', continuedCampaignPage);
       expect(jsonContent(campaignPage)).toMatchObject({
         member_id: '18', mode: 'settled', attribution_window_days: 15,
-        account_id: account, total_count: 41, next_offset: null, offset: 40,
+        account_id: account, total_count: 41, next_offset: null, pages_read: 1,
         rows: [{ campaign_id: '41', online_status: 1, metrics: { spend: 8.25 }, adgroups: [
           { id: '901', name: '推广单元甲', material_id: '140', material_name: null },
           { id: '902', name: '推广单元乙', material_id: null, material_name: '示例素材' },
@@ -1393,7 +1406,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const archivalClient = new Client({ name: 'wxt-plan-output-archive', version: '1.0.0' });
       try {
         campaignPageOverride = { count: 1, list: [{ campaignId: 41, campaignName: '计划：fixture 计划组：token_for_plan' }] };
-        const derivedPlans = await call('get_wxt_plans', args);
+        const derivedPlans = await call('wxt_list_campaign_page', args);
         expect(jsonContent(derivedPlans)).toMatchObject({ rows: [{ plan: '[redacted]', product: 'fixture', group: 'token_for_plan' }] });
         expect(JSON.stringify(derivedPlans)).not.toContain(derivedCredential);
         expect(jsonContent(await call('wxt_list_campaign_page', preciseCampaignPage))).toMatchObject({ rows: [{ plan: '[redacted]' }] });
@@ -1403,22 +1416,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
           env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir, ESHOP_MCP_TRUNCATE: 'true' }, stderr: 'ignore',
         }));
         const dates = ['2026-09-01', '2026-09-02'];
-        const archived = await Promise.all(dates.map(startDate => archivalClient.callTool({ name: 'get_wxt_plans',
-          arguments: { scenes: ['onesite'], startDate } })));
-        const archivePaths = archived.map(({ content }) => {
-          if (!Array.isArray(content) || content[0]?.type !== 'text') throw new Error('Missing archive result');
-          expect(content[0].text).not.toContain(derivedCredential);
-          const savedPath = /Full data saved to: ([^\n]+)$/.exec(content[0].text)?.[1];
-          if (!savedPath) throw new Error('Missing plan archive path');
-          expect(path.basename(savedPath)).toMatch(/^wxt_plans_[0-9a-f-]{36}_\d{8}_\d{6}\.json$/);
-          return savedPath;
-        });
-        expect(new Set(archivePaths).size).toBe(2);
-        for (const [index, archive] of archivePaths.entries()) {
-          const contents = await fs.readFile(archive, 'utf8');
-          expect(contents).not.toContain(derivedCredential);
-          expect(JSON.parse(contents)).toMatchObject({ meta: { accountId: account, filters: { startDate: dates[index] } },
-            rows: [{ plan: '[redacted]' }] });
+        for (const startDate of dates) {
+          const archived = await archivalClient.callTool({ name: 'wxt_list_campaign_page', arguments: { scenes: ['onesite'], startDate } });
+          expect(archived.isError, JSON.stringify(archived)).not.toBe(true);
+          expect(archived.structuredContent).toMatchObject({ account_id: account, start_date: startDate,
+            groups: [{ rows: [{ plan: '[redacted]' }] }] });
+          expect(JSON.stringify(archived)).not.toContain(derivedCredential);
         }
       } finally {
         campaignPageOverride = undefined;
@@ -2334,39 +2337,39 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       });
       const initialPages = observed.filter(row => row.endpoint.includes('/findPage')).length;
       transientMemberAfterReport = observed.filter(row => row.endpoint !== '/member/checkAccess.json').length + 1;
-      expect(resultCode(await call('get_wxt_plans', { ...args }))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('wxt_list_campaign_page', { ...args }))).toBe('IDENTITY_MISMATCH');
       expect(observed.filter(row => row.endpoint.includes('/findPage'))).toHaveLength(initialPages + 1);
       reportState = 'empty';
-      expect(jsonContent(await call('get_wxt_overview', args))).toMatchObject({
-        meta: { byScene: { onesite: { empty: true } } }, scenes: { onesite: { spend: 0 } },
+      expect(jsonContent(await call('wxt_get_scene_summary', args))).toMatchObject({
+        status: 'empty', metrics: null, scenes: { onesite: null },
       });
       expect((await call('wxt_get_scene_summary', { ...summaryArgs, mode: 'settled' })).structuredContent)
         .toMatchObject({ ...sceneContext, mode: 'settled', status: 'empty', metrics: null });
       reportState = 'forbidden';
-      expect(resultCode(await call('get_wxt_overview', args))).toBe('PERMISSION_DENIED');
+      expect(resultCode(await call('wxt_get_scene_summary', args))).toBe('PERMISSION_DENIED');
       expect(resultCode(await call('wxt_get_scene_summary', summaryArgs))).toBe('PERMISSION_DENIED');
-      expect(resultCode(await call('get_wxt_overview', { ...args, scenes: ['onesite', 'unknown'] }))).toBe('PERMISSION_DENIED');
+      expect((await call('wxt_get_scene_summary', { ...args, scenes: ['onesite', 'unknown'] })).isError).toBe(true);
       const multiSceneArgs = { ...args, scenes: ['onesite', 'search', 'display'] };
       for (const [state, code] of [['redirect', 'PLATFORM_VERIFICATION'], ['login-redirect', 'AUTH_EXPIRED'],
         ['unknown-redirect', 'AUTH_UNVERIFIED']] as const) {
         reportState = state;
         const beforeRedirect = observed.length;
-        expect(resultCode(await call('get_wxt_overview', multiSceneArgs))).toBe(code);
+        expect(resultCode(await call('wxt_get_scene_summary', multiSceneArgs))).toBe(code);
         expect(observed.slice(beforeRedirect).map(row => row.endpoint)).toEqual([
           '/member/checkAccess.json', '/member/checkAccess.json', '/report/query.json',
         ]);
       }
       reportState = 'verification';
-      expect(resultCode(await call('get_wxt_overview', args))).toBe('PLATFORM_VERIFICATION');
+      expect(resultCode(await call('wxt_get_scene_summary', args))).toBe('PLATFORM_VERIFICATION');
       reportState = 'mixed-verification';
       const beforeMultiSummary = observed.length;
-      expect(resultCode(await call('get_wxt_overview', multiSceneArgs))).toBe('PLATFORM_VERIFICATION');
+      expect(resultCode(await call('wxt_get_scene_summary', multiSceneArgs))).toBe('PLATFORM_VERIFICATION');
       expect(observed.slice(beforeMultiSummary).filter(row => row.endpoint === '/report/query.json').map(row => row.parameters.bizCode))
         .toEqual(['onebpSite']);
       expect(observed.at(-1)?.endpoint).toBe('/report/query.json');
       reportState = 'verification-html';
       const beforeMultiPlans = observed.length;
-      expect(resultCode(await call('get_wxt_plans', multiSceneArgs))).toBe('PLATFORM_VERIFICATION');
+      expect(resultCode(await call('wxt_list_campaign_page', multiSceneArgs))).toBe('PLATFORM_VERIFICATION');
       expect(observed.slice(beforeMultiPlans).filter(row => row.endpoint === '/campaign/horizontal/findPage.json')
         .map(row => row.parameters.bizCode)).toEqual(['onebpSite']);
       expect(observed.at(-1)?.endpoint).toBe('/campaign/horizontal/findPage.json');
@@ -2374,7 +2377,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       for (const client of fixturePages.values()) await client.Runtime.evaluate({ expression: `document.body.insertAdjacentHTML('beforeend',
         '<p id="wxt-fixture-challenge" role="alert">请完成安全验证</p>')` }).catch(() => {});
       const beforeVisibleVerification = observed.length;
-      expect(resultCode(await call('get_wxt_overview', multiSceneArgs))).toBe('PLATFORM_VERIFICATION');
+      expect(resultCode(await call('wxt_get_scene_summary', multiSceneArgs))).toBe('PLATFORM_VERIFICATION');
       expect(observed).toHaveLength(beforeVisibleVerification);
       for (const client of fixturePages.values()) await client.Runtime.evaluate({ expression: `document.getElementById('wxt-fixture-challenge')?.remove()` }).catch(() => {});
       const negatives = 'wxt_list_negative_keywords';
@@ -2609,18 +2612,18 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         ...JSON.parse(await fs.readFile(path.join(cookieDir, 'fixture-merchant.json'), 'utf8')),
         accountId: 'other-merchant', updatedAt: '2020-01-01T00:00:00Z',
       }));
-      expect((await call('get_wxt_overview', args)).isError).not.toBe(true);
+      expect((await call('wxt_get_scene_summary', args)).isError).not.toBe(true);
       reportState = 'switch-store';
-      expect(resultCode(await call('get_wxt_overview', args))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('wxt_get_scene_summary', args))).toBe('IDENTITY_MISMATCH');
       reportState = 'ready';
-      expect(resultCode(await call('get_wxt_overview', args))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('wxt_get_scene_summary', args))).toBe('IDENTITY_MISMATCH');
       memberId = 18;
       account = 'other-merchant';
       const reportsBefore = observed.filter(row => row.endpoint === '/report/query.json').length;
-      expect(resultCode(await call('get_wxt_overview', args))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('wxt_get_scene_summary', args))).toBe('IDENTITY_MISMATCH');
       expect(observed.filter(row => row.endpoint === '/report/query.json')).toHaveLength(reportsBefore);
       reportState = 'expired';
-      expect(resultCode(await call('get_wxt_overview', args))).toBe('AUTH_EXPIRED');
+      expect(resultCode(await call('wxt_get_scene_summary', args))).toBe('AUTH_EXPIRED');
       expect(resultCode(await call(activities, activityArgs))).toBe('AUTH_EXPIRED');
       expect(resultCode(await call(crowdBindings, campaignBindingArgs))).toBe('AUTH_EXPIRED');
       expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'wxt' }))))

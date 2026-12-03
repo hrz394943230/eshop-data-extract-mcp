@@ -46,13 +46,10 @@
 
 | 工具 | 描述 |
 |------|------|
-| `get_wxt_overview` | 拉取各场景汇总报表数据 |
-| `get_wxt_plans` | 拉取计划明细，支持按场景/日期/状态/商品 ID 列表筛选 |
 | `wxt_get_account` | 核对当前万相台账户和会员标识 |
 | `wxt_list_marketing_scenes` | 列出当前账户的营销场景、报表别名和可用于计划组筛选的场景 |
-| `wxt_get_scene_summary` | 按场景和日期区间读取实时或结算汇总 |
-| `wxt_compare_scene_summary` | 同一账户、场景、日期和归因下对照实时与结算 |
-| `wxt_list_campaign_page` | 按场景分页读取推广计划及单元 |
+| `wxt_get_scene_summary` | 按多个场景和日期读取实时、结算或两种口径的汇总 |
+| `wxt_list_campaign_page` | 按多个场景有界分页读取计划及单元，支持商品筛选 |
 | `wxt_list_campaign_group_report_page` | 分页读取计划组及效果，支持多场景、组 ID 或名称片段筛选 |
 | `wxt_get_campaign_detail` | 按计划 ID 直接读取预算、投放状态、出价设置及所属计划组 |
 | `wxt_get_campaign_adgroups` | 按计划 ID 查找推广单元和素材关联，支持续查 |
@@ -94,7 +91,7 @@
 - 可独立读取单品流量指标、流量趋势、流量渠道和关键词概览
 - `dmp_insight_compare_asset_flow` 按同一截止日和周期读取本品与标杆的流动概况
 - `dmp_insight_compare_asset_transfer_channels` 按同一方向、截止日和周期读取两侧的流动渠道
-- `dmp_insight_get_new_product_profile` 读取已核对商品的新品标记、生命周期、潜力等级和扶持权益
+- `dmp_insight_get_item_info` 返回完整商品卡以及新品标记、生命周期、潜力等级和扶持权益
 - `dmp_insight_get_related_audience` 读取单品关联人群占比和二级类目兴趣度
 - `dmp_list_benchmark_pools` 读取商品或 SPU 标杆池目录及自定义配额
 
@@ -382,7 +379,7 @@ eshop-mcp/
 dmp_boom_list_shop_items({ leaf_cate_id: 123 })
 
 // 2. 查看商品生命周期（打爆路径）
-dmp_boom_get_item_info({ item_id: "123" })
+dmp_insight_get_item_info({ item_id: "123" })
 
 // 3. 获取对标选项（单品洞察）
 dmp_insight_get_benchmark_list({ item_id: "123" })
@@ -511,3 +508,5 @@ git push --follow-tags
 登录只保留 `login`，检查只保留 `check_login_status`；后者支持同样的体系及 `platforms` 筛选，省略参数检查全部。旧登录与检查工具名已移除，调用方需迁移。[完整契约](docs/tool-contracts/cdp-first-batch.md#login)。
 
 平台开放白名单维护于 `src/platform-exposure.ts`。新增平台完成真实验收后，再同步工具注册、登录体系与契约测试；仅存在适配器不代表已对外开放。
+
+工具业务边界调整与旧入口替代关系见[统一审查及实施记录](docs/tool-restoration-decision.md#实施记录)。数据银行原生接口见[数据银行契约](docs/tool-contracts/databank-native.md)，星河订单分析见[星河契约](docs/tool-contracts/taobao-star-native.md)。联盟结算三项待授权核验，通用“读取当前页”工具不恢复。

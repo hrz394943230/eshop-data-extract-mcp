@@ -104,10 +104,12 @@ export async function dmpInsightContextTool(params: {
   });
 }
 
-export const dmpInsightItemInfoRawSchema = { item_id: itemId };
+export const dmpInsightItemInfoRawSchema = { item_id: positiveItemId };
 
 export async function dmpInsightItemInfoRawTool(params: { item_id: string }) {
-  return getInsightItemInfo(trimString(params.item_id));
+  const item_id = params.item_id.replace(/^0+/, '');
+  const product = await getVerifiedInsightItemInfo(item_id);
+  return { ...reportIdentity(), item_id, product, new_product: projectNewProduct(product) };
 }
 
 export const dmpInsightNewProductProfileSchema = { item_id: positiveItemId };
@@ -142,10 +144,14 @@ export async function dmpInsightNewProductProfileTool({ item_id }: { item_id: st
   const identity = reportIdentity();
   const expectedId = item_id.replace(/^0+/, '');
   const product = await getVerifiedInsightItemInfo(expectedId);
+  return { ...identity, item_id: expectedId, ...projectNewProduct(product) };
+}
+
+function projectNewProduct(product: Record<string, unknown>) {
   const extension = product.extension && typeof product.extension === 'object' && !Array.isArray(product.extension)
     ? product.extension as Record<string, unknown> : undefined;
   return {
-    ...identity, item_id: expectedId, item_name: readReportLabel(product.name),
+    item_name: readReportLabel(product.name),
     is_new: readNewProductFlag(product.isNew), is_brand_new: readNewProductFlag(product.isBrandNew),
     new_item_label: readNonnegativeCount(product.newItemLabel), online_days: readNonnegativeCount(product.onlineDays),
     stage_days: readNonnegativeCount(product.curStageDays), life_stage_code: readNonnegativeCount(product.lifeStageCode),
@@ -247,11 +253,9 @@ const reportSchema = {
 };
 
 const assetFlowAnalysisSchema = {
-  item_id: itemId,
-  benchmark_id: benchmarkId,
-  start_date: startDate,
-  end_date: endDate,
-  period,
+  ...assetFlowInput, benchmark_id: benchmarkId,
+  sections: z.array(z.enum(['diagnosis', 'overview', 'channels'])).min(1).max(3).refine(values => new Set(values).size === values.length).optional().describe('默认仅 overview；同行明细和渠道贡献请使用对应分页工具'),
+  direction: z.enum(['inflow', 'deepen', 'outflow']).optional().describe('channels 的流动方向，默认 inflow'),
 };
 
 function reportParams(params: {
@@ -449,7 +453,7 @@ export async function dmpInsightPeerAssetInflowTool(params: Parameters<typeof re
   return getInsightPeerAssetInflow(reportParams(params));
 }
 
-export const dmpInsightTrafficAnalysisSchema = reportSchema;
+export const dmpInsightTrafficAnalysisSchema = { item_id: positiveItemId, benchmark_id: benchmarkId, period: z.int().positive().optional().describe('仅渠道分析周期；趋势使用平台原生时间范围') };
 
 export async function dmpInsightTrafficAnalysisTool(params: Parameters<typeof reportParams>[0]) {
   return getInsightTrafficAnalysis(reportParams(params));
@@ -565,11 +569,11 @@ export async function dmpInsightTrafficChannelsTool(params: { item_id: string; b
 
 export const dmpInsightAssetFlowAnalysisSchema = assetFlowAnalysisSchema;
 
-export async function dmpInsightAssetFlowAnalysisTool(params: Parameters<typeof reportParams>[0]) {
-  return getInsightAssetFlowAnalysis(reportParams(params));
+export async function dmpInsightAssetFlowAnalysisTool(params: z.infer<z.ZodObject<typeof assetFlowAnalysisSchema>>) {
+  return getInsightAssetFlowAnalysis({ ...reportParams(params), sections: params.sections, direction: params.direction });
 }
 
-export const dmpInsightChannelAnalysisSchema = reportSchema;
+export const dmpInsightChannelAnalysisSchema = { item_id: positiveItemId, benchmark_id: benchmarkId, start_date: reportDate.optional(), end_date: reportDate.optional(), period: z.int().positive().optional() };
 
 export async function dmpInsightChannelAnalysisTool(params: Parameters<typeof reportParams>[0]) {
   return getInsightChannelAnalysis(reportParams(params));
@@ -630,7 +634,7 @@ export async function dmpInsightMemberValueDifferenceTool(params: {
   };
 }
 
-export const dmpInsightCrowdAnalysisSchema = { ...reportSchema, benchmark_id: z.number().optional() };
+export const dmpInsightCrowdAnalysisSchema = { item_id: positiveItemId, period: z.int().positive().default(30).describe('画像及特征统一分析周期天数；实际可用日期分别返回') };
 
 export async function dmpInsightCrowdAnalysisTool(params: Parameters<typeof reportParams>[0]) {
   return getInsightCrowdAnalysis(reportParams(params));
@@ -734,8 +738,7 @@ export async function dmpInsightRelatedAudienceTool(
 }
 
 export const dmpInsightKeywordAnalysisSchema = {
-  ...reportSchema,
-  scene_id: z.string().trim().optional().describe('一级推广场景ID；关键词推广通常为 371'),
+  item_id: positiveItemId, benchmark_id: benchmarkId, page: z.int().positive().optional(), page_size: z.int().min(1).max(100).optional(),
 };
 
 export async function dmpInsightKeywordAnalysisTool(params: Parameters<typeof reportParams>[0]) {
@@ -760,10 +763,10 @@ export async function dmpInsightKeywordOverviewTool(params: { item_id: string; b
   return { ...identity, item_id: params.item_id, benchmark_id: benchmarkId, report: readReport(keywordOverviewReport, report) };
 }
 
-const keywordReportKind = z.enum(['delivered_keywords', 'undelivered_keywords', 'delivered_items']);
+const keywordReportKind = z.enum(['delivered_keywords', 'undelivered_keywords']);
 export const dmpInsightKeywordReportPageSchema = {
   item_id: assetFlowInput.item_id,
-  kind: keywordReportKind.describe('已投放词、未投放词或已投放商品'),
+  kind: keywordReportKind.describe('已投放或未投放关键词'),
   page: z.int().min(1).optional().describe('页码，默认 1'),
   page_size: z.int().min(1).max(100).optional().describe('每页条数，默认 5'),
 };
@@ -779,7 +782,7 @@ const keywordPageOutput = z.object({
 });
 
 export async function dmpInsightKeywordReportPageTool(params: {
-  item_id: string; kind: 'delivered_keywords' | 'undelivered_keywords' | 'delivered_items';
+  item_id: string; kind: 'delivered_keywords' | 'undelivered_keywords';
   page?: number; page_size?: number;
 }) {
   const page = params.page ?? 1;
@@ -825,4 +828,11 @@ export async function dmpInsightPeerTransfersTool(params: {
   return listInsightPeerAssetTransfers({
     ...reportParams(params), direction: params.direction, page: params.page ?? 1, pageSize: params.page_size ?? 20,
   });
+}
+
+export const dmpInsightPromotedItemsSchema = { item_id: positiveItemId, page: z.int().positive().optional(), page_size: z.int().min(1).max(100).optional() };
+export async function dmpInsightPromotedItemsTool(params: { item_id: string; page?: number; page_size?: number }) {
+  const page = params.page ?? 1, pageSize = params.page_size ?? 5;
+  const result = await getInsightKeywordReportPage({ itemId: params.item_id, kind: 'delivered_items', page, pageSize });
+  return { ...reportIdentity(), item_id: params.item_id, page, page_size: pageSize, date_range: result.dateRange, report: result.report };
 }

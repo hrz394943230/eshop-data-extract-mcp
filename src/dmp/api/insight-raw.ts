@@ -566,55 +566,19 @@ export async function listInsightPeerAssetTransfers(
   };
 }
 
-export async function getInsightAssetFlowAnalysis(params: InsightReportParams): Promise<unknown> {
+export async function getInsightAssetFlowAnalysis(params: InsightReportParams & { sections?: Array<'diagnosis' | 'overview' | 'channels'>; direction?: 'inflow' | 'deepen' | 'outflow' }): Promise<unknown> {
   return withDmpReportPage(async () => {
     const { itemId, period = 30 } = params;
     const endDate = await resolveInsightEndDate(params.endDate);
     const benchmarkId = await resolveInsightBenchmarkId(itemId, params.benchmarkId);
-    const [
-      competeDiagnose,
-      flowOverview,
-      benchmarkFlowOverview,
-      inflowTransferChannel,
-      benchmarkInflowTransferChannel,
-      deepenTransferChannel,
-      benchmarkDeepenTransferChannel,
-      outflowTransferChannel,
-      benchmarkOutflowTransferChannel,
-      channelContribution,
-      peerInflow,
-      peerOutflow,
-    ] = await Promise.all([
-      fetchInsightAssetFlowDiagnose(itemId, benchmarkId, endDate, period),
-      fetchInsightAssetFlowOverview(itemId, endDate, period),
-      fetchInsightAssetFlowOverview(itemId, endDate, period, benchmarkId),
-      fetchInsightAssetTransferChannel(itemId, 1, endDate, period),
-      fetchInsightAssetTransferChannel(itemId, 1, endDate, period, benchmarkId),
-      fetchInsightAssetTransferChannel(itemId, 3, endDate, period),
-      fetchInsightAssetTransferChannel(itemId, 3, endDate, period, benchmarkId),
-      fetchInsightAssetTransferChannel(itemId, 2, endDate, period),
-      fetchInsightAssetTransferChannel(itemId, 2, endDate, period, benchmarkId),
-      getInsightAssetChannelContribution({ ...params, endDate }),
-      fetchInsightPeerAssetTransfer(params, 1, benchmarkId, endDate),
-      fetchInsightPeerAssetTransfer(params, 2, benchmarkId, endDate),
-    ]);
-    return {
-      competeDiagnose,
-      flowOverview,
-      benchmarkFlowOverview,
-      inflowTransferChannel,
-      benchmarkInflowTransferChannel,
-      deepenTransferChannel,
-      benchmarkDeepenTransferChannel,
-      outflowTransferChannel,
-      benchmarkOutflowTransferChannel,
-      // Backward-compatible aliases for the original inflow tab fields.
-      transferChannel: inflowTransferChannel,
-      benchmarkTransferChannel: benchmarkInflowTransferChannel,
-      channelContribution,
-      peerInflow,
-      peerOutflow,
-    };
+    const sections = params.sections ?? ['overview'];
+    const direction = params.direction ?? 'inflow';
+    const type = { inflow: 1, deepen: 3, outflow: 2 }[direction] as 1 | 2 | 3;
+    const result: Record<string, unknown> = { item_id: itemId, benchmark_id: benchmarkId, end_date: endDate, period, sections, direction };
+    if (sections.includes('diagnosis')) result.diagnosis = await fetchInsightAssetFlowDiagnose(itemId, benchmarkId, endDate, period);
+    if (sections.includes('overview')) result.overview = { item: await fetchInsightAssetFlowOverview(itemId, endDate, period), benchmark: await fetchInsightAssetFlowOverview(itemId, endDate, period, benchmarkId) };
+    if (sections.includes('channels')) result.channels = { item: await fetchInsightAssetTransferChannel(itemId, type, endDate, period), benchmark: await fetchInsightAssetTransferChannel(itemId, type, endDate, period, benchmarkId) };
+    return result;
   });
 }
 
@@ -813,14 +777,13 @@ export async function getInsightKeywordAnalysis(params: InsightReportParams): Pr
     const benchmarkId = await resolveInsightBenchmarkId(params.itemId, params.benchmarkId);
     const page = params.page ?? 1;
     const pageSize = params.pageSize ?? 5;
-    const [dateRange, deliveredKeywords, undeliveredKeywords, deliveredItems, overview] = await Promise.all([
+    const [dateRange, deliveredKeywords, undeliveredKeywords, overview] = await Promise.all([
       getInsightKeywordDateRange(),
       fetchInsightKeywordReportPage(params.itemId, 'delivered_keywords', page, pageSize),
       fetchInsightKeywordReportPage(params.itemId, 'undelivered_keywords', page, pageSize),
-      fetchInsightKeywordReportPage(params.itemId, 'delivered_items', page, pageSize),
       fetchInsightKeywordOverview(params.itemId, benchmarkId),
     ]);
-    return { dateRange, deliveredKeywords, undeliveredKeywords, deliveredItems, overview };
+    return { dateRange, deliveredKeywords, undeliveredKeywords, overview };
   });
 }
 

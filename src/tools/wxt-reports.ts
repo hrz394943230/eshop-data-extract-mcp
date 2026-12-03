@@ -86,12 +86,13 @@ function summaryResult(summary: ReportSummaryItem | undefined, requireMetric = f
   return { status: 'results' as const, metrics };
 }
 
-export async function wxtGetSceneSummaryTool(params: z.infer<typeof wxtGetSceneSummarySchema>) {
+export async function wxtGetSceneSummaryTool(params: z.infer<typeof wxtGetSceneSummarySchema>, onScope?: (scope: { account_id: string; member_id: string | null; start_date: string; end_date: string }) => void) {
   const mode = params.mode ?? 'realtime';
   return withWxtReportSession(params.tab_id, async ({ tabId, accountId, memberId, post, readLocalDay }) => {
     const scope = summaryScope(params, await readLocalDay());
-    const summary = await fetchSummary(scope.scene, post, scope.start_date, scope.end_date, mode === 'realtime');
-    return { tab_id: tabId, account_id: accountId, member_id: memberId ?? null, ...scope, mode, ...summaryResult(summary) };
+    onScope?.({ account_id: accountId, member_id: memberId ?? null, start_date: scope.start_date, end_date: scope.end_date });
+    const summary = await fetchSummary(scope.scene, post, scope.start_date, scope.end_date, mode === 'realtime', 'summaryComparison');
+    return { tab_id: tabId, account_id: accountId, member_id: memberId ?? null, ...scope, mode, ...summaryResult(summary, true) };
   });
 }
 
@@ -119,7 +120,7 @@ export const wxtListCampaignPageSchema = z.strictObject({
   path: ['offset'], message: '续页须提供 scene、startDate、endDate、expected_identity 和 expected_mode',
 });
 
-export async function wxtListCampaignPageTool(params: z.infer<typeof wxtListCampaignPageSchema>) {
+export async function wxtListCampaignPageTool(params: z.infer<typeof wxtListCampaignPageSchema>, onScope?: (scope: { account_id: string; member_id: string | null; start_date: string; end_date: string; mode: 'realtime' | 'settled' }) => void) {
   const scene = params.scene ?? 'onesite';
   const statusList = (params.statusList?.length === 0 ? [] : trimStringArray(params.statusList)) ?? ['start'];
   const offset = params.offset ?? 0;
@@ -133,6 +134,7 @@ export async function wxtListCampaignPageTool(params: z.infer<typeof wxtListCamp
     if (startDate > endDate || endDate > today) throw new CdpPageError('REPORT_FILTER_INVALID');
     const mode = startDate === today && endDate === today ? 'realtime' : 'settled';
     if (params.expected_mode && params.expected_mode !== mode) throw new CdpPageError('REPORT_FILTER_INVALID');
+    onScope?.({ ...identity, start_date: startDate, end_date: endDate, mode });
     const { items, totalCount, nextOffset } = await fetchPlanPage(post, { scene, startDate, endDate, statusList, offset }, mode);
     return {
       tab_id: tabId,
@@ -140,7 +142,7 @@ export async function wxtListCampaignPageTool(params: z.infer<typeof wxtListCamp
       scene,
       start_date: startDate,
       end_date: endDate,
-      mode,
+      mode: mode as 'realtime' | 'settled',
       attribution_window_days: SUMMARY_ATTRIBUTION.windowDays,
       attribution_model: SUMMARY_ATTRIBUTION.model,
       statuses: statusList,

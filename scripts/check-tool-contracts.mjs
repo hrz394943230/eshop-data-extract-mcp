@@ -7,10 +7,16 @@ import { z } from 'zod';
 import { merchantPlatformIds, merchantPlatforms } from '../dist/cdp/merchant-platforms.js';
 import { textOutputSchemas } from './text-tool-contracts.mjs';
 import { projectOutput } from '../dist/business-server.js';
+import { starNativeInputs } from '../dist/cdp/taobao-star-native.js';
 
 const root = new URL('../', import.meta.url);
 const removedCurrentPageTools = new Set(JSON.parse(await readFile(new URL('scripts/removed-current-page-tools.json', root), 'utf8')));
+const consolidatedTools = new Set(['get_wxt_overview', 'get_wxt_plans', 'wxt_compare_scene_summary', 'dmp_boom_get_item_info', 'dmp_boom_get_item_labels', 'dmp_insight_get_new_product_profile', 'dmp_insight_get_traffic_trend', 'dmp_insight_get_channel_analysis']);
+const restoredDatabankTools = ['taobao_databank_get_consumer_assets', 'taobao_databank_get_consumer_asset_trend', 'taobao_databank_list_category_assets', 'taobao_databank_get_category_asset_detail', 'taobao_databank_get_category_consumer_overlap', 'taobao_databank_get_opportunity_audiences', 'taobao_databank_list_industry_rankings', 'taobao_databank_get_journey_trend', 'taobao_databank_get_asset_flow_cohorts', 'taobao_databank_get_asset_flow_transitions', 'taobao_databank_list_campaign_crowds', 'taobao_databank_get_marketing_crowd_availability', 'taobao_databank_get_campaign_crowd_source', 'taobao_databank_list_campaign_calendar', 'taobao_databank_list_commodity_report_items', 'taobao_databank_get_item_set_rules'];
+const restoredStarTools = ['taobao_star_get_order_effect', 'taobao_star_list_order_effect_details', 'taobao_star_list_order_content_links', 'taobao_star_list_order_feed_products', 'taobao_star_list_order_talents', 'taobao_star_list_order_creator_info', 'taobao_star_list_order_search_words', 'taobao_star_list_order_top_items', 'taobao_star_get_order_conversion', 'taobao_star_get_order_goods_conversion', 'taobao_star_list_order_shop_top_items', 'taobao_star_get_order_crowd_funnel', 'taobao_star_get_order_crowd_search', 'taobao_star_get_order_crowd_portrait'];
 const contracts = [
+  [new RegExp(`^(?:${restoredDatabankTools.join('|')})$`), 'databank-native.md'],
+  [new RegExp(`^(?:${restoredStarTools.join('|')})$`), 'taobao-star-native.md'],
   [/^(?:login|check_login_status|tb_search|xhs_read_current_note(?:_comments)?)$/, 'cdp-first-batch.md'],
   [/^tb_/, 'taobao-consumer.md'],
   [/^(?:get_)?wxt_/, 'wxt.md'],
@@ -170,7 +176,8 @@ const structuredTools = new Set([
 ]);
 // These implementations are retained for acceptance but must not be publicly registered.
 const hiddenTool = /^(?:jd_|pdd_|xhs_)/;
-for (const name of structuredTools) if (hiddenTool.test(name) || removedCurrentPageTools.has(name)) structuredTools.delete(name);
+for (const name of structuredTools) if (hiddenTool.test(name) || removedCurrentPageTools.has(name) || consolidatedTools.has(name)) structuredTools.delete(name);
+for (const name of [...restoredDatabankTools, ...restoredStarTools, 'wxt_list_campaign_page']) structuredTools.add(name);
 const sessionTools = ['login', 'check_login_status'];
 // Report tool names from the CDP migration baseline (0cbc3e5).
 // Authentication names were deliberately replaced by login/check_login_status.
@@ -230,7 +237,7 @@ function checkObjectSchema(schema, label, issues) {
 function checkBrowserHandles(schema, label, issues) {
   if (!schema || typeof schema !== 'object') return;
   for (const name of Object.keys(schema.properties ?? {})) {
-    if (name === 'tab_id' || name === 'tab_ids') issues.push(`${label} exposes browser handle ${name}`);
+    if (/^(?:tab_ids?|tabId|targetId|target_id|browser_id|browserId|window_id|windowId|cdp_port|cdp_endpoint|browser_port)$/.test(name)) issues.push(`${label} exposes browser handle ${name}`);
   }
   for (const child of Object.values(schema)) {
     if (Array.isArray(child)) child.forEach(value => checkBrowserHandles(value, label, issues));
@@ -239,6 +246,8 @@ function checkBrowserHandles(schema, label, issues) {
 }
 
 const requiredFieldExamples = {
+  date: '2026-10-02', year: 2026, cycle: 'ONCE',
+  dimension: 'content', owner_type: 'all', days: 30, media: ['red_book'], target: '种草人群', tag_ids: ['gender'],
   attribute_ids: ['8'], category_codes: ['101'], channel_id: 'offsite-video',
   code: 'print("sample")', comp_item_id: '456', end_date: '2026-10-02',
   keyword: '帆布包', note_id: '672db98a1234aa110022bb33', parent_channel_id: 'outside',
@@ -246,12 +255,15 @@ const requiredFieldExamples = {
   source_path: ['2'], start_date: '2026-10-01', value_ids: '71',
 };
 
-function minimalRequest(schema) {
-  return Object.fromEntries((schema.required ?? []).map(field => {
+function minimalRequest(schema, name) {
+  const request = Object.fromEntries((schema.required ?? []).map(field => {
     const property = schema.properties?.[field];
     const value = requiredFieldExamples[field] ?? property?.enum?.[0] ?? (field.endsWith('_id') ? '123' : undefined);
     return [field, value];
   }));
+  // The default portrait view has conditional fields validated by Zod superRefine.
+  if (name === 'taobao_star_get_order_crowd_portrait') Object.assign(request, { days: 30, media: ['red_book'] });
+  return request;
 }
 
 function documentedNames(markdown) {
@@ -287,7 +299,7 @@ const [tools, docs] = await Promise.all([
 const issues = [];
 if (!tools.length) issues.push('MCP tool registry is empty');
 const registeredNames = new Set(tools.map(tool => tool.name));
-for (const removed of [...removedCurrentPageTools, 'browser_list_tabs', 'browser_read_page', 'alimama_login', 'tb_login', 'merchant_platform_login', 'merchant_group_login', 'check_cookie_status']) {
+for (const removed of [...removedCurrentPageTools, ...consolidatedTools, 'browser_list_tabs', 'browser_read_page', 'alimama_login', 'tb_login', 'merchant_platform_login', 'merchant_group_login', 'check_cookie_status']) {
   if (registeredNames.has(removed)) issues.push(`Removed tool is still registered: ${removed}`);
 }
 for (const tool of tools) {
@@ -305,23 +317,27 @@ const documents = new Map([...docs].map(([filename, markdown]) => [filename, {
   names: documentedNames(markdown),
   examples: readDocumentExamples(markdown, registeredNames),
 }]));
-const wxtTextTools = ['wxt_get_account', 'wxt_list_campaign_page'];
+const wxtTextTools = ['wxt_get_account'];
 const dmpTextTools = [
   'dmp_insight_get_asset_flow_diagnose', 'dmp_insight_get_asset_flow_overview', 'dmp_insight_get_asset_transfer_channels',
   'dmp_insight_get_asset_channel_contribution', 'dmp_insight_get_traffic_indicators', 'dmp_insight_get_traffic_trend',
   'dmp_insight_get_traffic_channels', 'dmp_insight_get_channel_distribution', 'dmp_insight_get_member_value_difference',
   'dmp_insight_get_audience_report', 'dmp_insight_get_keyword_overview', 'dmp_insight_get_keyword_report_page',
-  'dmp_insight_list_peer_transfers',
+  'dmp_insight_list_peer_transfers', 'dmp_insight_list_promoted_items',
 ];
 for (const name of new Set([...structuredTools, ...sessionTools, ...legacyTools, ...wxtTextTools, ...dmpTextTools])) {
-  if (!registeredNames.has(name)) issues.push(`${name} is missing from the MCP registry`);
+  if (!consolidatedTools.has(name) && !registeredNames.has(name)) issues.push(`${name} is missing from the MCP registry`);
 }
 const catalog = tools.map(tool => {
   const { name, inputSchema, outputSchema } = tool;
   checkObjectSchema(inputSchema, `${name} input`, issues);
   checkBrowserHandles(inputSchema, `${name} input`, issues);
   checkBrowserHandles(outputSchema, `${name} output`, issues);
-  const request = minimalRequest(inputSchema);
+  const request = minimalRequest(inputSchema, name);
+  const starKind = name.replace(/^taobao_star_(?:get|list)_order_/, '');
+  if (Object.hasOwn(starNativeInputs, starKind) && !starNativeInputs[starKind].safeParse(request).success) {
+    issues.push(`${name} minimum input fails its runtime business validation`);
+  }
   const checked = validator.getValidator(inputSchema)(request);
   if (!checked.valid) issues.push(`${name} has no valid minimum input example: ${checked.errorMessage}`);
   if (outputSchema) checkObjectSchema(outputSchema, `${name} output`, issues);

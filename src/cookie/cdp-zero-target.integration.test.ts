@@ -12641,7 +12641,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     }
   }, 25_000);
 
-  it('旧后端变量仍存在时，三个平台在 CDP 不可用时返回连接错误', async () => {
+  it('旧后端变量不能绕过平台会话登记，公共工具拒绝浏览器句柄', async () => {
     const address = httpsFixture.address();
     if (!address || typeof address === 'string') throw new Error('HTTPS fixture 未监听 TCP 端口');
     const mcp = new Client({ name: 'unavailable-cdp-integration', version: '1.0.0' });
@@ -12664,14 +12664,16 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         { name: 'tb_item_detail', arguments: { item_id: '123' } },
         { name: 'tb_item_reviews', arguments: { item_id: '123' } },
         { name: 'tb_item_qa', arguments: { item_id: '123' } },
-        { name: 'tb_item_detail', arguments: { tab_id } },
-        { name: 'get_wxt_overview', arguments: { tab_id, scenes: ['onesite'] } },
-        { name: 'dmp_insight_get_item_info', arguments: { tab_id, item_id: '123' } },
+        { name: 'wxt_get_scene_summary', arguments: { scenes: ['onesite'] } },
+        { name: 'dmp_insight_get_item_info', arguments: { item_id: '123' } },
       ];
+      const invalidTarget = await mcp.callTool({ name: 'tb_item_detail', arguments: { tab_id } });
+      expect(invalidTarget.isError).toBe(true);
+      expect(JSON.stringify(invalidTarget)).toMatch(/invalid|unrecognized|tab_id/i);
       for (const call of calls) {
         const result = await mcp.callTool(call, undefined, { timeout: 5000 });
-        expect(resultCode(result), call.name).toBe('CDP_UNAVAILABLE');
-        expect(jsonContent(result).error, call.name).toBe('无法连接本机 Chrome 调试端口');
+        expect(resultCode(result), call.name).toBe(call.name.startsWith('tb_') ? 'AUTH_EXPIRED' : 'SESSION_REQUIRED');
+        expect(jsonContent(result).error, call.name).toEqual(expect.any(String));
       }
     } finally {
       await mcp.close();
@@ -12827,9 +12829,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         assert.ok(result?.csrfId === ${JSON.stringify(wxtCsrf)}, 'WXT refresh did not retain the selected page token');
       `], { env: { ...process.env, CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, timeout: 10_000 });
       const overview = await mcp.callTool({
-        name: 'get_wxt_overview', arguments: { scenes: ['onesite'] },
+        name: 'wxt_get_scene_summary', arguments: { scenes: ['onesite'] },
       });
-      expect(jsonContent(overview)).toMatchObject({ scenes: { onesite: { spend: 13.75, gmv: 42 } } });
+      expect(jsonContent(overview)).toMatchObject({ scenes: [{ scene: 'onesite', reports: [{ metrics: { spend: 13.75, gmv: 42 } }] }] });
       const latest = await mcp.callTool({ name: 'dmp_boom_get_latest_date', arguments: {} });
       expect(jsonContent(latest)).toMatchObject({ latestDate: '2026-10-02' });
       for (const result of [login, groupLogin, overview, latest]) {
@@ -13088,8 +13090,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         env: { CDP_PORT: String(port), ESHOP_MCP_DATA_DIR: dataDir }, stderr: 'ignore',
       }));
       const beforeReversedChannelRange = requests.length;
-      expect(resultCode(await mcp.callTool({ name: 'dmp_insight_get_channel_analysis', arguments: {
-        item_id: '123', benchmark_id: 45, start_date: '2026-10-03',
+      expect(resultCode(await mcp.callTool({ name: 'dmp_insight_get_member_value_difference', arguments: {
+        item_id: '123', start_date: '2026-10-03',
       } }))).toBe('REPORT_FILTER_INVALID');
       expect(requests.slice(beforeReversedChannelRange).filter(({ path }) => path !== '/api_2/login/loginuserinfo').map(({ path }) => path))
         .toEqual(['/api_2/latestDay/dateRange']);
@@ -13104,8 +13106,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       for (const [method, location, expected] of cases) {
         redirect = { method, location };
         const before = requests.length;
-        const flow = await mcp.callTool({ name: 'dmp_insight_get_asset_flow_analysis',
-          arguments: { item_id: '123', end_date: '2026-10-02', benchmark_id: 45 } });
+        const flow = await mcp.callTool({ name: 'dmp_insight_get_asset_channel_contribution',
+          arguments: { item_id: '123', end_date: '2026-10-02' } });
         const operationRequests = requests.slice(before);
         expect(resultCode(flow), JSON.stringify(operationRequests)).toBe(expected);
         expect(operationRequests.at(-1)).toEqual({ origin: gateway, path: reportPath, method });
@@ -13152,7 +13154,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(requests).toHaveLength(beforeOpenVerification);
       const retained = (await CDP.List({ port })).filter(candidate => !baselineTargets.has(candidate.id) &&
         candidate.url === 'https://sec.taobao.com/verify');
-      expect(retained).toHaveLength(1);
+      expect(retained, JSON.stringify(retained.map(page => ({ id: page.id, url: page.url })))).toHaveLength(1);
     } finally {
       try { await mcp.close(); }
       finally {
@@ -14781,18 +14783,18 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       } finally {
         await savingMcp.close();
       }
-      const details = await call('dmp_boom_get_item_info', { item_id: '123' });
-      expect(jsonContent(details)).toMatchObject({ id: 123, name: '示例商品' });
-      expect(jsonContent(details).url).toBe('https://dmp.taobao.com/report?itemId=123');
-      expect(jsonContent(details).tracknick).toBeUndefined();
-      expect(jsonContent(details).note).toBe('账号昵称 [redacted]');
-      expect(JSON.parse(String(jsonContent(details).moduleValues))).toEqual({ buttonUrl: '/report?itemId=123', unit: 'A && B' });
+      const details = await call('dmp_insight_get_item_info', { item_id: '123' });
+      expect(jsonContent(details).product).toMatchObject({ id: 123, name: '示例商品' });
+      expect(jsonContent(details).product.url).toBe('https://dmp.taobao.com/report?itemId=123');
+      expect(jsonContent(details).product.tracknick).toBeUndefined();
+      expect(jsonContent(details).product.note).toBe('账号昵称 [redacted]');
+      expect(JSON.parse(String(jsonContent(details).product.moduleValues))).toEqual({ buttonUrl: '/report?itemId=123', unit: 'A && B' });
       expect(JSON.stringify(details)).not.toContain(token);
       expect(JSON.stringify(details)).not.toContain(browserToken);
       await page.Network.setCookie({ url: origin, name: 'fixture-sensitive-auth', value: currentAccount, secure: true });
       try {
         const beforeCredentialIdentity = observed.length;
-        expect(resultCode(await call('dmp_boom_get_item_info', { item_id: '123' }))).toBe('AUTH_UNVERIFIED');
+        expect(resultCode(await call('dmp_insight_get_item_info', { item_id: '123' }))).toBe('AUTH_UNVERIFIED');
         expect(businessRequestsSince(beforeCredentialIdentity)).toEqual([]);
       } finally {
         await page.Network.deleteCookies({ url: origin, name: 'fixture-sensitive-auth' });
@@ -14801,7 +14803,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       const legacyCalls = [
         { name: 'dmp_boom_list_shop_categories', args: {}, expected: expect.arrayContaining([{ cate1Id: 32, cate1Name: '一级终止类目' }]) },
         { name: 'dmp_boom_get_latest_date', args: {}, expected: { latestDate: '2026-10-02' } },
-        { name: 'dmp_boom_get_item_labels', args: { item_id: '123' }, expected: legacyLabels },
+        { name: 'dmp_insight_get_labels', args: { item_id: '123' }, expected: legacyLabels },
         { name: 'dmp_insight_get_item_info', args: { item_id: '123' }, expected: jsonContent(details) },
         { name: 'dmp_insight_get_labels', args: { item_id: '123' }, expected: legacyLabels },
         { name: 'dmp_insight_get_benchmark_list', args: { item_id: '123' },
@@ -14810,7 +14812,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         { name: 'dmp_insight_get_strategy_diagnose', args: { item_id: '123' }, expected: legacyStrategy },
         { name: 'dmp_insight_get_asset_overview', args: { item_id: '123' }, expected: legacyAssetOverview },
         { name: 'dmp_insight_get_context', args: { item_id: '123' }, expected: {
-          endDate: '2026-10-02', benchmarkId: 45, itemInfo: jsonContent(details),
+          endDate: '2026-10-02', benchmarkId: 45, itemInfo: jsonContent(details).product,
           benchmarkList: { list: [null, { benchmarkId: '0x2e' }, { benchmarkId: '45' }] }, assetOverview: legacyAssetOverview,
         } },
       ];
@@ -14822,15 +14824,15 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         expect(JSON.stringify(result), name).not.toContain(browserToken);
       }
       productProfileReply = { id: 456, itemId: '456', name: '不同商品' };
-      for (const tool of ['dmp_boom_get_item_info', 'dmp_insight_get_item_info', 'dmp_insight_get_context']) {
+      for (const tool of ['dmp_insight_get_item_info', 'dmp_insight_get_context']) {
         const beforeWrongItemCard = observed.length;
         const wrongItemCard = await call(tool, { item_id: '123' });
-        expect(resultCode(wrongItemCard)).toBe(tool === 'dmp_insight_get_context' ? 'PAGE_READ_FAILED' : 'IDENTITY_MISMATCH');
+        expect(resultCode(wrongItemCard)).toBe('PAGE_READ_FAILED');
         expect(JSON.stringify(wrongItemCard)).not.toContain('不同商品');
         expect(businessRequestsSince(beforeWrongItemCard).map(({ url }) => url.pathname)).toEqual(['/api/goods/item/info']);
       }
-      expect((await call('dmp_boom_get_item_info')).isError).toBe(true);
-      expect(jsonContent(await call('dmp_boom_get_item_info', { item_id: '456' }))).toMatchObject({ id: 456 });
+      expect((await call('dmp_insight_get_item_info')).isError).toBe(true);
+      expect(jsonContent(await call('dmp_insight_get_item_info', { item_id: '456' }))).toMatchObject({ product: { id: 456 } });
       productProfileReply = { name: '缺少商品编号的卡片' };
       const beforeUnidentifiedCard = observed.length;
       expect(resultCode(await call('dmp_insight_get_context', { item_id: '123' }))).toBe('PAGE_READ_FAILED');
@@ -14863,7 +14865,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       const promoFilter = JSON.parse(businessRequestsSince(beforePromoDetail)[0].body!).filterCondition;
       expect(JSON.parse(promoFilter)).toEqual(expect.arrayContaining([expect.objectContaining({ fieldId: 6903, values: ['371'] })]));
 
-      const newProduct = 'dmp_insight_get_new_product_profile';
+      const newProduct = 'dmp_insight_get_item_info';
       const productIdentity = { account_id: 'fixture-dmp-shop', store_id: '18', item_id: '123' };
       const defaultProductFields = { item_name: null, is_new: null, is_brand_new: null, new_item_label: null,
         online_days: null, stage_days: null, life_stage_code: null, life_stage: null, potential_level: null, support_rights: null };
@@ -14873,9 +14875,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         extension: { newProductPotentialLevel: '高潜', newProductSupportRights: [' 新品曝光 ', `新品诊断 ${token}`],
           accessToken: browserToken }, charge: 123 };
       const newProductResult = await call(newProduct, { item_id: ' 00123 ' });
-      expect(newProductResult.structuredContent).toEqual({ ...productIdentity, item_name: '示例新品', is_new: true,
+      expect(jsonContent(newProductResult).new_product).toEqual({ item_name: '示例新品', is_new: true,
         is_brand_new: false, new_item_label: 2, online_days: 0, stage_days: 0, life_stage_code: 2, life_stage: '新品',
         potential_level: '高潜', support_rights: ['新品曝光', '新品诊断 [redacted]'] });
+      expect(jsonContent(newProductResult)).toMatchObject({ ...productIdentity, product: { charge: 123 } });
       expect(JSON.stringify(newProductResult)).not.toContain(token);
       expect(JSON.stringify(newProductResult)).not.toContain(browserToken);
       const profileRequests = businessRequestsSince(beforeProduct);
@@ -14885,12 +14888,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
 
       productProfileReply = { itemId: '123', isNew: false, isBrandNew: true, newItemLabel: 0, onlineDays: -3,
         curStageDays: 1.5, lifeStageCode: '2', extension: { newProductSupportRights: [] } };
-      expect((await call(newProduct, { item_id: '123' })).structuredContent).toEqual({ ...productIdentity,
-        ...defaultProductFields, is_new: false, is_brand_new: true, new_item_label: 0, support_rights: [] });
+      expect(jsonContent(await call(newProduct, { item_id: '123' })).new_product).toEqual({ ...defaultProductFields, is_new: false, is_brand_new: true, new_item_label: 0, support_rights: [] });
       productProfileReply = { id: '9007199254740993', name: '大商品 ID', isNew: 2,
         extension: { newProductPotentialLevel: '', newProductSupportRights: ['可读项', {}] } };
-      expect((await call(newProduct, { item_id: '9007199254740993' })).structuredContent).toEqual({ ...productIdentity,
-        ...defaultProductFields, item_id: '9007199254740993', item_name: '大商品 ID' });
+      expect(jsonContent(await call(newProduct, { item_id: '9007199254740993' })).new_product).toEqual({ ...defaultProductFields, item_name: '大商品 ID' });
       for (const reply of [{ id: '124', itemId: 123 }, { id: false, itemId: 123 }, { id: null, itemId: 123 }, {}, null, []]) {
         productProfileReply = reply;
         expect(resultCode(await call(newProduct, { item_id: '123' }))).toBe('PAGE_READ_FAILED');
@@ -14910,8 +14911,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       productProfileReply = { id: Number.MAX_SAFE_INTEGER + 1 };
       expect(resultCode(await call(newProduct, { item_id: '9007199254740992' }))).toBe('PAGE_READ_FAILED');
       productProfileReply = undefined;
-      expect((await call(newProduct, { item_id: '123' })).structuredContent)
-        .toEqual({ ...productIdentity, ...defaultProductFields, item_name: '示例商品' });
+      expect(jsonContent(await call(newProduct, { item_id: '123' })).new_product)
+        .toEqual({ ...defaultProductFields, item_name: '示例商品' });
       switchAt = accessCalls + 3;
       const switchedProduct = await call(newProduct, { item_id: '123' });
       expect(resultCode(switchedProduct)).toBe('IDENTITY_MISMATCH');
@@ -15059,15 +15060,15 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       const metricDefinitions = { metrics: [{ key: 'uv', name: '访客数', display_format: 'number' }], skipped_metrics: 0 };
       for (const view of ['indicators', 'trend'] as const) {
         const before = observed.length;
-        expect(jsonContent(await call(`dmp_insight_get_traffic_${view}`, { item_id: '123' }))).toEqual({
+        expect(jsonContent(await call(view === 'trend' ? 'dmp_insight_get_traffic_chart' : 'dmp_insight_get_traffic_indicators', { item_id: '123' }))).toEqual({
           ...context, channel_mode: 1, ...metricDefinitions,
           ...(view === 'trend' ? { status: 'results', skipped_points: 0,
             points: [{ date: '2026-10-01', values: { uv: 25 } }, { date: '2026-10-02', values: { uv: null } }],
           } : {}),
         });
         const requests = businessRequestsSince(before);
-        expect(requests.map(row => row.url.pathname)).toEqual([`${flowPath}/indicators`, ...(view === 'trend' ? [`${flowPath}/trend`] : [])]);
-        for (const { url } of requests) {
+        expect(requests.map(row => row.url.pathname)).toEqual([...(view === 'trend' ? ['/api/goods/item/info'] : []), `${flowPath}/indicators`, ...(view === 'trend' ? [`${flowPath}/trend`] : [])]);
+        for (const { url } of requests.filter(row => row.url.pathname.startsWith(flowPath))) {
           expect(Object.fromEntries(url.searchParams)).toMatchObject({ itemId: '123', channelMode: '1' });
           expect(url.searchParams.has('benchmarkId')).toBe(false);
         }
@@ -15095,7 +15096,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       ]);
       const invalidTrafficBefore = observed.length;
       expect((await call(trafficChannels, { item_id: '123', period: 0 })).isError).toBe(true);
-      expect((await call('dmp_insight_get_traffic_trend', { item_id: '123', period: 3 })).isError).toBe(true);
+      expect((await call('dmp_insight_get_traffic_chart', { item_id: '123', period: 3 })).isError).toBe(true);
       expect(observed).toHaveLength(invalidTrafficBefore);
       const aggregateTrafficBefore = observed.length;
       expect(jsonContent(await call('dmp_insight_get_traffic_analysis', { item_id: '123' }))).toEqual(flowReports);
@@ -15176,7 +15177,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       }
       trafficOverrides.trend = { itemId: '124', list: [{ date: '2026-10-02', uv: 7 }] };
       expect(resultCode(await call(trafficChart, chartArgs))).toBe('IDENTITY_MISMATCH');
-      expect(resultCode(await call('dmp_insight_get_traffic_trend', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('dmp_insight_get_traffic_chart', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
       trafficOverrides.trend = { itemId: 123, channelMode: 2, list: [{ date: '2026-10-02', uv: 7 }] };
       expect(resultCode(await call(trafficChart, chartArgs))).toBe('REPORT_FILTER_INVALID');
       trafficOverrides.trend = { list: [{ date: '2026-10-02', itemId: 124, uv: 7 }] };
@@ -15407,7 +15408,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(businessRequestsSince(beforeInvalidDates)).toHaveLength(0);
 
       insightReportEcho = { itemId: '123', pager: { currentPage: 1 } };
-      expect(resultCode(await call('dmp_insight_get_keyword_report_page', { item_id: '123', kind: 'delivered_items', page: 2 })))
+      expect(resultCode(await call('dmp_insight_list_promoted_items', { item_id: '123', page: 2 })))
         .toBe('REPORT_FILTER_INVALID');
       insightReportEcho = { itemId: '456' };
       expect(resultCode(await call('dmp_insight_get_keyword_overview', { item_id: '123', benchmark_id: 45 }))).toBe('IDENTITY_MISMATCH');
@@ -15419,9 +15420,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         ['delivered_keywords', 'delivered', '1'], ['undelivered_keywords', 'undelivered', null], ['delivered_items', 'delivered', '2'],
       ] as const) {
         const before = observed.length;
-        expect(jsonContent(await call('dmp_insight_get_keyword_report_page', { item_id: '123', kind, page: 2, page_size: 10 }))).toEqual({
-          ...context, kind, date_range: { minDate: '2026-09-28', maxDate: '2026-10-02' },
-          page: 2, page_size: 10, report: { list: [{ name: '帆布包', ctr: 0, paidCvr: '0.02' }], pager: { total: 11 } },
+        expect(jsonContent(await call(kind === 'delivered_items' ? 'dmp_insight_list_promoted_items' : 'dmp_insight_get_keyword_report_page', { item_id: '123', ...(kind !== 'delivered_items' && { kind }), page: 2, page_size: 10 }))).toEqual({
+          ...context, ...(kind !== 'delivered_items' && { kind }), date_range: { minDate: '2026-09-28', maxDate: '2026-10-02' },
+          page: 2, page_size: 10, report: { list: [{ name: '帆布包', ctr: 0, paidCvr: '0.02', ...(kind === 'delivered_items' && { unknownField }) }], pager: { total: 11, ...(kind === 'delivered_items' && { unknownField }) } },
         });
         const requests = businessRequestsSince(before);
         expect(requests.map(value => value.url.pathname).sort()).toEqual(['/api_2/goods/dateRange', `/api_2/goods/keyword/${path}`]);
@@ -15598,7 +15599,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       audienceDateVerification = false;
       const retained = (await CDP.List({ port })).filter(candidate => !baselineTargets.has(candidate.id) &&
         candidate.id !== target.id && candidate.type === 'page' && candidate.url.startsWith(origin + '/'));
-      expect(retained).toHaveLength(1);
+      expect(retained, JSON.stringify(retained.map(page => ({ id: page.id, url: page.url })))).toHaveLength(1);
       const verificationTarget = retained[0].id;
       const verificationPage = await CDP({ port, target: verificationTarget });
       try {
@@ -15714,10 +15715,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       itemBenchmarksReply = { list: [{ benchmarkId: itemPoolId }] };
       const beforeAggregatePool = observed.length;
       const aggregatePool = await call('dmp_insight_get_asset_flow_analysis', { ...itemReportArgs, benchmark_id: itemPoolId });
-      expect(jsonContent(aggregatePool)).toMatchObject({ benchmarkFlowOverview: expect.any(Object), peerInflow: expect.any(Object) });
+      expect(jsonContent(aggregatePool)).toMatchObject({ overview: { item: expect.any(Object), benchmark: expect.any(Object) }, sections: ['overview'] });
       const aggregatePoolRequests = businessRequestsSince(beforeAggregatePool);
       expect(aggregatePoolRequests.filter(({ url }) => url.pathname === itemBenchmarksPath)).toHaveLength(1);
-      expect(aggregatePoolRequests.filter(({ url }) => url.searchParams.has('benchmarkId'))).toHaveLength(7);
+      expect(aggregatePoolRequests.filter(({ url }) => url.searchParams.has('benchmarkId'))).toHaveLength(1);
       expect(aggregatePoolRequests.filter(({ url }) => url.searchParams.has('benchmarkId'))
         .every(({ url }) => url.searchParams.get('benchmarkId') === itemPoolId)).toBe(true);
       const beforeLongKeyword = observed.length;
@@ -15769,45 +15770,53 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
 
       const legacyArgs = { item_id: '123', benchmark_id: 45, end_date: '2026-10-02' };
       const legacyTransfer = { list: [{ channelName: '商品详情', value: '100-200' }] };
-      const beforeLegacyFlow = observed.length;
-      const legacyFlow = jsonContent(await call('dmp_insight_get_asset_flow_analysis', { item_id: legacyArgs.item_id, benchmark_id: 45 }));
-      const legacyFlowRequests = businessRequestsSince(beforeLegacyFlow);
-      expect(legacyFlowRequests.filter(({ url }) => url.pathname === '/api_2/latestDay/dateRange')).toHaveLength(1);
-      const contributionRequest = legacyFlowRequests.find(({ url }) => url.pathname === '/dataplatform/dataset/report/query.json');
-      expect(JSON.parse(JSON.parse(contributionRequest?.body ?? '{}').filterCondition)[1].values.at(-1)).toBe('20261002');
-      expect(Object.keys(legacyFlow).sort()).toEqual([
-        'benchmarkDeepenTransferChannel', 'benchmarkFlowOverview', 'benchmarkInflowTransferChannel',
-        'benchmarkOutflowTransferChannel', 'benchmarkTransferChannel', 'channelContribution', 'competeDiagnose',
-        'deepenTransferChannel', 'flowOverview', 'inflowTransferChannel', 'outflowTransferChannel',
-        'peerInflow', 'peerOutflow', 'transferChannel',
-      ].sort());
-      expect(legacyFlow).toMatchObject({ transferChannel: legacyTransfer, inflowTransferChannel: legacyTransfer,
-        benchmarkTransferChannel: legacyTransfer, benchmarkInflowTransferChannel: legacyTransfer });
-
-      const channelFixture = { list: [{ channelName: '示例渠道', uv: 0, benchmarkUv: '<100', unknownField }] };
+      for (const direction of ['inflow', 'outflow', 'deepen']) {
+        const before = observed.length;
+        const selected = jsonContent(await call('dmp_insight_get_asset_flow_analysis', {
+          ...legacyArgs, sections: ['diagnosis', 'overview', 'channels'], direction,
+        }));
+        expect(selected).toMatchObject({ sections: ['diagnosis', 'overview', 'channels'], direction,
+          diagnosis: expect.any(Object), overview: { item: expect.any(Object), benchmark: expect.any(Object) },
+          channels: { item: legacyTransfer, benchmark: legacyTransfer } });
+        const requests = businessRequestsSince(before);
+        expect(requests.some(({ url }) => url.pathname.includes('/dataset/') || url.pathname.includes('/subject/list'))).toBe(false);
+        expect(requests.filter(({ url }) => url.pathname.includes('/transfer/channel'))).toHaveLength(2);
+      }
+      const beforeDefault = observed.length;
+      expect(jsonContent(await call('dmp_insight_get_asset_flow_analysis', { item_id: '123', benchmark_id: 45 })))
+        .toMatchObject({ sections: ['overview'], overview: expect.any(Object) });
+      expect(businessRequestsSince(beforeDefault).filter(({ url }) => !url.pathname.includes('dateRange'))).toHaveLength(2);
+      const channelFixture = { list: [{ channelName: '示例渠道', uv: 0, benchmarkUv: '<100' }] };
+      for (const channel of ['all', 'advertising', 'brand_advertising']) {
+        expect(jsonContent(await call('dmp_insight_get_channel_distribution', { item_id: '123', channel })))
+          .toMatchObject({ report: channelFixture });
+      }
+      expect(jsonContent(await call('dmp_insight_get_member_value_difference', { item_id: '123' })))
+        .toMatchObject({ report: { list: [{ product: '搜索推广', cost: '28.00', click: 0, dl_rate: null }] } });
       const emptyReport = { list: [] };
-      expect(jsonContent(await call('dmp_insight_get_channel_analysis', legacyArgs))).toEqual({
-        distribution: channelFixture, distributionAd: channelFixture, distributionBrandAd: channelFixture, memberValueDiff: memberValueFixture,
-      });
-      expect(jsonContent(await call('dmp_insight_get_crowd_analysis', legacyArgs))).toEqual({
+      expect(jsonContent(await call('dmp_insight_get_crowd_analysis', { item_id: '123' }))).toEqual({
         portraitLatestDay: { latestDate: '2026-10-02' }, featureLatestDay: { latestDate: '2026-10-01' },
         portraitChannels: emptyReport, compareChannels: emptyReport, crowd: { list: [{ name: '商品详情浏览人群', unknownField }] },
         coverage: { code: 'PAGE_READ_FAILED', error: expect.any(String) }, feature: featureFixture,
       });
       itemCoverageSelection = true;
-      const selectedCoverage = jsonContent(await call('dmp_insight_get_crowd_analysis', legacyArgs));
+      const selectedCoverage = jsonContent(await call('dmp_insight_get_crowd_analysis', { item_id: '123' }));
       expect(selectedCoverage.coverage).toEqual(audiencePeerCoverage);
       itemCoverageSelection = false;
       const beforeLegacyKeywords = observed.length;
-      expect(jsonContent(await call('dmp_insight_get_keyword_analysis', legacyArgs))).toEqual({
+      expect(jsonContent(await call('dmp_insight_get_keyword_analysis', { item_id: '123', benchmark_id: 45 }))).toEqual({
         dateRange: { minDate: '2026-09-28', maxDate: '2026-10-02' }, deliveredKeywords: keywordPageFixture,
-        undeliveredKeywords: keywordPageFixture, deliveredItems: keywordPageFixture, overview: keywordOverviewFixture,
+        undeliveredKeywords: keywordPageFixture, overview: keywordOverviewFixture,
       });
       const legacyKeywordPages = businessRequestsSince(beforeLegacyKeywords).filter(value =>
         /\/keyword\/(?:delivered|undelivered)$/.test(value.url.pathname));
-      expect(legacyKeywordPages).toHaveLength(3);
-      expect(legacyKeywordPages.every(({ url }) => url.searchParams.get('page') === '1' && url.searchParams.get('pageSize') === '5'))
-        .toBe(true);
+      expect(legacyKeywordPages).toHaveLength(2);
+      expect(legacyKeywordPages.every(({ url }) => url.searchParams.get('page') === '1' && url.searchParams.get('pageSize') === '5')).toBe(true);
+      for (const tool of ['dmp_insight_get_traffic_analysis', 'dmp_insight_get_crowd_analysis', 'dmp_insight_get_keyword_analysis']) {
+        const before = observed.length;
+        expect((await call(tool, { item_id: '123', end_date: '2026-10-02' })).isError).toBe(true);
+        expect(observed).toHaveLength(before);
+      }
 
       latestDmpDate = '20260231';
       expect(jsonContent(await call(transferChannels, { item_id: '123', direction: 'inflow' }))).toMatchObject({
@@ -15823,8 +15832,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(JSON.stringify(reportWithRedactions)).not.toContain(pageToken);
       expect(JSON.stringify(reportWithRedactions)).not.toContain(numericCredential);
       expect(jsonContent(reportWithRedactions).report).toEqual({ list: [{ channelName: '商品详情'.repeat(1500), value: '100-200' }] });
-      const legacyWithRedactions = jsonContent(await call('dmp_insight_get_asset_flow_analysis', legacyArgs));
-      expect(legacyWithRedactions.transferChannel.details).toEqual({
+      const legacyWithRedactions = jsonContent(await call('dmp_insight_get_asset_flow_analysis', { ...legacyArgs, sections: ['channels'] }));
+      expect(legacyWithRedactions.channels.item.details).toEqual({
         label: '推广 [redacted]; [redacted]; [redacted]', pageHeader: '[redacted]', short: '[redacted]',
         byCode: { '0': '业务零值' }, numericEcho: '报表 [redacted]', preferencePair: '[redacted]', url: '/report?itemId=123',
       });
@@ -15858,15 +15867,15 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         await previewClient.close();
       }
       businessState = 'forbidden';
-      expect(resultCode(await call('dmp_boom_get_item_info', { item_id: '123' }))).toBe('PERMISSION_DENIED');
+      expect(resultCode(await call('dmp_insight_get_item_info', { item_id: '123' }))).toBe('PERMISSION_DENIED');
       businessState = 'ready';
       const callsBefore = observed.filter(value => value.url.pathname === '/api/goods/item/info').length;
       switchAt = accessCalls + 2;
-      expect(resultCode(await call('dmp_boom_get_item_info', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
-      expect(resultCode(await call('dmp_boom_get_item_info', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('dmp_insight_get_item_info', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('dmp_insight_get_item_info', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
       expect(observed.filter(value => value.url.pathname === '/api/goods/item/info')).toHaveLength(callsBefore);
       businessState = 'expired';
-      expect(resultCode(await call('dmp_boom_get_item_info', { item_id: '123' }))).toBe('AUTH_EXPIRED');
+      expect(resultCode(await call('dmp_insight_get_item_info', { item_id: '123' }))).toBe('AUTH_EXPIRED');
       businessState = 'ready';
       switchAt = undefined;
       await fs.rename(snapshotFile, parkedSnapshot);
@@ -15878,7 +15887,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           `fixture-credential=${encodeURIComponent(visibleCookieValue)}`, `tracknick=${currentAccount}`].join('; '), csrfId: '', tokens: {},
       }));
       const beforeDefaultRead = observed.length;
-      expect(resultCode(await call('dmp_boom_get_item_info', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
+      expect(resultCode(await call('dmp_insight_get_item_info', { item_id: '123' }))).toBe('IDENTITY_MISMATCH');
       expect(businessRequestsSince(beforeDefaultRead)).toHaveLength(0);
       const beforeDefaultSnapshotMismatch = observed.length;
       for (const shopId of [19, undefined]) {
@@ -15890,7 +15899,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       await fs.rename(defaultSnapshotFile, path.join(dataDir, 'parked-default.json'));
       await fs.rename(parkedSnapshot, snapshotFile);
       await page.Network.setCookie({ url: origin, name: '_tb_token_', value: 'another-dmp-session', secure: true });
-      expect(jsonContent(await call('dmp_boom_get_item_info', { item_id: '123' }))).toMatchObject({ id: 123 });
+      expect(jsonContent(await call('dmp_insight_get_item_info', { item_id: '123' }))).toMatchObject({ product: { id: 123 } });
       expect(jsonContent(await call("check_login_status", fixtureCheckArgs({ platform: 'dmp' }))))
         .toMatchObject([{ status: 'VALID' }]);
       await fs.writeFile(snapshotFile, JSON.stringify({

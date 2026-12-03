@@ -88,8 +88,11 @@ async function checkServer(entry, directory) {
     await assert.rejects(client.readResource({ uri: unknownUri }), /not found/);
 
     const { tools } = await client.listTools();
-    for (const name of ['tb_search', 'tb_item_detail', 'check_login_status', 'get_wxt_overview']) {
+    for (const name of ['tb_search', 'tb_item_detail', 'check_login_status', 'wxt_get_scene_summary', 'wxt_list_campaign_page', 'taobao_databank_get_consumer_assets', 'taobao_star_get_order_effect', 'dmp_insight_list_promoted_items']) {
       assert.ok(tools.some(tool => tool.name === name), `Missing existing tool ${name}`);
+    }
+    for (const name of ['get_wxt_overview', 'get_wxt_plans', 'tb_search_current_page', 'taobao_databank_read_current_consumer_assets']) {
+      assert.ok(!tools.some(tool => tool.name === name), `Removed tool exposed: ${name}`);
     }
     const status = await client.callTool({ name: 'check_login_status', arguments: { platform: 'taobao' } });
     assert.ok(!status.isError);
@@ -108,6 +111,9 @@ try {
   const [tarball] = JSON.parse(execFileSync(process.execPath, [
     npm, 'pack', '--json', '--pack-destination', directory,
   ], { cwd: project, encoding: 'utf8' }));
+  for (const path of ['docs/tool-contracts/databank-native.md', 'docs/tool-contracts/taobao-star-native.md', 'docs/tool-restoration-decision.md']) {
+    assert.ok(tarball.files.some(file => file.path === path), `Missing packaged contract ${path}`);
+  }
   const packedSkills = tarball.files.map(({ path }) => path).filter(path => path.startsWith('skills/'));
   assert.deepEqual(packedSkills.sort(), publishedFiles.sort());
 

@@ -64,7 +64,7 @@ export function isTaobaoStarOrderList(url: URL): boolean {
   return url.origin === taobaoStarOrigin && !url.username && !url.password && url.pathname === orderListPage;
 }
 
-const browserRead = (request?: StarOrderQuery, identity?: PageIdentity) => {
+export const starNativeReadScript = (request: StarOrderQuery | undefined, identity: PageIdentity | undefined, nativeBody?: string) => {
   return String.raw`(async () => {
   function own(object, key) {
     return object == null ? undefined : Object.getOwnPropertyDescriptor(object, key)?.value;
@@ -120,7 +120,8 @@ const browserRead = (request?: StarOrderQuery, identity?: PageIdentity) => {
   if (query && role.scope !== expectedScope) return fail('IDENTITY_MISMATCH');
   const signal = readSignalWithDeadline(AbortSignal.timeout(6500));
   const exactFields = new Set(['memberId', 'oaAssetAccountMemberId', 'orderId', 'settleSeqId',
-    'projectId', 'eventId', 'proposalId', 'sellerBriefNo', 'orderBudget', 'serviceFeeBudget']);
+    'projectId', 'eventId', 'proposalId', 'sellerBriefNo', 'orderBudget', 'serviceFeeBudget',
+    'contentId', 'itemId', 'koxId', 'seedId', 'planId', 'campaignId', 'unitId', 'creativeId']);
 
   function localFailure() {
     if (verification()) return 'PLATFORM_VERIFICATION';
@@ -128,7 +129,7 @@ const browserRead = (request?: StarOrderQuery, identity?: PageIdentity) => {
     if (token() !== csrf) return 'AUTH_UNVERIFIED';
     if (storedRole()?.scope !== role.scope) return 'IDENTITY_MISMATCH';
   }
-  async function read(path, params, rejectedAs = 'PAGE_READ_FAILED') {
+  async function read(path, params, rejectedAs = 'PAGE_READ_FAILED', root = 'model', allowNull = false) {
     const url = new URL(path, origin);
     const encoded = [];
     for (const [key, value] of Object.entries({ bizCode: 'adstar', _tb_token_: csrf, ...params })) {
@@ -164,10 +165,10 @@ const browserRead = (request?: StarOrderQuery, identity?: PageIdentity) => {
     if (response?.status === 403 || /无权限|权限不足|没有权限|无权访问|PERMISSION_DENIED/i.test(message)) return fail('PERMISSION_DENIED');
     if (response?.type === 'opaqueredirect') return fail(stopForReadRedirect());
     if (response?.ok && body?.success === false) return fail(rejectedAs);
-    const payload = body?.model;
+    const payload = body?.[root];
     if (!response?.ok || !body || body.info?.ok === false ||
-        payload == null || typeof payload !== 'object') return fail('PAGE_READ_FAILED');
-    return { model: payload };
+        (payload === null ? !allowNull : payload === undefined || typeof payload !== 'object')) return fail('PAGE_READ_FAILED');
+    return { model: payload, scope: body };
   }
 
   {
@@ -186,6 +187,7 @@ const browserRead = (request?: StarOrderQuery, identity?: PageIdentity) => {
     if (!query) return { kind: 'account', accountId, businessId, authorizationScope: role.scope };
   }
 
+  ${nativeBody ? `return await (async () => { ${nativeBody} })();` : ''}
   const params = { saleType: 1, pageNo: query.page, pageSize: query.pageSize };
   if (role.roleType === 5) params.memberType = query.memberType ?? '5';
   else if (query.memberType !== undefined) return fail('REPORT_FILTER_INVALID');
@@ -251,7 +253,7 @@ const browserRead = (request?: StarOrderQuery, identity?: PageIdentity) => {
 };
 
 async function readOnStarPage(page: PageProbe, request?: StarOrderQuery, identity?: PageIdentity) {
-  const result = await evaluateUntilVerification(page, browserRead(request, identity), 'main', request ? 650_000 : 1_000) as
+  const result = await evaluateUntilVerification(page, starNativeReadScript(request, identity), 'main', request ? 650_000 : 1_000) as
     StarAccount | StarOrders | StarFailure | null;
   if (result && 'failure' in result) throw new CdpPageError(result.failure);
   return result;

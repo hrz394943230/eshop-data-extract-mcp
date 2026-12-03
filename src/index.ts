@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import "./env.js"; // Must initialize configuration before importing platform modules.
+import { wxtSummaryInput, wxtSummaryOutput, wxtSummaryTool, wxtCampaignsInput, wxtCampaignsOutput, wxtCampaignsTool } from './tools/wxt-unified.js';
+import { dmpInsightPromotedItemsSchema, dmpInsightPromotedItemsTool } from './tools/dmp-insight-raw.js';
 import { isPlatformExposed } from './platform-exposure.js';
-import "./env.js"; // loads .env into process.env if present (no-op otherwise)
 import { createServerShutdown } from './server-shutdown.js';
 import { disposeWorkerTab } from './taobao-cdp/session.js';
 import { registerSkillResources } from "./skill-resources.js";
@@ -25,12 +27,9 @@ import { registerDouyinShopAftersaleTools } from './tools/douyin-shop-aftersales
 import { registerQianchuanMaterialTools } from './tools/qianchuan-material.js';
 import { registerTaobaoStarTools } from './tools/taobao-star.js';
 import { registerDatabankTools } from './tools/databank-assets.js';
-import { getWxtOverviewTool, getWxtOverviewSchema } from "./tools/get-wxt-overview.js";
-import { getWxtPlansTool, getWxtPlansSchema } from "./tools/get-wxt-plans.js";
+import { registerDatabankNativeTools } from './tools/databank-native.js';
 import {
-  wxtGetAccountSchema, wxtGetAccountTool, wxtGetSceneSummarySchema, wxtGetSceneSummaryTool,
-  wxtCompareSceneSummarySchema, wxtCompareSceneSummaryTool, wxtSceneSummaryComparisonOutputSchema,
-  wxtListCampaignPageSchema, wxtListCampaignPageTool, wxtSceneSummaryOutputSchema,
+  wxtGetAccountSchema, wxtGetAccountTool,
   wxtGetCampaignAdgroupsSchema, wxtGetCampaignAdgroupsTool, wxtCampaignAdgroupsOutputSchema,
 } from './tools/wxt-reports.js';
 import {
@@ -129,8 +128,6 @@ import {
   dmpLeafAudienceComparisonInput, dmpLeafAudienceComparisonOutput, dmpLeafAudienceComparisonTool,
 } from './tools/dmp-shop.js';
 import {
-  dmpGetItemInfoSchema, dmpGetItemInfoTool,
-  dmpGetItemLabelsSchema, dmpGetItemLabelsTool,
   dmpGetBenchmarkListSchema, dmpGetBenchmarkListTool,
 } from './tools/dmp-item.js';
 import {
@@ -142,7 +139,6 @@ import {
 import {
   dmpInsightContextSchema, dmpInsightContextTool,
   dmpInsightItemInfoRawSchema, dmpInsightItemInfoRawTool,
-  dmpInsightNewProductProfileSchema, dmpInsightNewProductProfileTool, dmpNewProductProfileOutputSchema,
   dmpInsightBenchmarkListRawSchema, dmpInsightBenchmarkListRawTool,
   dmpInsightGrowthPathSchema, dmpInsightGrowthPathTool,
   dmpInsightLabelsRawSchema, dmpInsightLabelsRawTool,
@@ -159,7 +155,6 @@ import {
   dmpInsightAssetTransferChannelsSchema, dmpInsightAssetTransferChannelsTool,
   dmpInsightAssetTransferChannelComparisonSchema, dmpInsightAssetTransferChannelComparisonTool, dmpAssetTransferChannelComparisonOutputSchema,
   dmpInsightAssetChannelContributionSchema, dmpInsightAssetChannelContributionTool,
-  dmpInsightChannelAnalysisSchema, dmpInsightChannelAnalysisTool,
   dmpInsightChannelDistributionSchema, dmpInsightChannelDistributionTool,
   dmpInsightMemberValueDifferenceSchema, dmpInsightMemberValueDifferenceTool,
   dmpInsightCrowdAnalysisSchema, dmpInsightCrowdAnalysisTool,
@@ -227,6 +222,7 @@ registerDouyinShopAftersaleTools(server);
 registerQianchuanMaterialTools(server);
 registerTaobaoStarTools(server);
 registerDatabankTools(server);
+registerDatabankNativeTools(server);
 registerSycmNativeTools(server);
 registerSycmRivalTools(server);
 
@@ -235,22 +231,6 @@ registerAuthTools(server);
 // ═══════════════════════════════════════════════════════
 // 万相台 (WXT) 工具
 // ═══════════════════════════════════════════════════════
-
-server.registerTool("get_wxt_overview", {
-  description: "拉取万相台各场景的汇总报表数据（/report/query.json），不做任何聚合/分类/诊断。",
-  inputSchema: z.object(getWxtOverviewSchema),
-}, withOutputFormat(getWxtOverviewTool, {
-    module: 'wxt',
-  }));
-
-server.registerTool("get_wxt_plans", {
-  description: "拉取万相台各场景的计划明细（/campaign/horizontal/findPage.json），支持按 scene/date/status/item_id 列表筛选",
-  inputSchema: z.object(getWxtPlansSchema),
-}, withOutputFormat(getWxtPlansTool, {
-    module: 'wxt',
-    save: true,
-    fileNameFn: () => `wxt_plans_${randomUUID()}`,
-  }));
 
 server.registerTool('wxt_get_account', {
   description: '核对已登记万相台会话的账户和会员标识。',
@@ -266,26 +246,18 @@ server.registerTool('wxt_list_marketing_scenes', {
 }, args => pageToolResponse(() => wxtListMarketingScenesTool(args)));
 
 server.registerTool('wxt_get_scene_summary', {
-  description: '读取一个万相台场景和日期区间的实时或结算汇总，保留无数据和指标缺值。',
-  inputSchema: wxtGetSceneSummarySchema,
-  outputSchema: wxtSceneSummaryOutputSchema,
+  description: '按场景和日期查询万相台效果，支持多场景及实时、结算或两种口径对照，保留缺值。',
+  inputSchema: wxtSummaryInput,
+  outputSchema: wxtSummaryOutput,
   annotations: { readOnlyHint: true },
-}, args => pageToolResponse(() => wxtGetSceneSummaryTool(args)));
-
-server.registerTool('wxt_compare_scene_summary', {
-  description: '按同一万相台账户、场景、日期和归因口径分别读取实时与结算汇总。',
-  inputSchema: wxtCompareSceneSummarySchema,
-  outputSchema: wxtSceneSummaryComparisonOutputSchema,
-  annotations: { readOnlyHint: true },
-}, args => pageToolResponse(() => wxtCompareSceneSummaryTool(args)));
+}, args => pageToolResponse(() => wxtSummaryTool(args)));
 
 server.registerTool('wxt_list_campaign_page', {
-  description: '读取单个万相台场景的一页推广计划及其可见单元，支持按偏移量续读。',
-  inputSchema: wxtListCampaignPageSchema,
+  description: '按场景、日期和商品筛选推广计划及其单元；支持每场景有界批量读取及 next_offsets 续页。',
+  inputSchema: wxtCampaignsInput,
+  outputSchema: wxtCampaignsOutput,
   annotations: { readOnlyHint: true },
-}, withOutputFormat(wxtListCampaignPageTool, {
-  module: 'wxt', save: true, fileNameFn: params => `wxt_campaign_${params.offset ?? 0}_${randomUUID()}`,
-}));
+}, args => pageToolResponse(() => wxtCampaignsTool(args)));
 
 server.registerTool('wxt_get_campaign_detail', {
   description: '按计划 ID 直接读取万相台计划的预算、投放状态、出价设置和所属计划组。',
@@ -792,16 +764,6 @@ server.registerTool("dmp_boom_list_shop_items", {
     fileNameFn: (p) => `dmp_boom_shop_items_${p.keyword ?? 'all'}`,
   }));
 
-server.registerTool("dmp_boom_get_item_info", {
-  description: "【打爆路径】获取商品基础信息：生命周期阶段（冷启期→成长期→成熟期→爆品期→衰退期）、上架天数、类目名。必须指定 item_id，不沿用浏览器页面选择",
-  inputSchema: z.object(withDmpTab(dmpGetItemInfoSchema)),
-}, withDmpOutput(dmpGetItemInfoTool, { module: 'dmp' }));
-
-server.registerTool("dmp_boom_get_item_labels", {
-  description: "【打爆路径】获取商品标签画像和 DMP 推荐的推广策略建议",
-  inputSchema: z.object(withDmpTab(dmpGetItemLabelsSchema)),
-}, withDmpOutput(dmpGetItemLabelsTool, { module: 'dmp' }));
-
 server.registerTool("dmp_boom_get_latest_date", {
   description: "【打爆路径】获取指定场景最新可用的数据日期（数据通常有 T+1 延迟），默认场景 goodsSpuCompete",
   inputSchema: z.object(withDmpTab(dmpGetLatestDateSchema)),
@@ -879,7 +841,7 @@ server.registerTool("dmp_insight_get_strategy_diagnose", {
 }, withDmpOutput(dmpInsightStrategyDiagnoseRawTool, { module: 'dmp' }));
 
 server.registerTool("dmp_insight_get_asset_flow_analysis", {
-  description: "【单品洞察/CDP】获取资产流动竞争分析全部数据（竞争诊断、本品/标杆流动概况、流入/加深/流出资产分析渠道、本品/标杆渠道对比、同行流入/流出明细）。原样透传页面相关 API data",
+  description: "【单品洞察/CDP】按需查询单品资产流动诊断、概况或一个方向的本品/标杆渠道。默认仅概况；同行名单及渠道贡献使用专用工具",
   inputSchema: z.object(withDmpTab(dmpInsightAssetFlowAnalysisSchema)),
 }, withDmpOutput(dmpInsightAssetFlowAnalysisTool, { module: 'dmp' }));
 
@@ -930,16 +892,9 @@ server.registerTool('dmp_insight_get_asset_channel_contribution', {
 }, withDmpOutput(dmpInsightAssetChannelContributionTool, { module: 'dmp' }));
 
 server.registerTool("dmp_insight_get_item_info", {
-  description: "【单品洞察/CDP】获取单品信息卡片原始数据。原样透传 /api/goods/item/info 的 data",
+  description: "【单品洞察/CDP】查询商品经营档案，返回完整原生信息卡与规范化新品、生命周期和扶持权益字段",
   inputSchema: z.object(withDmpTab(dmpInsightItemInfoRawSchema)),
 }, withDmpOutput(dmpInsightItemInfoRawTool, { module: 'dmp' }));
-
-server.registerTool('dmp_insight_get_new_product_profile', {
-  description: '核对商品身份，读取达摩盘商品信息卡里的新品标记、生命周期、潜力等级和新品扶持权益字段。',
-  inputSchema: z.strictObject(withDmpTab(dmpInsightNewProductProfileSchema)),
-  outputSchema: dmpNewProductProfileOutputSchema,
-  annotations: { readOnlyHint: true },
-}, args => pageToolResponse(() => withDmpReportPage(() => dmpInsightNewProductProfileTool(args), args.tab_id)));
 
 server.registerTool("dmp_insight_get_labels", {
   description: "【单品洞察/CDP】获取分析结论/商品标签/策略洞察原始数据。原样透传 /api/goods/analysis/label 的 data",
@@ -957,12 +912,6 @@ server.registerTool('dmp_insight_get_traffic_indicators', {
   annotations: { readOnlyHint: true },
 }, withSavedDmpOutput((args: { item_id: string }) => dmpInsightTrafficSeriesTool(args, 'indicators'), 'traffic_indicators'));
 
-server.registerTool('dmp_insight_get_traffic_trend', {
-  description: '读取单品流量趋势，按平台指标目录返回每日数值、名称和显示格式。',
-  inputSchema: z.strictObject(withDmpTab(dmpInsightTrafficSeriesSchema)),
-  annotations: { readOnlyHint: true },
-}, withSavedDmpOutput((args: { item_id: string }) => dmpInsightTrafficSeriesTool(args, 'trend'), 'traffic_trend'));
-
 server.registerTool('dmp_insight_get_traffic_chart', {
   description: '读取单品流量总览图表，按指标定义返回名称、显示格式和每日趋势值。',
   inputSchema: z.strictObject(withDmpTab(dmpInsightTrafficChartSchema)),
@@ -975,11 +924,6 @@ server.registerTool('dmp_insight_get_traffic_channels', {
   inputSchema: z.strictObject(withDmpTab(dmpInsightTrafficChannelsSchema)),
   annotations: { readOnlyHint: true },
 }, withSavedDmpOutput(dmpInsightTrafficChannelsTool, 'traffic_channels'));
-
-server.registerTool("dmp_insight_get_channel_analysis", {
-  description: "【单品洞察/CDP】获取单品渠道分析原始数据（页面渠道分布，并保留会员价值渠道差异接口）。原样透传页面相关 API data",
-  inputSchema: z.object(withDmpTab(dmpInsightChannelAnalysisSchema)),
-}, withDmpOutput(dmpInsightChannelAnalysisTool, { module: 'dmp' }));
 
 server.registerTool('dmp_insight_get_channel_distribution', {
   description: '读取指定商品和标杆下的全部、广告或品牌广告渠道分布。',
@@ -1015,7 +959,7 @@ server.registerTool('dmp_insight_get_related_audience', {
 }, args => pageToolResponse(() => withDmpReportPage(() => dmpInsightRelatedAudienceTool(args), args.tab_id)));
 
 server.registerTool("dmp_insight_get_keyword_analysis", {
-  description: "【单品洞察/CDP】获取单品关键词分析原始数据；scene_id 可传 371 限定关键词推广。原样透传页面相关 API data",
+  description: "【单品洞察/CDP】查询单品关键词概况和已投放、未投放词明细；各列表使用相同页码，不包含投放商品",
   inputSchema: z.object(withDmpTab(dmpInsightKeywordAnalysisSchema)),
 }, withDmpOutput(dmpInsightKeywordAnalysisTool, { module: 'dmp' }));
 
@@ -1026,7 +970,7 @@ server.registerTool('dmp_insight_get_keyword_overview', {
 }, withSavedDmpOutput(dmpInsightKeywordOverviewTool, 'keyword_overview'));
 
 server.registerTool('dmp_insight_get_keyword_report_page', {
-  description: '单独读取一页已投放关键词、未投放关键词或已投放商品，并返回关键词报表可用日期。',
+  description: '读取一页已投放或未投放关键词，并返回报表可用日期。',
   inputSchema: z.strictObject(withDmpTab(dmpInsightKeywordReportPageSchema)),
   annotations: { readOnlyHint: true },
 }, withSavedDmpOutput(dmpInsightKeywordReportPageTool, 'keyword_report_page'));
@@ -1038,6 +982,11 @@ server.registerTool('dmp_insight_list_peer_transfers', {
 }, withDmpOutput(dmpInsightPeerTransfersTool, {
   module: 'dmp', save: true, fileNameFn: params => `dmp_peer_${params.direction}_${params.page ?? 1}_${randomUUID()}`,
 }));
+
+server.registerTool('dmp_insight_list_promoted_items', {
+  description: '分页查询单品关联的已投放商品及表现，返回平台实际可用日期范围。',
+  inputSchema: z.strictObject(withDmpTab(dmpInsightPromotedItemsSchema)), annotations: { readOnlyHint: true },
+}, withSavedDmpOutput(dmpInsightPromotedItemsTool, 'promoted_items'));
 
 const shutdown = createServerShutdown(server, disposeWorkerTab);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

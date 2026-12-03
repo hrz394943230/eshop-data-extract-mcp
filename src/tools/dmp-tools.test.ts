@@ -79,6 +79,8 @@ vi.mock('../dmp/index.js', () => ({
     data: [{ _row: '关键词推广 | 手动出价', impressions: 3000, impressions_comp: '1000-5000' }],
   }),
   getInsightContext: vi.fn().mockResolvedValue({ endDate: '2026-05-13', itemInfo: { id: 123 } }),
+  getDmpReportIdentity: vi.fn().mockReturnValue({ tabId: 'internal', accountId: 'a', storeId: '1' }),
+  getVerifiedInsightItemInfo: vi.fn().mockResolvedValue({ id: 123, name: '连衣裙', isNew: false, extension: { newProductSupportRights: [] } }),
   getInsightItemInfo: vi.fn().mockResolvedValue({ id: 123, name: '连衣裙' }),
   getInsightBenchmarkList: vi.fn().mockResolvedValue({ list: [{ benchmarkId: 1 }] }),
   getInsightGrowthPath: vi.fn().mockResolvedValue({ tips: '成长路径' }),
@@ -283,7 +285,7 @@ describe('单品洞察 CDP 原始透传工具', () => {
 
   it('覆盖页面基础模块工具', async () => {
     await expect(dmpInsightContextTool(base)).resolves.toHaveProperty('itemInfo');
-    await expect(dmpInsightItemInfoRawTool({ item_id: '123' })).resolves.toHaveProperty('id', 123);
+    await expect(dmpInsightItemInfoRawTool({ item_id: '123' })).resolves.toMatchObject({ item_id: '123', product: { id: 123, name: '连衣裙' }, new_product: { is_new: false, support_rights: [] } });
     await expect(dmpInsightBenchmarkListRawTool({ item_id: '123' })).resolves.toHaveProperty('list');
     await expect(dmpInsightGrowthPathTool(base)).resolves.toHaveProperty('tips');
     await expect(dmpInsightLabelsRawTool({ item_id: '123' })).resolves.toHaveProperty('labelList');

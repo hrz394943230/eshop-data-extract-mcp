@@ -43,7 +43,10 @@
     "docs/authentication.md",
     "docs/api-session-migration.md",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "docs/tool-contracts/databank-native.md",
+    "docs/tool-contracts/taobao-star-native.md",
+    "docs/tool-restoration-decision.md"
   ],
   "engines": {
     "node": ">=18"
