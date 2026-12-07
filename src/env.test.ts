@@ -15,15 +15,24 @@ describe('entry-point environment initialization', () => {
       const dataDir = path.join(cwd, 'data');
       await fs.writeFile(path.join(cwd, '.env'), `CDP_PORT=19234\nESHOP_MCP_DATA_DIR=${dataDir}\nESHOP_MCP_TRUNCATE=true\n`);
       const script = `await import(${JSON.stringify(new URL('./index.ts', import.meta.url).href)});
-        const { CDP_PORT, DATA_DIR, TRUNCATE_OUTPUT } = await import(${JSON.stringify(new URL('./config.ts', import.meta.url).href)});
-        process.stdout.write(JSON.stringify({ CDP_PORT, DATA_DIR, TRUNCATE_OUTPUT }));
+        const { CDP_PORT, DATA_DIR, CHROME_USER_DATA_DIR, TRUNCATE_OUTPUT } = await import(${JSON.stringify(new URL('./config.ts', import.meta.url).href)});
+        process.stdout.write(JSON.stringify({ CDP_PORT, DATA_DIR, CHROME_USER_DATA_DIR, TRUNCATE_OUTPUT }));
         process.exit(0);`;
       for (const port of [undefined, '19235']) {
+        const chromeDir = port ? path.join(cwd, 'merchant-override') : undefined;
         const { stdout } = await promisify(execFile)(process.execPath,
           ['--import', createRequire(import.meta.url).resolve('tsx'), '--input-type=module', '-e', script], {
-            cwd, env: { ...process.env, CDP_PORT: port, ESHOP_MCP_DATA_DIR: undefined, ESHOP_MCP_TRUNCATE: undefined }, timeout: 15_000,
+            cwd, env: {
+              ...process.env, CDP_PORT: port, CHROME_USER_DATA_DIR: chromeDir,
+              ESHOP_MCP_DATA_DIR: undefined, ESHOP_MCP_TRUNCATE: undefined,
+            }, timeout: 15_000,
           });
-        expect(JSON.parse(stdout)).toEqual({ CDP_PORT: port ? Number(port) : 19234, DATA_DIR: dataDir, TRUNCATE_OUTPUT: true });
+        expect(JSON.parse(stdout)).toEqual({
+          CDP_PORT: port ? Number(port) : 19234,
+          DATA_DIR: dataDir,
+          CHROME_USER_DATA_DIR: chromeDir ?? path.join(dataDir, 'chrome-merchant'),
+          TRUNCATE_OUTPUT: true,
+        });
       }
     } finally {
       await fs.rm(cwd, { recursive: true, force: true });

@@ -11,6 +11,7 @@ import { TaobaoError } from '../taobao/api/errors.js';
 const runtimeEvaluate = vi.fn();
 const getCookies = vi.fn();
 const verifyIdentity = vi.fn();
+vi.mock('../cookie/managed-chrome.js', () => ({ withBuyerBrowserRead: (run: () => unknown) => run() }));
 vi.mock('./session.js', () => ({
   ensureWorkerTab: async () => ({
     client: {

@@ -309,6 +309,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
 
     const args = [
       `--remote-debugging-port=${port}`,
+      '--enable-automation',
       `--user-data-dir=${profileDir}`,
       '--headless=new',
       '--no-startup-window',
@@ -12505,9 +12506,16 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     await fs.writeFile(path.join(localChromeDir, 'DevToolsActivePort'),
       `${port}\n${new URL(webSocketDebuggerUrl).pathname}\n`);
     const buyerProfileDir = path.join(dataDir, 'chrome-taobao-buyer');
+    const address = httpsFixture.address();
+    if (!address || typeof address === 'string') throw new Error('HTTPS fixture unavailable');
+    const fixtureSpki = createHash('sha256').update(
+      new X509Certificate(fixtureTls.cert).publicKey.export({ type: 'spki', format: 'der' }),
+    ).digest('base64');
     const buyerChrome = spawn(executable, [
-      '--remote-debugging-port=0', `--user-data-dir=${buyerProfileDir}`,
+      '--remote-debugging-port=0', '--enable-automation', `--user-data-dir=${buyerProfileDir}`,
       '--headless=new', '--no-startup-window', '--no-first-run', '--no-default-browser-check',
+      '--no-proxy-server', `--host-resolver-rules=MAP www.taobao.com 127.0.0.1:${address.port}`,
+      `--ignore-certificate-errors-spki-list=${fixtureSpki}`,
       ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
     ], { stdio: 'ignore' });
     const mcp = new Client({ name: 'buyer-login-integration', version: '1.0.0' });
@@ -12556,7 +12564,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       const request = { name: "login", arguments: fixtureBuyerArgs({}) };
       const pending = await mcp.callTool(request);
       expect(pending.isError).not.toBe(true);
-      expect(jsonContent(pending)).toMatchObject({ success: false, status: 'waiting_for_verification' });
+      expect(jsonContent(pending), String(jsonContent(pending).message)).toMatchObject({ success: false, status: 'waiting_for_verification' });
       expect(existsSync(path.join(dataDir, 'cookies', 'taobao'))).toBe(false);
       expect((await browser.Target.getTargets()).targetInfos).toContainEqual(expect.objectContaining({
         targetId, url: 'https://sec.taobao.com/verification',
@@ -12950,7 +12958,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       new X509Certificate(fixtureTls.cert).publicKey.export({ type: 'spki', format: 'der' }),
     ).digest('base64');
     const buyerChrome = spawn(executable, [
-      '--remote-debugging-port=0', `--user-data-dir=${buyerProfile}`, '--headless=new',
+      '--remote-debugging-port=0', '--enable-automation', `--user-data-dir=${buyerProfile}`, '--headless=new',
       '--no-startup-window', '--no-first-run', '--no-default-browser-check', '--no-proxy-server',
       `--host-resolver-rules=MAP www.taobao.com 127.0.0.1:${address.port}`,
       `--ignore-certificate-errors-spki-list=${fixtureSpki}`,

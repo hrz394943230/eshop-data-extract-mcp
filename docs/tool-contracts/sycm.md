@@ -4,7 +4,7 @@
 
 每次查询前后核对身份及凭据作用域；平台接受的正常 Cookie 轮换不等于会话失效。接口结果经过凭据过滤。遇到人工验证时保留原执行页，由账号使用人在 Chrome 中完成后重试。 [生意参谋网页客户端](https://g.alicdn.com/dt/sycm-micro-v2/2.0.214/index.js)
 
-登录后可运行真实接口验收，默认连接 `9222`，其他端口通过 `CDP_PORT` 指定。脚本只打印用例状态、错误码和计数。
+登录后可运行真实接口验收，默认复用 MCP 管理的商家 Chrome。使用自行管理的 Chrome 时才设置 `CDP_PORT`。脚本只打印用例状态、错误码和计数。
 
 ```sh
 node --import tsx scripts/sycm-live-uat.mjs

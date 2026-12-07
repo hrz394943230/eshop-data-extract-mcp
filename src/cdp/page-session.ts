@@ -174,10 +174,11 @@ function observeReadRedirect(client: CDP.Client, frameId: string, source: string
   };
 }
 
-async function connect(): Promise<CDP.Client> {
+async function connect(allowLaunch = false): Promise<CDP.Client> {
   try {
-    return await connectBrowserTarget();
-  } catch {
+    return await connectBrowserTarget(allowLaunch);
+  } catch (error) {
+    if (error instanceof CdpPageError) throw error;
     throw new CdpPageError('CDP_UNAVAILABLE');
   }
 }
@@ -591,6 +592,7 @@ async function withExclusiveWorkPage<T>(
   const targetId = pendingTarget?.targetId ?? await createOwnedPageTarget(browser, { url: 'about:blank', browserContextId, background: true });
   let tab: ConnectedTab | undefined;
   let preserve = false;
+  let failed = false;
   try {
     tab = await attachTab(targetId);
     const { targetInfo } = await withTimeout(browser.Target.getTargetInfo({ targetId }), tab.disconnection);
@@ -606,6 +608,7 @@ async function withExclusiveWorkPage<T>(
     confirmDestination(observed);
     return await read(await bindPage(tab, definition, observed), targetId);
   } catch (error) {
+    failed = true;
     if (isPlatformVerification(error)) {
       preserve = true;
       pendingWorkPages.set(pendingKey, targetId);
@@ -616,7 +619,7 @@ async function withExclusiveWorkPage<T>(
     try {
       if (!preserve) await closeOwnedPageTarget(browser, targetId);
     } catch {
-      throw new CdpPageError('WORK_PAGE_CLEANUP_FAILED');
+      if (!failed) throw new CdpPageError('WORK_PAGE_CLEANUP_FAILED');
     }
   }
 }
@@ -629,7 +632,7 @@ export async function readManagedSessionPage<T>(
   definition: PageDefinition, url: URL, expectedIdentity: PageIdentity,
   read: (page: PageProbe, tabId: string, identity: PageIdentity) => Promise<T>,
 ): Promise<T> {
-  const browser = await connect();
+  const browser = await connect(true);
   try {
     return await withWorkPage(browser, definition, undefined, url,
       destination => destination.origin === url.origin && definition.classify(destination) === 'supported', async (page, tabId) => {

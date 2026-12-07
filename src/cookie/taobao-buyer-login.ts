@@ -1,12 +1,9 @@
 import CDP from 'chrome-remote-interface';
 import type { Protocol } from 'devtools-protocol';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { browserHasVerificationNotice, CdpPageError } from '../cdp/page-errors.js';
 import { taobaoPageDefinition } from '../cdp/taobao-page.js';
-import { CHROME_USER_DATA_DIR, DATA_DIR } from '../config.js';
-import { launchChrome } from './chrome-launcher.js';
+import { chromeProfileEndpoint, localChromeDir } from './chrome-profile.js';
+import { managedChromeEndpoint, withInteractiveChrome } from './managed-chrome.js';
 import type { PlatformDef } from './platform.js';
 import { storedAccountIdPattern, type CookieEntry } from './types.js';
 
@@ -14,7 +11,6 @@ const homeUrl = 'https://www.taobao.com/';
 const homeOrigin = new URL(homeUrl).origin;
 const cookieUrls = [homeUrl, 'https://login.taobao.com/', 'https://item.taobao.com/',
   'https://detail.tmall.com/', 'https://www.tmall.com/'];
-const buyerProfileDir = path.resolve(DATA_DIR, 'chrome-taobao-buyer');
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 export interface BuyerLoginOptions {
@@ -22,54 +18,16 @@ export interface BuyerLoginOptions {
   expectedAccountId?: string;
 }
 
-function localChromeDir(): string {
-  switch (process.platform) {
-    case 'darwin':
-      return path.join(os.homedir(), 'Library', 'Application Support', 'Google', 'Chrome');
-    case 'win32':
-      return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
-        'Google', 'Chrome', 'User Data');
-    default:
-      return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'google-chrome');
-  }
-}
-
-async function chromeProfileEndpoint(dir: string): Promise<string> {
-  const [portText, endpoint] = (await fs.readFile(path.join(dir, 'DevToolsActivePort'), 'utf8')).trim().split(/\r?\n/);
-  if (!/^\d{1,5}$/.test(portText) || Number(portText) < 1 || Number(portText) > 65535 ||
-      !/^\/devtools\/browser\/[a-f0-9-]+$/i.test(endpoint)) {
-    throw new CdpPageError('CDP_UNAVAILABLE');
-  }
-  return `ws://127.0.0.1:${portText}${endpoint}`;
-}
-
 async function connectChromeProfile(dir: string): Promise<CDP.Client> {
-  return CDP({ target: await chromeProfileEndpoint(dir), local: true });
+  return CDP({ target: (await chromeProfileEndpoint(dir)).href, local: true });
 }
 
-/** Login and API workers share the dedicated buyer profile, never the merchant CDP port. */
 export async function openBuyerChrome(allowLaunch = true): Promise<CDP.Client> {
-  await fs.mkdir(buyerProfileDir, { recursive: true, mode: 0o700 });
-  const buyerDir = await fs.realpath(buyerProfileDir);
-  const otherDirs = await Promise.all([CHROME_USER_DATA_DIR, localChromeDir()].map(
-    dir => fs.realpath(dir).catch(() => path.resolve(dir)),
-  ));
-  if (otherDirs.includes(buyerDir)) throw new Error('淘宝买家 Chrome 数据目录必须独立');
-  const running = await connectChromeProfile(buyerDir).catch(() => undefined);
-  if (running) return running;
-  if (!allowLaunch) throw new CdpPageError('CDP_UNAVAILABLE');
-  launchChrome(0, buyerDir);
-  const deadline = Date.now() + 15_000;
-  do {
-    const browser = await connectChromeProfile(buyerDir).catch(() => undefined);
-    if (browser) return browser;
-    await wait(250);
-  } while (Date.now() < deadline);
-  throw new CdpPageError('CDP_UNAVAILABLE');
+  return CDP({ target: (await managedChromeEndpoint('buyer', allowLaunch)).href, local: true });
 }
 
 export async function connectBuyerPageTarget(targetId: string): Promise<CDP.Client> {
-  const endpoint = new URL(await chromeProfileEndpoint(buyerProfileDir));
+  const endpoint = await managedChromeEndpoint('buyer', false);
   endpoint.pathname = `/devtools/page/${encodeURIComponent(targetId)}`;
   return CDP({ target: endpoint.href, local: true });
 }
@@ -206,7 +164,7 @@ export async function loginTaobaoBuyer(
   // Re-check the explicitly selected source on every call, including verification retries.
   const local = reuseLocalChrome ? await readLocalBuyer(options.expectedAccountId) : undefined;
   const expectedAccountId = options.expectedAccountId ?? local?.accountId;
-  const browser = await openBuyerChrome();
+  const browser = await withInteractiveChrome('buyer', () => openBuyerChrome());
   try {
     const tabs = await getProfileTabs(browser);
     const existing = tabs.find(tab => classify(tab.url) === 'verification') ??

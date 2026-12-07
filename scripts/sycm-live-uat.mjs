@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-const port = process.env.CDP_PORT ?? '9222';
+const port = process.env.CDP_PORT;
 
 const client = new Client({ name: 'sycm-live-uat', version: '1.0.0' });
 const terminalCodes = new Set(['AUTH_EXPIRED', 'AUTH_UNVERIFIED', 'IDENTITY_MISMATCH', 'SESSION_REQUIRED', 'PLATFORM_VERIFICATION', 'PAGE_CHANGED']);
@@ -68,7 +68,11 @@ function checkWindow(value) {
 try {
   await client.connect(new StdioClientTransport({
     command: process.execPath, args: ['--import', 'tsx', fileURLToPath(new URL('../src/index.ts', import.meta.url))],
-    env: { CDP_PORT: port, ...(process.env.ESHOP_MCP_DATA_DIR && { ESHOP_MCP_DATA_DIR: process.env.ESHOP_MCP_DATA_DIR }) },
+    env: {
+      ...(port && { CDP_PORT: port }),
+      ...(process.env.CHROME_USER_DATA_DIR && { CHROME_USER_DATA_DIR: process.env.CHROME_USER_DATA_DIR }),
+      ...(process.env.ESHOP_MCP_DATA_DIR && { ESHOP_MCP_DATA_DIR: process.env.ESHOP_MCP_DATA_DIR }),
+    },
     stderr: 'ignore',
   }));
   const login = await client.callTool({name:'login', arguments:{platform:'taobao_tmall', primary_platform:'sycm', platforms:['sycm']}});

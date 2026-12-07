@@ -41,11 +41,11 @@ npx -y eshop-mcp@latest
 
 服务通过标准输入输出与 MCP 客户端通信，不提供网页界面。直接在终端启动后等待请求是正常行为；业务工具应由 MCP 客户端调用。
 
-如需固定版本，将 `eshop-mcp@latest` 替换为 `eshop-mcp@0.2.1`。已运行的服务不会自动升级，修改配置后需重新连接。
+一般使用只需上面的 `command` 和 `args`。MCP 启动时只注册工具，取数和检查登录状态按需启动无头 Chrome。需要人工登录时，调用 `login` 打开独立的 Chrome 窗口。已运行的服务不会自动升级，切换版本后需重新连接。
 
 ## 登录与取数
 
-先调用 `login`，在打开的 Chrome 窗口完成平台要求的操作，再用**相同参数**调用 `login` 续接。随后通过 `check_login_status` 确认各平台状态，再调用数据工具。
+已有有效会话可以直接调用数据工具。需要首次登录或平台要求重新验证时，调用 `login`，在打开的窗口完成操作，再用**相同参数**续接。可以通过 `check_login_status` 确认各平台状态。Cookie 有效期和关闭浏览器后是否保留会话由平台与 Chrome 决定。
 
 以下 JSON 是传给 MCP 工具的参数，不是终端命令。
 
@@ -80,7 +80,8 @@ npx -y eshop-mcp@latest
 - **买家与商家隔离**：淘宝买家使用独立 Chrome 配置和会话存储，可与商家使用不同账号。
 - **复用官方 SSO**：联动后台时由平台决定是否免扫码；首次授权、安全验证和角色选择仍需用户完成。
 - **逐平台核验**：一个平台登录成功不代表其他平台已就绪，也不代表拥有所有报表权限。部分平台失败时，已就绪平台可以独立使用。
-- **保留人工操作页面**：遇到扫码或验证提示，在原窗口完成后重试；不必提供标签 ID。
+- **保留登录窗口**：调用 `login` 后若需扫码或验证，原窗口会保留。在窗口内完成操作后用相同参数续接。MCP 管理的 Chrome 会在人工步骤完成后切回无头。若只完成了部分平台，也可以关闭此次登录窗口，先查询已登记的平台。
+- **取数遇到登录要求**：工具会返回提示，需要时再调用 `login` 打开窗口。
 
 详细规则见[认证与官方 SSO 规范](docs/authentication.md)和[商家登录契约](docs/tool-contracts/merchant-current-report.md#统一商家登录)。
 
@@ -127,13 +128,15 @@ skill://io.github.hrz394943230.eshop-mcp/<skill-name>
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `CDP_PORT` | `9222` | 商家 Chrome 的本机调试端口 |
-| `CHROME_USER_DATA_DIR` | 用户主目录下的 `ChromeDebug` | 商家 Chrome 配置目录 |
+| `CDP_PORT` | 自动分配 | 连接自行管理的商家 Chrome 时使用。该实例需使用 `--enable-automation` 和独立的 `--user-data-dir`，窗口模式和进程退出由启动者管理 |
+| `CHROME_USER_DATA_DIR` | `ESHOP_MCP_DATA_DIR/chrome-merchant` | 自定义由服务启动的商家 Chrome 配置目录 |
 | `ESHOP_MCP_DATA_DIR` | 用户主目录下的 `.eshop-mcp` | 本地会话及工具数据目录 |
 | `ESHOP_MCP_TRUNCATE` | `false` | 对支持截断的输出启用长度限制；完整数据保存行为以工具返回为准 |
 | `E2B_API_KEY` | 未设置 | 仅 `run_python_on_data` 需要 |
 
-路径请填写**绝对路径**，不要在客户端 JSON 中写 `~` 或 `$HOME` 并假定它们会被展开。淘宝买家配置位于 `ESHOP_MCP_DATA_DIR/chrome-taobao-buyer`，与商家目录独立。
+默认商家和淘宝买家分别使用 `~/.eshop-mcp/chrome-merchant` 和 `~/.eshop-mcp/chrome-taobao-buyer`。已有会话文件仍保存在原位置。原 `~/ChromeDebug` 的浏览器资料保留在原目录。切换到新商家目录时，可能需要通过 `login` 完成一次平台登录。
+
+若要继续复用原有商家 Chrome 会话，可把 `CHROME_USER_DATA_DIR` 显式设为旧目录的**绝对路径**，并移除 `CDP_PORT` 以启用自动分配端口。若旧实例仍在使用固定端口，请先退出该实例。客户端 JSON 中的 `~` 或 `$HOME` 可能不会展开。
 
 本地开发可使用 `.env`；自动加载依赖 Node.js 20.12+。较早版本请通过进程环境或客户端 `env` 传入。不要将 `.env`、Cookie、浏览器配置目录或业务原始数据提交到仓库。
 
@@ -149,9 +152,9 @@ skill://io.github.hrz394943230.eshop-mcp/<skill-name>
 | --- | --- |
 | 客户端找不到 `npx` | 确认已安装 Node.js，并让客户端能访问其可执行文件；必要时将 `command` 改成 `npx` 的绝对路径。 |
 | 终端启动后没有交互界面 | 这是 stdio 服务，需由 MCP 客户端发起请求。 |
-| 无法连接 Chrome／`CDP_UNAVAILABLE` | 确认本机已安装 Chrome，检查调试端口和独立配置目录；首次登录时服务会尝试启动商家 Chrome。 |
+| 无法连接 Chrome／`CDP_UNAVAILABLE` | 调用对应平台的 `login` 打开独立 Chrome。如果设置过 `CDP_PORT`，移除它即可恢复自动启动。 |
 | 会话未登记或过期 | 调用对应体系的 `login`，完成浏览器提示后用相同参数重试。 |
-| 返回需要验证 | 在保留的浏览器页面完成人工验证后重试，避免连续重复请求。 |
+| 返回需要验证 | 在已有登录窗口中完成验证。若提示来自无头取数，调用对应平台的 `login` 打开可操作的登录页。 |
 | 已登录但返回权限不足 | 检查平台产品开通、子账号权限和角色；重新登录不会自动获得业务权限。 |
 | 找不到旧版工具或提示参数不支持 | 重新连接以刷新工具列表，按[迁移记录](docs/tool-restoration-decision.md)更新调用；不再传入 `tab_id` 等浏览器句柄。 |
 

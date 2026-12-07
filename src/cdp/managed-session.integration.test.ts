@@ -43,7 +43,7 @@ describe.skipIf(!existsSync(executable))('managed API execution in a real browse
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     origin = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
     profile = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-managed-api-'));
-    chrome = spawn(executable, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    chrome = spawn(executable, ['--headless=new', '--remote-debugging-port=0', '--enable-automation', `--user-data-dir=${profile}`,
       '--no-first-run', '--no-default-browser-check', '--disable-default-apps', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
     const endpoint = await new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Chrome did not announce its debugger endpoint')), 15_000);
