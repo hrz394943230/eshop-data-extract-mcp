@@ -13,6 +13,7 @@ import { TaobaoError } from '../taobao/api/errors.js';
 import { MTOP_BASE } from '../taobao/config.js';
 import type { MtopResponse } from '../taobao/api/types.js';
 import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
+import { withBuyerBrowserRead } from '../cookie/managed-chrome.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
 import { taobaoVerificationLocation } from '../cdp/taobao-page.js';
 import { projectItemMtopResult } from './api/detail-projection.js';
@@ -40,8 +41,8 @@ export async function callMtop<T = unknown>(
 }
 
 export async function openWorkerMtopSession() {
-  const { client, verifyIdentity } = await ensureWorkerTab();
-  const request: typeof callMtop = async <T>(api: string, version: string, data: Record<string, unknown>, timeoutMs = DEFAULT_TIMEOUT_MS) => {
+  const { client, verifyIdentity } = await withBuyerBrowserRead(() => ensureWorkerTab());
+  const request: typeof callMtop = <T>(api: string, version: string, data: Record<string, unknown>, timeoutMs = DEFAULT_TIMEOUT_MS) => withBuyerBrowserRead(async () => {
     const isItem = ITEM_API.test(api);
     await verifyIdentity();
     let result: MtopResponse<T>;
@@ -55,7 +56,7 @@ export async function openWorkerMtopSession() {
     }
     await verifyIdentity();
     return result;
-  };
+  });
 
   async function evaluate(expression: string, timeoutMs: number, isItem: boolean): Promise<unknown> {
     let evalResult;
@@ -87,7 +88,7 @@ export async function openWorkerMtopSession() {
 
   return {
     request,
-    async getUserId() {
+    getUserId: () => withBuyerBrowserRead(async () => {
       await verifyIdentity();
       const urls = [mtopCookieUrl('mtop.taobao.social.ugc.post.detail', '2.0')];
       const { cookies } = await client.Network.getCookies({ urls });
@@ -95,7 +96,7 @@ export async function openWorkerMtopSession() {
       const [buyerId] = buyerIds;
       await verifyIdentity();
       return buyerIds.size === 1 && /^\d+$/.test(buyerId) ? buyerId : '';
-    },
+    }),
   };
 }
 

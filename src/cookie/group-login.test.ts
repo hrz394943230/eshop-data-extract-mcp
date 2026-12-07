@@ -3,10 +3,14 @@ import { CdpPageError } from '../cdp/page-errors.js';
 
 vi.mock('./manager.js', () => ({ captureBrowserPlatformSession: vi.fn() }));
 vi.mock('./cdp.js', () => ({ ensureCdpAvailable: vi.fn(), activateAndFocus: vi.fn() }));
-vi.mock('./cdp-browser.js', () => ({ connectBrowserTarget: vi.fn(), isOwnedBrowserTarget: () => false }));
+vi.mock('./cdp-browser.js', () => ({ connectBrowserTarget: vi.fn(), finishMerchantChromeLogin: vi.fn(), isOwnedBrowserTarget: () => false }));
+vi.mock('./managed-chrome.js', () => ({
+  withChromeLogin: (_profile: string, run: () => unknown) => run(),
+  retainMerchantChromeLogin: vi.fn(),
+}));
 import { captureBrowserPlatformSession } from './manager.js';
 import { ensureCdpAvailable, activateAndFocus } from './cdp.js';
-import { connectBrowserTarget } from './cdp-browser.js';
+import { connectBrowserTarget, finishMerchantChromeLogin } from './cdp-browser.js';
 import { loginMerchantGroup, groupPlatformIds } from './group-login.js';
 import { PLATFORMS } from './platform-registry.js';
 
@@ -31,7 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   pages = [];
   browser = {
-    close: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined),
     Target: {
       getBrowserContexts: vi.fn().mockResolvedValue({ browserContextIds: ['isolated'] }),
       getTargets: vi.fn(async () => ({ targetInfos: [...pages] })),
@@ -59,6 +63,7 @@ describe('merchant group login', () => {
       .rejects.toMatchObject({ code: 'LOGIN_IN_PROGRESS' });
     release();
     expect((await first).success).toBe(true);
+    expect(finishMerchantChromeLogin).toHaveBeenCalledOnce();
   });
 
   it('opens one scan page, resumes the same tabs and accepts different stores across products', async () => {

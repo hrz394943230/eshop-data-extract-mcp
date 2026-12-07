@@ -1,7 +1,5 @@
-import CDP from 'chrome-remote-interface';
 import { READ_ONLY_WORLD_NAME } from '../cdp/page-world.js';
-import { CDP_PORT } from '../config.js';
-import { connectBrowserTarget } from './cdp-browser.js';
+import { connectBrowserTarget, connectPageTarget } from './cdp-browser.js';
 import { API_BASE } from '../wxt/config.js';
 
 function csrfFromUrl(value: string, origin: string): string {
@@ -97,10 +95,7 @@ export async function extractWxtCsrfFromPage(targetId?: string): Promise<string>
           return ['/', '/index.html'].includes(new URL(t.url).pathname);
         });
         if (aliTarget) {
-          const pageClient = await CDP({
-            port: CDP_PORT,
-            target: aliTarget.targetId,
-          });
+          const pageClient = await connectPageTarget(aliTarget.targetId);
           try {
             const { Runtime, Page } = pageClient;
             const { frameTree } = await Page.getFrameTree();

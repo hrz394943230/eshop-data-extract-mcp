@@ -1,5 +1,3 @@
-import CDP from 'chrome-remote-interface';
-import { CDP_PORT } from '../config.js';
 import type { PlatformAccessContext, PlatformDef } from './platform.js';
 import { cookieScopeSignature, type BrowserCookieSnapshot, type CookieEntry } from './types.js';
 import { taobaoPageDefinition } from '../cdp/taobao-page.js';
@@ -7,35 +5,16 @@ import { CdpPageError, isPlatformVerification, browserHasVerificationNotice } fr
 import { readAuthorizedPage, resolvePlatformTab, type PageDefinition } from '../cdp/page-session.js';
 import { extractWxtCsrfFromPage, wxtCsrfExpression } from './cdp-wxt-csrf.js';
 import { API_BASE as WXT_ORIGIN } from '../wxt/config.js';
-import { launchChrome } from './chrome-launcher.js';
 import {
   connectBrowserTarget,
   connectPageTarget,
-  isCdpAvailable,
 } from './cdp-browser.js';
 
 export {
   connectBrowserTarget,
+  ensureCdpAvailable,
   isCdpAvailable,
 } from './cdp-browser.js';
-
-const CDP_BOOT_TIMEOUT_MS = 15_000;
-const CDP_POLL_INTERVAL_MS = 500;
-
-export async function ensureCdpAvailable(
-  timeoutMs = CDP_BOOT_TIMEOUT_MS,
-): Promise<boolean> {
-  if (await isCdpAvailable()) return true;
-
-  launchChrome();
-
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await isCdpAvailable()) return true;
-    await sleep(CDP_POLL_INTERVAL_MS);
-  }
-  return false;
-}
 
 /**
  * 通用 CDP cookie 提取：一个函数服务所有平台。
@@ -47,7 +26,7 @@ export async function extractCookiesForPlatform(platform: PlatformDef, targetId?
   csrfId: string;
   tokens: Record<string, string>;
 }> {
-  const client = targetId ? await connectPageTarget(targetId) : await CDP({ port: CDP_PORT });
+  const client = await connectPageTarget(targetId);
   try {
     const { Network } = client;
     await Network.enable();
@@ -168,13 +147,13 @@ export async function activateAndFocus(targetId: string): Promise<void> {
   }
 }
 
-/** 打开指定 URL 的新标签页，并激活该 tab + Chrome 窗口前台 */
-export async function openPage(url: string): Promise<string> {
+/** 交互登录可激活标签，后台刷新只创建后台标签。 */
+export async function openPage(url: string, focus = true): Promise<string> {
   const client = await connectBrowserTarget();
   try {
     const { Target } = client;
-    const { targetId } = await Target.createTarget({ url });
-    await activateAndFocus(targetId);
+    const { targetId } = await Target.createTarget(focus ? { url } : { url, background: true });
+    if (focus) await activateAndFocus(targetId);
     return targetId;
   } finally {
     await client.close();

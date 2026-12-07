@@ -15,6 +15,7 @@ import { readTaobaoIdentityFromClient, taobaoVerificationLocation, waitForTaobao
 import { createOwnedBrowserContext, disposeOwnedBrowserContext } from '../cookie/cdp-browser.js';
 import { openBuyerChrome, connectBuyerPageTarget } from '../cookie/taobao-buyer-login.js';
 import { loadLatestTaobaoBuyerCookie } from '../cookie/manager.js';
+import { withBuyerBrowserRead } from '../cookie/managed-chrome.js';
 import type { StoredCookie } from '../cookie/types.js';
 import { TaobaoError } from '../taobao/api/errors.js';
 import { TAOBAO_WORKER_TAB_URL } from '../taobao/config.js';
@@ -133,15 +134,19 @@ async function initializeWorker(session: WorkerSession, buyer: StoredCookie): Pr
 
 /** Check the same managed buyer session; a verification challenge must remain resumable. */
 export async function verifyStoredTaobaoBuyer(buyer: StoredCookie): Promise<void> {
-  const session = await ensureWorkerTab(true);
-  await verifyWorkerBuyer(session.client, buyer);
+  return withBuyerBrowserRead(async () => {
+    const session = await ensureWorkerTab(true);
+    await verifyWorkerBuyer(session.client, buyer);
+  });
 }
 
 async function createIsolatedWorkerTargetWithCookies(buyer: StoredCookie, background: boolean): Promise<{
   browserContextId: string;
   targetId: string;
 }> {
-  const client = await openBuyerChrome(!background);
+  // The caller already loaded a registered buyer session. Reopen its browser
+  // when necessary without starting an interactive login.
+  const client = await openBuyerChrome();
   try {
     const { browserContextId } = await createOwnedBrowserContext(client);
     if (!browserContextId) throw new TaobaoError('NETWORK', 'Chrome 未创建隔离的淘宝工作环境');

@@ -12,7 +12,7 @@ function chromePath(): string {
   }
 }
 
-export function launchChrome(port = CDP_PORT, userDataDir = CHROME_USER_DATA_DIR): void {
+export function launchChrome(port = CDP_PORT, userDataDir = CHROME_USER_DATA_DIR, mode?: 'headless' | 'interactive') {
   const child = spawn(
     chromePath(),
     [
@@ -22,9 +22,12 @@ export function launchChrome(port = CDP_PORT, userDataDir = CHROME_USER_DATA_DIR
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-default-apps',
+      ...(mode ? ['--enable-automation', '--restore-last-session', '--eshop-mcp-managed'] : []),
+      ...(mode === 'headless' ? ['--headless'] : []),
     ],
     { detached: true, stdio: 'ignore' },
   );
   child.on('error', () => { /* CDP readiness reports launch failures to callers. */ });
   child.unref();
+  return child;
 }

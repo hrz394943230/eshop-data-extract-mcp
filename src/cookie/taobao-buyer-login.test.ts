@@ -3,17 +3,19 @@ import type { Protocol } from 'devtools-protocol';
 import { getPlatform } from './platform-registry.js';
 import { loginTaobaoBuyer } from './taobao-buyer-login.js';
 
-const fs = vi.hoisted(() => ({ mkdir: vi.fn(), readFile: vi.fn(), realpath: vi.fn() }));
+const fs = vi.hoisted(() => ({ lstat: vi.fn(), readFile: vi.fn() }));
 const cdp = vi.hoisted(() => vi.fn());
-const launch = vi.hoisted(() => vi.fn());
+const managedEndpoint = vi.hoisted(() => vi.fn());
+const withInteractive = vi.hoisted(() => vi.fn());
 vi.mock('node:fs/promises', () => ({ default: fs }));
 vi.mock('chrome-remote-interface', () => ({ default: cdp }));
-vi.mock('./chrome-launcher.js', () => ({ launchChrome: launch }));
+vi.mock('./managed-chrome.js', () => ({
+  managedChromeEndpoint: managedEndpoint, withInteractiveChrome: withInteractive,
+}));
 
 const homeUrl = 'https://www.taobao.com/';
 const verifyUrl = 'https://sec.taobao.com/verification';
 const loginUrl = 'https://login.taobao.com/member/login.jhtml';
-const buyerProfile = 'chrome-taobao-buyer';
 const buyerCookie = {
   name: 'unb', value: 'fixture-buyer-id', domain: '.taobao.com', path: '/',
   expires: 0, session: true, secure: true, httpOnly: true, sameSite: 'Lax', priority: 'Medium',
@@ -70,9 +72,10 @@ let local: ReturnType<typeof fixtureBrowser>;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  fs.realpath.mockImplementation(async p => p);
-  fs.readFile.mockImplementation(async (p: string) => p.includes(buyerProfile)
-    ? '54321\n/devtools/browser/a0b1c2\n' : '54322\n/devtools/browser/abcdef\n');
+  fs.lstat.mockResolvedValue({ isFile: () => true });
+  fs.readFile.mockResolvedValue('54322\n/devtools/browser/abcdef\n');
+  managedEndpoint.mockResolvedValue(new URL('ws://127.0.0.1:54321/devtools/browser/a0b1c2'));
+  withInteractive.mockImplementation((_profile, run) => run());
   buyer = fixtureBrowser(homeUrl);
   local = fixtureBrowser(homeUrl);
   cdp.mockImplementation(async ({ target }) => target.includes('54321') ? buyer : local);
@@ -87,14 +90,13 @@ describe('淘宝持久化买家登录', () => {
     expect(buyer.Target.attachToTarget).toHaveBeenCalledWith({ targetId: 'regular-tab', flatten: true });
     expect(buyer.Target.createTarget).not.toHaveBeenCalled();
     expect(cdp).toHaveBeenCalledTimes(2);
-    expect(launch).not.toHaveBeenCalled();
+    expect(managedEndpoint).toHaveBeenCalledOnce();
   });
 
   it('启动独立的持久配置并保留验证页，完成验证后复用同一标签', async () => {
-    fs.readFile.mockRejectedValueOnce(new Error('not started'));
     buyer.state.url = verifyUrl;
     await expect(loginTaobaoBuyer(getPlatform('taobao'))).rejects.toMatchObject({ code: 'PLATFORM_VERIFICATION' });
-    expect(launch).toHaveBeenCalledWith(0, expect.stringContaining(buyerProfile));
+    expect(withInteractive).toHaveBeenCalledWith('buyer', expect.any(Function));
     expect(buyer.close).toHaveBeenCalledOnce();
     expect(buyer.send).not.toHaveBeenCalledWith('Page.navigate', expect.anything(), expect.anything());
     buyer.state.url = homeUrl;

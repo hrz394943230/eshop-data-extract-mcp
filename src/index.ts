@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import "./env.js"; // Must initialize configuration before importing platform modules.
 import { wxtSummaryInput, wxtSummaryOutput, wxtSummaryTool, wxtCampaignsInput, wxtCampaignsOutput, wxtCampaignsTool } from './tools/wxt-unified.js';
 import { dmpInsightPromotedItemsSchema, dmpInsightPromotedItemsTool } from './tools/dmp-insight-raw.js';
@@ -196,9 +197,10 @@ function withDmpTab<Shape extends z.ZodRawShape>(schema: Shape) {
   return { ...schema, tab_id: z.string().min(1).max(128).optional().describe('达摩盘标签（可选；省略时自动选择页面）') };
 }
 
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const server = new BusinessMcpServer({
   name: "eshop-data-extract",
-  version: "0.2.0",
+  version,
 });
 
 const taobaoCdpNote = '使用已登录的 Chrome 页面或受控淘宝数据工作页。';
