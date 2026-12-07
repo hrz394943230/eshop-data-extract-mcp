@@ -1,22 +1,82 @@
 import CDP from 'chrome-remote-interface';
+import path from 'node:path';
 import type { Protocol } from 'devtools-protocol';
 import { CDP_PORT, REQUEST_TIMEOUT } from '../config.js';
+import { CdpPageError } from '../cdp/page-errors.js';
+import { isolatedChromeProfile } from './chrome-profile.js';
+import { finishManagedChromeLogin, managedChromeEndpoint } from './managed-chrome.js';
 
 const ownedPages = new Set<string>();
 const ownedContexts = new Set<string>();
+let verifiedExternalEndpoint: string | undefined;
 
-async function getBrowserWebSocketUrl(): Promise<string> {
-  const version = await CDP.Version({ port: CDP_PORT });
-  if (!version.webSocketDebuggerUrl) {
-    throw new Error(`CDP 端口 ${CDP_PORT} 未提供 Browser WebSocket URL`);
+async function externalEndpoint(): Promise<string> {
+  if (process.env.CHROME_USER_DATA_DIR) throw new CdpPageError('CDP_CONFIGURATION_CONFLICT');
+  if (!Number.isInteger(CDP_PORT) || CDP_PORT < 1 || CDP_PORT > 65535) {
+    throw new CdpPageError('CDP_EXTERNAL_UNAVAILABLE');
   }
-  return version.webSocketDebuggerUrl;
+  const version = await CDP.Version({ host: '127.0.0.1', port: CDP_PORT }).catch(() => {
+    throw new CdpPageError('CDP_EXTERNAL_UNAVAILABLE');
+  });
+  if (!version.webSocketDebuggerUrl) {
+    throw new CdpPageError('CDP_EXTERNAL_UNAVAILABLE');
+  }
+  const endpoint = parseWebSocketUrl(version.webSocketDebuggerUrl);
+  if (!endpoint || endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1' ||
+      Number(endpoint.port) !== CDP_PORT || endpoint.username || endpoint.password ||
+      !/^\/devtools\/browser\/[a-z0-9-]+$/i.test(endpoint.pathname)) {
+    throw new CdpPageError('CDP_EXTERNAL_UNAVAILABLE');
+  }
+  return endpoint.href;
+}
+
+async function verifyExternalProfile(target: string): Promise<void> {
+  if (target === verifiedExternalEndpoint) return;
+  const browser = await CDP({ target, local: true }).catch(() => {
+    throw new CdpPageError('CDP_EXTERNAL_UNAVAILABLE');
+  });
+  try {
+    const { arguments: args } = await browser.Browser.getBrowserCommandLine().catch(() => {
+      throw new CdpPageError('CDP_EXTERNAL_PROFILE_UNVERIFIED');
+    });
+    const prefix = '--user-data-dir=';
+    const directories = args.filter(arg => arg.startsWith(prefix));
+    const directory = directories[0]?.slice(prefix.length);
+    if (directories.length !== 1 || !directory || !path.isAbsolute(directory)) {
+      throw new CdpPageError('CDP_EXTERNAL_PROFILE_UNVERIFIED');
+    }
+    await isolatedChromeProfile('merchant', directory).catch(() => {
+      throw new CdpPageError('CHROME_PROFILE_INVALID');
+    });
+    verifiedExternalEndpoint = target;
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+function parseWebSocketUrl(value: string): URL | undefined {
+  try { return new URL(value); } catch { return undefined; }
+}
+
+/** Interactive login can create the dedicated merchant profile on first use. */
+export async function ensureCdpAvailable(): Promise<boolean> {
+  if (CDP_PORT !== 0) {
+    await verifyExternalProfile(await externalEndpoint());
+  } else {
+    await managedChromeEndpoint('merchant', true);
+  }
+  return true;
+}
+
+export async function finishMerchantChromeLogin(): Promise<void> {
+  if (CDP_PORT === 0) await finishManagedChromeLogin('merchant');
 }
 
 /** Browser-level CDP 健康检查，不依赖任何已打开的页面 Target。 */
 export async function isCdpAvailable(): Promise<boolean> {
   try {
-    await getBrowserWebSocketUrl();
+    if (CDP_PORT !== 0) await externalEndpoint();
+    else await managedChromeEndpoint('merchant', false);
     return true;
   } catch {
     return false;
@@ -24,14 +84,25 @@ export async function isCdpAvailable(): Promise<boolean> {
 }
 
 /** 连接 Browser Target，用于 Target/Browser/Storage 等浏览器级协议。 */
-export async function connectBrowserTarget(): Promise<CDP.Client> {
-  const webSocketDebuggerUrl = await getBrowserWebSocketUrl();
-  return CDP({ target: webSocketDebuggerUrl });
+export async function connectBrowserTarget(allowLaunch = false): Promise<CDP.Client> {
+  if (CDP_PORT !== 0) {
+    const target = await externalEndpoint();
+    await verifyExternalProfile(target);
+    return CDP({ target });
+  }
+  return CDP({ target: (await managedChromeEndpoint('merchant', allowLaunch)).href, local: true });
 }
 
 /** 连接指定页面，避免 CDP 自动选择首个可用 target。 */
-export async function connectPageTarget(targetId: string): Promise<CDP.Client> {
-  return CDP({ port: CDP_PORT, target: targetId });
+export async function connectPageTarget(targetId?: string): Promise<CDP.Client> {
+  if (CDP_PORT !== 0) {
+    await verifyExternalProfile(await externalEndpoint());
+    return CDP({ host: '127.0.0.1', port: CDP_PORT, target: targetId });
+  }
+  const endpoint = await managedChromeEndpoint('merchant', false);
+  if (targetId === undefined) return CDP({ port: Number(endpoint.port), local: true });
+  endpoint.pathname = `/devtools/page/${encodeURIComponent(targetId)}`;
+  return CDP({ target: endpoint.href, local: true });
 }
 
 export function isOwnedBrowserTarget(target: Protocol.Target.TargetInfo): boolean {

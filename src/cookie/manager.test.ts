@@ -262,7 +262,7 @@ describe('cookie 过期场景', () => {
     });
 
     expect(result).not.toBeNull();
-    expect(openPage).toHaveBeenCalledWith('https://dmp.taobao.com');
+    expect(openPage).toHaveBeenCalledWith('https://dmp.taobao.com', false);
     expect(extractCookies).toHaveBeenCalled();
   });
 });

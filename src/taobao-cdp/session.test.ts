@@ -12,6 +12,7 @@ const runtimeEvaluate = vi.fn();
 const pageNavigate = vi.fn();
 const loadEventFired = vi.fn();
 const loadLatestTaobaoBuyerCookie = vi.fn();
+vi.mock('../cookie/managed-chrome.js', () => ({ withBuyerBrowserRead: (run: () => unknown) => run() }));
 
 vi.mock('../cookie/cdp.js', () => ({
   ensureCdpAvailable: () => { throw new Error('Buyer session must not use merchant browser'); },

@@ -19,6 +19,8 @@ import {
 } from './cdp.js';
 import type { CookieEntry, StoredCookie } from './types.js';
 import { loginTaobaoBuyer, type BuyerLoginOptions } from './taobao-buyer-login.js';
+import { finishMerchantChromeLogin } from './cdp-browser.js';
+import { finishManagedChromeLogin, withChromeLogin } from './managed-chrome.js';
 import { hydrateLegacyCookie, storedAccountIdPattern } from './types.js';
 
 // --- 基础 CRUD ---
@@ -287,7 +289,7 @@ export async function refreshCookieViaCdp(
     if (options.mode === 'interactive') {
       const refreshUrl = platform.interactiveRefreshUrl ?? platform.seedUrl;
       if (refreshUrl) {
-        tabId = await openPage(refreshUrl);
+        tabId = await openPage(refreshUrl, false);
       }
       await new Promise((r) => setTimeout(r, 3000));
     }
@@ -357,11 +359,25 @@ export interface RefreshResult {
  * 阿里妈妈生态统一登录：拉起 Chrome → 用户完成 SSO → 遍历所有平台提取 cookie。
  */
 export async function loginAndExtract(): Promise<LoginResult> {
-  if (!(await ensureCdpAvailable())) {
+  return withChromeLogin('merchant', async () => {
+    const result = await loginAndExtractInChrome();
+    if (result.success) await finishMerchantChromeLogin().catch(() => {
+      result.message += ' Chrome 尚未切换到无头模式，请退出此次登录窗口后重试取数。';
+    });
+    return result;
+  }, 'legacy-alimama');
+}
+
+async function loginAndExtractInChrome(): Promise<LoginResult> {
+  try {
+    if (!await ensureCdpAvailable()) throw new CdpPageError('CDP_UNAVAILABLE');
+  } catch (error) {
+    const failure = error instanceof CdpPageError ? error : new CdpPageError('CDP_UNAVAILABLE');
     return {
       success: false,
       accountId: '',
-      message: 'CDP_UNAVAILABLE: 无法启动 Chrome，请手动启动带调试端口的 Chrome',
+      message: failure.message,
+      code: failure.code,
       platforms: [],
     };
   }
@@ -483,24 +499,7 @@ export async function taobaoLogin(options: BuyerLoginOptions = {}): Promise<Buye
 
   buyerLoginActive = true;
   try {
-    const platform = getPlatform('taobao');
-    const { accountId, cookies, cookieString, tokens } = await loginTaobaoBuyer(platform, options);
-    await saveCookie({
-      platformId: 'taobao',
-      accountId,
-      authSource: 'tb_login',
-      cookieString,
-      csrfId: '',
-      tokens,
-      cookies,
-      updatedAt: new Date().toISOString(),
-    });
-    return {
-      success: true,
-      accountId,
-      message: `淘宝买家登录已登记（${accountId}）`,
-      platforms: [{ platformId: 'taobao', success: true, accountId, message: '就绪' }],
-    };
+    return await withChromeLogin('buyer', () => registerTaobaoBuyer(options));
   } catch (err) {
     const verifying = isPlatformVerification(err);
     const message = verifying
@@ -516,6 +515,29 @@ export async function taobaoLogin(options: BuyerLoginOptions = {}): Promise<Buye
   } finally {
     buyerLoginActive = false;
   }
+}
+
+async function registerTaobaoBuyer(options: BuyerLoginOptions): Promise<BuyerLoginResult> {
+  const platform = getPlatform('taobao');
+  const { accountId, cookies, cookieString, tokens } = await loginTaobaoBuyer(platform, options);
+  await saveCookie({
+    platformId: 'taobao',
+    accountId,
+    authSource: 'tb_login',
+    cookieString,
+    csrfId: '',
+    tokens,
+    cookies,
+    updatedAt: new Date().toISOString(),
+  });
+  const modeWarning = await finishManagedChromeLogin('buyer').then(() => '', () =>
+    ' Chrome 尚未切换到无头模式，请退出此次登录窗口后重试取数。');
+  return {
+    success: true,
+    accountId,
+    message: `淘宝买家登录已登记（${accountId}）${modeWarning}`,
+    platforms: [{ platformId: 'taobao', success: true, accountId, message: '就绪' }],
+  };
 }
 
 /**

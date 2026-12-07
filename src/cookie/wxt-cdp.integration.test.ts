@@ -272,6 +272,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
 
     const args = [
       `--remote-debugging-port=${port}`,
+      '--enable-automation',
       `--user-data-dir=${profileDir}`,
       '--headless=new',
       '--no-startup-window',

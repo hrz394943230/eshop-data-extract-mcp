@@ -11,6 +11,9 @@ const mockBrowserWebSocketUrl =
 function createMockBrowserClient() {
   return {
     close: vi.fn().mockResolvedValue(undefined),
+    Browser: {
+      getBrowserCommandLine: vi.fn().mockResolvedValue({ arguments: ['--user-data-dir=/tmp/eshop-external-chrome'] }),
+    },
     Network: {
       enable: vi.fn().mockResolvedValue(undefined),
       getCookies: vi.fn().mockResolvedValue({ cookies: [] }),
@@ -128,13 +131,13 @@ describe('isCdpAvailable', () => {
     const { isCdpAvailable } = await import('./cdp.js');
 
     expect(await isCdpAvailable()).toBe(true);
-    expect(cdpVersionFn).toHaveBeenCalledWith({ port: 9222 });
+    expect(cdpVersionFn).toHaveBeenCalledWith({ host: '127.0.0.1', port: 9222 });
   });
 
   it('CDP 连接成功时返回 true', async () => {
     const { isCdpAvailable } = await import('./cdp.js');
     expect(await isCdpAvailable()).toBe(true);
-    expect(cdpVersionFn).toHaveBeenCalledWith({ port: 9222 });
+    expect(cdpVersionFn).toHaveBeenCalledWith({ host: '127.0.0.1', port: 9222 });
   });
 
   it('CDP 连接失败时返回 false', async () => {
@@ -153,17 +156,27 @@ describe('ensureCdpAvailable', () => {
     expect(mockLaunchChrome).not.toHaveBeenCalled();
   });
 
-  it('CDP 不可用时启动 Chrome 并等待端口恢复', async () => {
-    cdpVersionFn = vi.fn()
-      .mockRejectedValueOnce(new Error('Connection refused'))
-      .mockResolvedValueOnce({ webSocketDebuggerUrl: mockBrowserWebSocketUrl });
-    cdpConnectFn = vi.fn()
-      .mockRejectedValueOnce(new Error('Connection refused'))
-      .mockResolvedValueOnce(mockBrowserClient);
+  it('显式指定的外部端口不可用时报告错误，不启动另一个浏览器', async () => {
+    cdpVersionFn = vi.fn().mockRejectedValue(new Error('Connection refused'));
     const { ensureCdpAvailable } = await import('./cdp.js');
 
-    await expect(ensureCdpAvailable()).resolves.toBe(true);
-    expect(mockLaunchChrome).toHaveBeenCalledOnce();
+    await expect(ensureCdpAvailable()).rejects.toMatchObject({ code: 'CDP_EXTERNAL_UNAVAILABLE' });
+    expect(mockLaunchChrome).not.toHaveBeenCalled();
+  });
+
+  it('拒绝以固定端口启动的独立买家配置', async () => {
+    cdpVersionFn = vi.fn().mockResolvedValue({
+      webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/browser/fixed-buyer',
+    });
+    mockBrowserClient.Browser.getBrowserCommandLine.mockResolvedValue({
+      arguments: ['--user-data-dir=/tmp/another-mcp/chrome-taobao-buyer'],
+    });
+    cdpConnectFn = vi.fn().mockResolvedValue(mockBrowserClient);
+
+    const { connectPageTarget } = await import('./cdp-browser.js');
+    await expect(connectPageTarget('buyer-tab')).rejects.toMatchObject({ code: 'CHROME_PROFILE_INVALID' });
+    expect(cdpConnectFn).toHaveBeenCalledTimes(1);
+    expect(mockLaunchChrome).not.toHaveBeenCalled();
   });
 });
 
@@ -177,7 +190,7 @@ describe('activateAndFocus', () => {
     await activateAndFocus('target-123');
 
     // 验证以 target 参数连接
-    expect(cdpConnectFn).toHaveBeenCalledWith({ port: 9222, target: 'target-123' });
+    expect(cdpConnectFn).toHaveBeenCalledWith({ host: '127.0.0.1', port: 9222, target: 'target-123' });
     // 验证调用 Page.bringToFront
     expect(mockPageBringToFront).toHaveBeenCalledOnce();
     // 验证页面连接关闭
@@ -225,7 +238,7 @@ describe('openPage', () => {
     // 验证 createTarget
     expect(mockBrowserClient.Target.createTarget).toHaveBeenCalledWith({ url: 'https://example.com' });
     // 验证 activateAndFocus 连接到 mock-target-id
-    expect(cdpConnectFn).toHaveBeenCalledWith({ port: 9222, target: 'mock-target-id' });
+    expect(cdpConnectFn).toHaveBeenCalledWith({ host: '127.0.0.1', port: 9222, target: 'mock-target-id' });
     // 验证 Page.bringToFront
     expect(mockPageBringToFront).toHaveBeenCalledOnce();
     // 验证两个连接都关闭

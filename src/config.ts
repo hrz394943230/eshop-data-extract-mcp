@@ -6,10 +6,11 @@ import path from 'node:path';
 export const DATA_DIR = process.env.ESHOP_MCP_DATA_DIR
   || path.join(os.homedir(), '.eshop-mcp');
 
-export const CDP_PORT = parseInt(process.env.CDP_PORT || '9222', 10);
+// A configured port opts into a browser started by the operator.
+export const CDP_PORT = Number(process.env.CDP_PORT || '0');
 
 export const CHROME_USER_DATA_DIR = process.env.CHROME_USER_DATA_DIR
-  || path.join(os.homedir(), 'ChromeDebug');
+  || path.join(DATA_DIR, 'chrome-merchant');
 
 export const REQUEST_TIMEOUT = 15_000;
 
