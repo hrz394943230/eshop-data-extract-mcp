@@ -1121,7 +1121,8 @@ export const wxtPageDefinition: PageDefinition = {
     if (url.pathname === '/' || url.pathname === '/index.html') return 'supported';
   },
   async prepare(page) {
-    if (await evaluateUntilVerification(page, wxtCsrfReadyExpression(REQUEST_TIMEOUT - 1_000), 'isolated', 1024) !== true) {
+    // Let readiness report an absent token before the outer evaluation deadline expires.
+    if (await evaluateUntilVerification(page, wxtCsrfReadyExpression(REQUEST_TIMEOUT - 2_000), 'isolated', 1024) !== true) {
       throw new CdpPageError('AUTH_UNVERIFIED');
     }
   },

@@ -10,7 +10,7 @@ import CDP from 'chrome-remote-interface';
 import lockfile from 'proper-lockfile';
 import { CdpPageError } from '../cdp/page-errors.js';
 import { CDP_PORT, REQUEST_TIMEOUT } from '../config.js';
-import { launchChrome } from './chrome-launcher.js';
+import { launchChrome, launchMerchantLoginChrome } from './chrome-launcher.js';
 import { chromeProfileEndpoint, isolatedChromeProfile } from './chrome-profile.js';
 
 type Profile = 'buyer' | 'merchant';
@@ -19,9 +19,57 @@ type Endpoint = { url: URL; mode: Mode };
 type LoginTabs = Record<string, string>;
 
 const interactiveProfile = new AsyncLocalStorage<Profile>();
+const nativeLoginHandoff = new AsyncLocalStorage<string>();
 const transitions = new Map<string, Promise<Endpoint | undefined>>();
 const children = new Map<string, ChildProcess>();
 const verified = new Map<string, string>();
+
+function nativeLoginLock(dir: string): string {
+  return path.join(dir, 'eshop-mcp-native-login');
+}
+
+async function assertNativeLoginIdle(dir: string, profile: Profile): Promise<void> {
+  if (profile === 'merchant' && nativeLoginHandoff.getStore() !== dir &&
+      await lockfile.check(nativeLoginLock(dir), { realpath: false })) {
+    throw new CdpPageError('CHROME_NATIVE_LOGIN_PENDING');
+  }
+}
+
+export async function startNativeMerchantLogin(entry: string, resume: () => Promise<void>): Promise<ChildProcess> {
+  const dir = await profileDirectory('merchant');
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  const releaseLogin = await lockfile.lock(nativeLoginLock(dir), { realpath: false }).catch(error => {
+    if (error.code === 'ELOCKED') throw new CdpPageError('CHROME_NATIVE_LOGIN_PENDING');
+    throw error;
+  });
+  try {
+    const releaseMode = await lockfile.lock(path.join(dir, 'eshop-mcp-mode'), { realpath: false }).catch(error => {
+      if (error.code === 'ELOCKED') throw new CdpPageError('CHROME_MODE_BUSY');
+      throw error;
+    });
+    try {
+      const current = await readEndpoint(dir, 'merchant');
+      if (current && !await stopChrome(dir, 'merchant', current, false)) {
+        throw new CdpPageError('CHROME_MODE_EXTERNAL');
+      }
+      const child = launchMerchantLoginChrome(dir, entry);
+      await once(child, 'spawn').catch((error: NodeJS.ErrnoException) => {
+        throw new CdpPageError(error.code === 'ENOENT' ? 'CHROME_NOT_FOUND' : 'CHROME_START_FAILED');
+      });
+      child.once('exit', () => {
+        void nativeLoginHandoff.run(dir, resume)
+          .finally(releaseLogin)
+          .catch(() => { console.error('商家 Chrome 登录续接失败。请再次调用 login 查看当前状态。'); });
+      });
+      return child;
+    } finally {
+      await releaseMode();
+    }
+  } catch (error) {
+    await releaseLogin();
+    throw error;
+  }
+}
 
 export function withInteractiveChrome<T>(profile: Profile, run: () => Promise<T>): Promise<T> {
   return interactiveProfile.run(profile, run);
@@ -29,15 +77,23 @@ export function withInteractiveChrome<T>(profile: Profile, run: () => Promise<T>
 
 export async function withChromeLogin<T>(profile: Profile, run: (tabs?: LoginTabs) => Promise<T>, scope?: string): Promise<T> {
   if (profile === 'merchant' && CDP_PORT !== 0) return withInteractiveChrome(profile, () => run());
+  return withChromeProfileLogin(profile, async dir => {
+    const tabs = scope ? await checkRetainedLogin(dir, profile, scope) : undefined;
+    return withInteractiveChrome(profile, () => run(tabs));
+  });
+}
+
+export async function withChromeProfileLogin<T>(profile: Profile, run: (dir: string) => Promise<T>): Promise<T> {
   const dir = await profileDirectory(profile);
+  await assertNativeLoginIdle(dir, profile);
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const release = await lockfile.lock(path.join(dir, 'eshop-mcp-login'), { realpath: false }).catch(error => {
     if (error.code === 'ELOCKED') throw new CdpPageError('LOGIN_IN_PROGRESS');
     throw error;
   });
   try {
-    const tabs = scope ? await checkRetainedLogin(dir, profile, scope) : undefined;
-    return await withInteractiveChrome(profile, () => run(tabs));
+    await assertNativeLoginIdle(dir, profile);
+    return await run(dir);
   } finally {
     await release();
   }
@@ -168,7 +224,8 @@ async function startChrome(dir: string, profile: Profile, mode: Mode): Promise<E
       const timer = setTimeout(() => reject(new CdpPageError('CHROME_START_TIMEOUT')), REQUEST_TIMEOUT);
       abort.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
 
-      const child = launchChrome(0, dir, mode);
+      const restoreTabs = profile === 'merchant' && mode === 'headless' && nativeLoginHandoff.getStore() === dir;
+      const child = launchChrome(0, dir, mode, restoreTabs);
       children.set(dir, child);
       child.once('error', (error: NodeJS.ErrnoException) => {
         if (children.get(dir) === child) children.delete(dir);
@@ -264,6 +321,7 @@ async function transition(dir: string, profile: Profile, mode: Mode, finishLogin
     throw error;
   });
   try {
+    await assertNativeLoginIdle(dir, profile);
     const current = await readEndpoint(dir, profile);
     if (current?.mode === mode) return current;
     if (current && !await stopChrome(dir, profile, current, finishLogin)) {
@@ -296,6 +354,7 @@ async function changeMode(dir: string, profile: Profile, mode: Mode, finishLogin
 
 export async function managedChromeEndpoint(profile: Profile, allowLaunch: boolean): Promise<URL> {
   const dir = await profileDirectory(profile);
+  await assertNativeLoginIdle(dir, profile);
   const mode = interactiveProfile.getStore() === profile ? 'interactive' : 'headless';
   const pending = transitions.get(dir);
   if (pending) await pending;

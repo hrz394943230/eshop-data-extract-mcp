@@ -3,7 +3,19 @@ import { runInNewContext, Script } from 'node:vm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readStarNativeReport, starNativeInputs, type StarNativeArgs, type StarNativeKind } from './taobao-star-native.js';
 import { starCreatorInfoBrowserFunctions } from './taobao-star-creator-info.js';
+import { taobaoStarPageDefinition } from './taobao-star.js';
 import type { PageProbe } from './page-session.js';
+
+it('distinguishes the official Star role picker from its sign-in page', () => {
+  const definition = taobaoStarPageDefinition({
+    classify: () => 'supported',
+    identify: async () => ({ accountId: 'fixture' }),
+  });
+  expect(definition.classify(new URL('https://adstar.alimama.com/portal/v2/pages/role/picker/index.htm')))
+    .toBe('role_selection');
+  expect(definition.classify(new URL('https://adstar.alimama.com/portal/v2/pages/login/index.htm')))
+    .toBe('login');
+});
 
 const identity = { accountId:'101', businessId:'202', authorizationScope:'5|asset-fixture|' };
 const role = { roleType:5, assetAccountId:'asset-fixture' };

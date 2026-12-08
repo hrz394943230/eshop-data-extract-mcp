@@ -276,7 +276,8 @@ export function taobaoStarPageDefinition(base: PageDefinition): PageDefinition {
       if (url.origin !== taobaoStarOrigin) return;
       const classified = base.classify(url);
       if (classified !== 'supported') return classified;
-      if (['/', '/index.htm', '/portal/v2/pages/role/picker/index.htm', '/portal/v2/pages/login/index.htm'].includes(url.pathname)) return 'login';
+      if (url.pathname === '/portal/v2/pages/role/picker/index.htm') return 'role_selection';
+      if (['/', '/index.htm', '/portal/v2/pages/login/index.htm'].includes(url.pathname)) return 'login';
       if (signedInPages.has(url.pathname)) return 'supported';
     },
     async identify(page) {

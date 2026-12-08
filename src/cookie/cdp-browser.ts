@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import CDP from 'chrome-remote-interface';
 import path from 'node:path';
 import type { Protocol } from 'devtools-protocol';
@@ -8,6 +9,7 @@ import { finishManagedChromeLogin, managedChromeEndpoint } from './managed-chrom
 
 const ownedPages = new Set<string>();
 const ownedContexts = new Set<string>();
+const loginPage = new AsyncLocalStorage<string>();
 let verifiedExternalEndpoint: string | undefined;
 
 async function externalEndpoint(): Promise<string> {
@@ -107,6 +109,23 @@ export async function connectPageTarget(targetId?: string): Promise<CDP.Client> 
 
 export function isOwnedBrowserTarget(target: Protocol.Target.TargetInfo): boolean {
   return ownedPages.has(target.targetId) || ownedContexts.has(target.browserContextId ?? '');
+}
+
+/** A login task can prepare its selected page and can access its own internal targets. */
+export function withLoginPage<T>(tabId: string, read: () => Promise<T>): Promise<T> {
+  return loginPage.run(tabId, read);
+}
+
+export function isLoginPage(tabId: string): boolean {
+  return loginPage.getStore() === tabId;
+}
+
+export function canReadOwnedLoginPage(tabId: string): boolean {
+  return isLoginPage(tabId) && ownedPages.has(tabId);
+}
+
+export function forgetClosedPageTarget(tabId: string): void {
+  ownedPages.delete(tabId);
 }
 
 export async function createOwnedBrowserContext(browser: CDP.Client, options?: Protocol.Target.CreateBrowserContextRequest) {

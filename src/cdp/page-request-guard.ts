@@ -20,12 +20,12 @@ export interface PageRequestGuard {
   classifyResponse(body: unknown): StopCode | undefined;
   classifyText?(body: string): 'PLATFORM_VERIFICATION' | undefined;
   classifyStatus?(status: number, headers: readonly Protocol.Fetch.HeaderEntry[]): StopCode | undefined;
-  classifyRedirect(url: URL): 'supported' | 'login' | 'verification' | 'permission' | undefined;
+  classifyRedirect(url: URL): 'supported' | 'login' | 'verification' | 'permission' | 'role_selection' | undefined;
 }
 
 const maxInspectableResponseBytes = 16 * 1024 * 1024;
 type StopCode = Extract<CdpPageError['code'], 'PLATFORM_VERIFICATION' | 'AUTH_EXPIRED' |
-  'PERMISSION_DENIED' | 'AUTH_UNVERIFIED' | 'PAGE_READ_FAILED' | 'PAGE_RESULT_TOO_LARGE' | 'PLATFORM_RISK_CONTROL'>;
+  'PERMISSION_DENIED' | 'ROLE_SELECTION_REQUIRED' | 'AUTH_UNVERIFIED' | 'PAGE_READ_FAILED' | 'PAGE_RESULT_TOO_LARGE' | 'PLATFORM_RISK_CONTROL'>;
 
 function redirectStatus(status: number) {
   return [301, 302, 303, 307, 308].includes(status);
@@ -120,7 +120,8 @@ export async function guardPageRequests(client: CDP.Client, frameId: string, gua
         if (target && !/[\r\n]/.test(target)) state = guard.classifyRedirect(new URL(target, request.url));
       } catch { /* An unrecognized destination cannot authorize this read. */ }
       return stop(requestId, state === 'verification' ? 'PLATFORM_VERIFICATION' :
-        state === 'login' ? 'AUTH_EXPIRED' : state === 'permission' ? 'PERMISSION_DENIED' : 'AUTH_UNVERIFIED');
+        state === 'login' ? 'AUTH_EXPIRED' : state === 'permission' ? 'PERMISSION_DENIED' :
+        state === 'role_selection' ? 'ROLE_SELECTION_REQUIRED' : 'AUTH_UNVERIFIED');
     }
     if (responseErrorReason) return stop(requestId, 'PAGE_READ_FAILED');
     const statusAction = status === undefined ? undefined : guard.classifyStatus?.(status, responseHeaders ?? []);
