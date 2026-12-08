@@ -28,6 +28,8 @@ const { getFrameTree, createIsolatedWorld, onPageEvent } = vi.hoisted(() => ({
 }));
 
 vi.mock('../cookie/cdp-browser.js', () => ({
+  canReadOwnedLoginPage: () => false,
+  isLoginPage: () => false,
   connectBrowserTarget: async () => ({
     Target: {
       getTargets: async () => ({

@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type CDP from 'chrome-remote-interface';
 import type { Protocol } from 'devtools-protocol';
 import {
-  closeOwnedPageTarget, connectBrowserTarget, connectPageTarget, createOwnedPageTarget, isOwnedBrowserTarget,
+  canReadOwnedLoginPage, closeOwnedPageTarget, connectBrowserTarget, connectPageTarget, createOwnedPageTarget,
+  isLoginPage, isOwnedBrowserTarget,
 } from '../cookie/cdp-browser.js';
 import { REQUEST_TIMEOUT } from '../config.js';
 import { browserHasVerificationNotice, CdpPageError, isBrowserOpaqueRedirect, isPlatformVerification } from './page-errors.js';
@@ -94,7 +95,7 @@ export async function evaluateUntilVerification(page: PageProbe, expression: str
 }
 
 export interface PageClassifier {
-  classify(url: URL): 'supported' | 'login' | 'verification' | 'permission' | undefined;
+  classify(url: URL): 'supported' | 'login' | 'verification' | 'permission' | 'role_selection' | undefined;
   acceptsImplicitTab?(url: URL): boolean;
   /** Opt in only when the native router adds/removes a bare # without changing state. */
   ignoreEmptyFragment?: boolean;
@@ -144,7 +145,7 @@ function observeReadRedirect(client: CDP.Client, frameId: string, source: string
       if (destination) state = definition.classify(destination);
     }
     resolveRedirect(state === 'verification' ? 'PLATFORM_VERIFICATION' : state === 'login' ? 'AUTH_EXPIRED'
-      : state === 'permission' ? 'PERMISSION_DENIED' : 'AUTH_UNVERIFIED');
+      : state === 'permission' ? 'PERMISSION_DENIED' : state === 'role_selection' ? 'ROLE_SELECTION_REQUIRED' : 'AUTH_UNVERIFIED');
   }
   const unsubscribe = [
     client.Network.requestWillBeSent(({ requestId, frameId: requestFrame, initiator, type, request, redirectResponse }) => {
@@ -221,6 +222,7 @@ function assertSupported(definition: PageClassifier, url: string): void {
     case 'login': throw new CdpPageError('AUTH_EXPIRED');
     case 'verification': throw new CdpPageError('PLATFORM_VERIFICATION');
     case 'permission': throw new CdpPageError('PERMISSION_DENIED');
+    case 'role_selection': throw new CdpPageError('ROLE_SELECTION_REQUIRED');
     default: throw new CdpPageError('PAGE_UNSUPPORTED');
   }
 }
@@ -237,6 +239,7 @@ function assertSameUrl(definition: PageClassifier, url: string, expected: string
   if (state === 'login') throw new CdpPageError('AUTH_EXPIRED');
   if (state === 'verification') throw new CdpPageError('PLATFORM_VERIFICATION');
   if (state === 'permission') throw new CdpPageError('PERMISSION_DENIED');
+  if (state === 'role_selection') throw new CdpPageError('ROLE_SELECTION_REQUIRED');
   throw new CdpPageError('PAGE_CHANGED');
 }
 
@@ -309,6 +312,13 @@ async function getFocusedPage(target: Target): Promise<Target | undefined> {
 }
 
 async function selectPage(browser: CDP.Client, definition: PageClassifier, tabId?: string): Promise<Target> {
+  if (tabId && canReadOwnedLoginPage(tabId)) {
+    const { targetInfo } = await browser.Target.getTargetInfo({ targetId: tabId }).catch(() => {
+      throw new CdpPageError('TAB_NOT_FOUND');
+    });
+    if (targetInfo.type !== 'page' || targetInfo.subtype) throw new CdpPageError('TAB_NOT_FOUND');
+    return targetInfo;
+  }
   const pages = await userPages(browser);
   if (tabId) {
     const target = pages.find(page => page.targetId === tabId);
@@ -680,6 +690,7 @@ export async function readAuthorizedPage<T>(
     assertSupported(definition, target.url);
     const { expectedIdentity, expectedAccountId, workUrl, matchesWorkUrl, onSourceAuthorized } = selection;
     return await withTab(definition, target, async source => {
+      if (isLoginPage(target.targetId)) await definition.prepare?.(source.probe);
       const identity = await identify(definition, source.probe);
       if (expectedIdentity) confirmIdentity(identity, expectedIdentity);
       if (expectedAccountId !== undefined && identity.accountId !== expectedAccountId) throw new CdpPageError('IDENTITY_MISMATCH');

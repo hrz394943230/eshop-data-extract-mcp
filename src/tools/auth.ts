@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { EXPOSED_PLATFORMS } from '../cookie/platform-registry.js';
-import { loginMerchantGroup } from '../cookie/group-login.js';
+import { latestTaobaoMerchantLogin, loginMerchantGroup } from '../cookie/group-login.js';
 import { taobaoLogin } from '../cookie/manager.js';
 import { checkPlatformStatuses } from './check-cookie-status.js';
 import { pageToolResponse } from './browser-page.js';
@@ -54,13 +54,22 @@ export async function login(args: z.infer<typeof loginInput>) {
 
 export function registerAuthTools(server: McpServer) {
   server.registerTool('login', {
-    description: '统一登录入口。按登录体系选择平台，以 primary_platform 指定主后台。淘宝天猫和抖音复用官方 SSO，逐平台核验并登记，支持部分成功；扫码或验证后用相同参数重试。淘宝买家配置独立。仅开放淘宝／天猫与抖音。',
+    description: '统一登录入口。按登录体系和主后台复用官方 SSO 并逐平台核验。默认管理模式下，淘宝天猫商家完成官方登录并退出独立 Chrome 后自动联动；其他商家登录按返回提示续接。淘宝买家配置独立。',
     inputSchema: loginInput,
   }, args => pageToolResponse(() => login(args)));
   server.registerTool('check_login_status', {
     description: '检查登录体系及选定子平台的会话状态；默认全部已开放平台。不会打开登录页或触发交互式登录，分别报告认证、验证、权限及未核验状态。',
     inputSchema: checkLoginInput,
     annotations: { readOnlyHint: true },
-  }, args => pageToolResponse(async () => ({ platform: args.platform,
-    platforms: await checkPlatformStatuses(args.platforms ?? (args.platform === 'all' ? EXPOSED_PLATFORMS.map(p => p.id) : members[args.platform])) })));
+  }, args => pageToolResponse(async () => {
+    const ids = args.platforms ?? (args.platform === 'all' ? EXPOSED_PLATFORMS.map(p => p.id) : members[args.platform]);
+    const platforms = await checkPlatformStatuses(ids);
+    const handoff = latestTaobaoMerchantLogin();
+    const lastLogin = handoff?.requested.some(id => ids.includes(id))
+      ? { pending: handoff.pending,
+        platforms: handoff.statuses.filter(result => ids.includes(result.platform)),
+        pending_platforms: handoff.unvisited.filter(id => ids.includes(id)) }
+      : undefined;
+    return { platform: args.platform, platforms, ...(lastLogin && { last_taobao_merchant_login: lastLogin }) };
+  }));
 }

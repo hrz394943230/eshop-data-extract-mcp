@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-vi.mock('../cookie/group-login.js', () => ({ loginMerchantGroup: vi.fn() }));
+vi.mock('../cookie/group-login.js', () => ({ loginMerchantGroup: vi.fn(), latestTaobaoMerchantLogin: vi.fn() }));
 vi.mock('../cookie/manager.js', () => ({ captureBrowserPlatformSession: vi.fn(), taobaoLogin: vi.fn() }));
 vi.mock('./check-cookie-status.js', () => ({ checkPlatformStatuses: vi.fn() }));
-import { loginMerchantGroup } from '../cookie/group-login.js';
+import { latestTaobaoMerchantLogin, loginMerchantGroup } from '../cookie/group-login.js';
 import { captureBrowserPlatformSession, taobaoLogin } from '../cookie/manager.js';
 import { checkPlatformStatuses } from './check-cookie-status.js';
 import { exposedPlatformIds } from '../platform-exposure.js';
@@ -86,5 +86,21 @@ describe('unified MCP authentication', () => {
     vi.mocked(checkPlatformStatuses).mockResolvedValue([]);
     await client.callTool({ name: 'check_login_status', arguments: {} });
     expect(vi.mocked(checkPlatformStatuses).mock.calls[0][0].sort()).toEqual([...exposedPlatformIds].sort());
+  });
+  it('reports the completed handoff outcome only for the requested Taobao merchant platforms', async () => {
+    vi.mocked(checkPlatformStatuses).mockResolvedValue([{ platform: 'dmp', status: 'NOT_FOUND' }]);
+    vi.mocked(latestTaobaoMerchantLogin).mockReturnValueOnce({
+      requested: ['sycm', 'dmp'], unvisited: [], pending: false, statuses: [
+        { platform: 'sycm', status: 'ready', message: 'ready' },
+        { platform: 'dmp', status: 'needs_verification', message: 'verify' },
+      ],
+    });
+    const result = decode(await client.callTool({
+      name: 'check_login_status', arguments: { platform: 'taobao_tmall', platforms: ['dmp'] },
+    }));
+    expect(result).toMatchObject({
+      platforms: [{ platform: 'dmp', status: 'NOT_FOUND' }],
+      last_taobao_merchant_login: { pending: false, platforms: [{ platform: 'dmp', status: 'needs_verification' }] },
+    });
   });
 });
