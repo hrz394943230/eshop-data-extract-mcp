@@ -3,9 +3,9 @@ import { evaluateUntilVerification, type PageDefinition, type PageIdentity } fro
 
 export const affiliateUserPath = '/openapi/param2/1/gateway.unionpub/union.userLoginInfo.get';
 export const affiliateDestinations = {
-  taobao_affiliate_merchant: { origin: 'https://ad.alimama.com', site: 'adv',
+  taobao_affiliate_merchant: { origin: 'https://ad.alimama.com', site: 'adv', contextIdentity: 'shopKeeperId',
     entry: 'https://ad.alimama.com/index.htm', context: '/cps/shopkeeper/loginMessage.json' },
-  taobao_affiliate_partner: { origin: 'https://pub.alimama.com', site: 'pub',
+  taobao_affiliate_partner: { origin: 'https://pub.alimama.com', site: 'pub', contextIdentity: 'memberid',
     entry: 'https://pub.alimama.com/', context: '/common/getUnionPubContextInfo.json' },
 } as const;
 export type AffiliatePlatform = keyof typeof affiliateDestinations;
@@ -16,7 +16,7 @@ export function affiliateCookieUrls(platform: AffiliatePlatform): string[] {
 }
 
 export function affiliateIdentityExpression(platform: AffiliatePlatform): string {
-  const { origin, site, context } = affiliateDestinations[platform];
+  const { origin, site, context, contextIdentity } = affiliateDestinations[platform];
   return String.raw`(async () => {
     const origin = ${JSON.stringify(origin)}, route = location.href;
     const fail = failure => ({ failure });
@@ -35,7 +35,7 @@ export function affiliateIdentityExpression(platform: AffiliatePlatform): string
           redirect: 'manual', signal, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
         text = await response.text();
         if (text.length > 300000) return fail('PAGE_RESULT_TOO_LARGE');
-        body = JSON.parse(text, (key, value, context) => key === 'memberId' && typeof value === 'number'
+        body = JSON.parse(text, (key, value, context) => ['memberId', ${JSON.stringify(contextIdentity)}].includes(key) && typeof value === 'number'
           ? context?.source ?? (Number.isSafeInteger(value) ? String(value) : null) : value);
       } catch {
         plainVerification = typeof text === 'string' && /<html|<!doctype|<form/i.test(text) &&
@@ -74,7 +74,12 @@ export function affiliateIdentityExpression(platform: AffiliatePlatform): string
     const destination = await read(${JSON.stringify(context)});
     if (destination.failure) return destination;
     const current = destination.body;
-    if (current.info?.ok !== true || current.data?.noLogin !== false) return fail('AUTH_UNVERIFIED');
+    const data = current.data;
+    const contextId = data?.[${JSON.stringify(contextIdentity)}];
+    const hasContextIdentity = typeof contextId === 'string' && /^[1-9]\d{0,31}$/.test(contextId);
+    const contextVerified = data?.noLogin === false ||
+      (data?.noLogin === undefined && hasContextIdentity);
+    if (current.info?.ok !== true || !contextVerified) return fail('AUTH_UNVERIFIED');
     const last = await read(${JSON.stringify(affiliateUserPath)});
     if (last.failure) return last;
     const after = identity(last.body);

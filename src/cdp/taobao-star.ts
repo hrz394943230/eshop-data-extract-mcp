@@ -4,6 +4,38 @@ import { taobaoPageDefinition,taobaoVerificationRet } from './taobao-page.js';
 import { starDetailPathname } from './taobao-star-effect.js';
 
 export const taobaoStarOrigin = 'https://adstar.alimama.com';
+const starRolePickerPath = '/portal/v2/pages/role/picker/index.htm';
+
+export const selectTaobaoStarRoleExpression = String.raw`new Promise(resolve => {
+  const onRolePicker = () => location.origin === ${JSON.stringify(taobaoStarOrigin)} &&
+    location.pathname === ${JSON.stringify(starRolePickerPath)};
+  if (!onRolePicker()) { resolve(false); return; }
+
+  const observer = new MutationObserver(select);
+  const timeout = setTimeout(() => finish(false), 5000);
+  function finish(selected) {
+    clearTimeout(timeout);
+    observer.disconnect();
+    resolve(selected);
+  }
+  function select() {
+    if (!onRolePicker() || (${browserHasVerificationNotice})) { finish(false); return; }
+    const roles = [];
+    for (const card of document.querySelectorAll('[class*="RoleCardPicker__MuxCardWrapper"] > .mux-card')) {
+      const buttons = [...card.querySelectorAll('button')].filter(button =>
+        /^(?:主账号|员工)登录$/.test(button.textContent.replace(/\s+/g, '')) &&
+        button.getClientRects().length > 0 && !button.disabled && button.getAttribute('aria-disabled') !== 'true');
+      if (buttons.length === 1) roles.push({ button: buttons[0], previous: card.classList.contains('checked') });
+    }
+    if (!roles.length) return;
+    const chosen = roles.find(role => role.previous) ?? roles[0];
+    finish(true);
+    chosen.button.click();
+  }
+  observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+  select();
+})`;
+
 const orderListPage = '/portal/v2/pages/myAdstar/order/list.htm';
 export const taobaoStarApiEntryUrls = [taobaoStarOrigin + orderListPage] as const;
 const signedInPages = new Set([
@@ -182,8 +214,9 @@ export const starNativeReadScript = (request: StarOrderQuery | undefined, identi
     if (role.employeeId !== null) roleParams.employeeId = role.employeeId;
     const confirmed = await read(${JSON.stringify(rolePath)}, roleParams, 'PERMISSION_DENIED');
     if (confirmed.failure) return confirmed;
-    if (confirmed.model.checkResult === false) return fail('PERMISSION_DENIED');
-    if (confirmed.model.checkResult !== true) return fail('AUTH_UNVERIFIED');
+    const { checkResult, valid } = confirmed.model;
+    if (checkResult === false || valid === false) return fail('PERMISSION_DENIED');
+    if (checkResult !== true && valid !== true) return fail('AUTH_UNVERIFIED');
     if (!query) return { kind: 'account', accountId, businessId, authorizationScope: role.scope };
   }
 
@@ -276,7 +309,7 @@ export function taobaoStarPageDefinition(base: PageDefinition): PageDefinition {
       if (url.origin !== taobaoStarOrigin) return;
       const classified = base.classify(url);
       if (classified !== 'supported') return classified;
-      if (url.pathname === '/portal/v2/pages/role/picker/index.htm') return 'role_selection';
+      if (url.pathname === starRolePickerPath) return 'role_selection';
       if (['/', '/index.htm', '/portal/v2/pages/login/index.htm'].includes(url.pathname)) return 'login';
       if (signedInPages.has(url.pathname)) return 'supported';
     },

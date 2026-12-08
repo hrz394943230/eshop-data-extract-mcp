@@ -1,6 +1,7 @@
 import type { Protocol } from 'devtools-protocol';
 import { CdpPageError } from '../cdp/page-errors.js';
 import type { PageDefinition, PageIdentity } from '../cdp/page-session.js';
+import { selectTaobaoStarRoleExpression } from '../cdp/taobao-star.js';
 import { CDP_PORT } from '../config.js';
 import {
   closeOwnedPageTarget, connectBrowserTarget, connectPageTarget, createOwnedPageTarget,
@@ -79,7 +80,9 @@ async function captureAfterNavigation(platform: string, tabId: string): Promise<
     page.Page.frameStoppedLoading(notify),
     page.Page.navigatedWithinDocument(notify),
   ];
-  const timer = setTimeout(() => { expired = true; notify(); }, 5_000);
+  const expire = () => { expired = true; notify(); };
+  let timer = setTimeout(expire, 5_000);
+  let starRoleSelected = false;
   try {
     await page.Page.enable();
     for (;;) {
@@ -89,7 +92,19 @@ async function captureAfterNavigation(platform: string, tabId: string): Promise<
         return { platform, tab_id: tabId, status: 'ready', identity, message: '会话已核验并登记' };
       } catch (error) {
         const result = failure(platform, error, tabId);
-        if (!result.code || !retryable.has(result.code) || expired) return result;
+        const waitingForStarRole = platform === 'taobao_star' && result.code === 'ROLE_SELECTION_REQUIRED';
+        if (waitingForStarRole && !starRoleSelected) {
+          const selected = await page.Runtime.evaluate({
+            expression: selectTaobaoStarRoleExpression, awaitPromise: true, returnByValue: true, timeout: 6_000,
+          }).catch(() => undefined);
+          if (selected?.result.value !== true) return result;
+          starRoleSelected = true;
+          clearTimeout(timer);
+          expired = false;
+          timer = setTimeout(expire, 8_000);
+          continue;
+        }
+        if (!result.code || (!retryable.has(result.code) && !waitingForStarRole) || expired) return result;
         if (!changed) await new Promise<void>(resolve => { wake = resolve; });
       }
     }
