@@ -128,7 +128,11 @@
 
 旧公开工具 `alimama_login`、`tb_login`、`merchant_platform_login`、`merchant_group_login` 已移除；持久快照中的 `authSource` 保留历史值以兼容既有会话，不能用它判断当前公开工具名。
 
+淘宝／天猫商家在默认管理模式下有可用会话时直接后台联动。首次登录在独立 Chrome 打开主后台，用户完成官网操作并退出该 Chrome 后，MCP 自动使用同一商家配置完成后台联动。请保持 MCP 服务运行。
+
 ## check_login_status
+
+如果当前 MCP 进程曾通过默认管理模式发起淘宝商家登录，且状态请求涵盖最近一次联动的平台，结果附带 `last_taobao_merchant_login`。`pending` 表示正在等待 Chrome 退出或正在登记。`platforms` 记录本次联动已访问的平台，`pending_platforms` 列出尚未访问的平台。当前会话是否可用以主结果的 `platforms` 为准。
 
 最小请求 `{}` 检查全部已开放平台；`platform` 默认 `all`，也支持上述三个登录体系。`platforms` 可限定该体系的子平台。检查不增加默认主平台，例如 `{"platform":"taobao_tmall","platforms":["wxt","dmp"]}` 只检查这两项。使用现有会话核验器，不打开登录页或发起交互式登录；买家检查可能建立并清理隔离的核验工作页。
 

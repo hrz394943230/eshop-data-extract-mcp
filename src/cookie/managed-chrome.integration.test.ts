@@ -1,7 +1,11 @@
 import { existsSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { expect, it, vi } from 'vitest';
 
 const chromeInstalled = process.platform === 'darwin'
@@ -142,5 +146,137 @@ it.runIf(chromeInstalled)('switches to interactive login and back to headless on
     } finally {
       vi.unstubAllEnvs();
     }
+  }
+}, 40_000);
+
+it.runIf(chromeInstalled)('hands off an ordinary Chrome login to headless Chrome with the original session', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-native-login-'));
+  vi.stubEnv('ESHOP_MCP_DATA_DIR', root);
+  vi.stubEnv('CHROME_USER_DATA_DIR', undefined);
+  vi.stubEnv('CDP_PORT', undefined);
+  vi.resetModules();
+  const loaded = new AbortController();
+  const restoredPrompt = new AbortController();
+  const restoredLoginPage = new AbortController();
+  let webdriver: string | undefined;
+  const fixture = createServer((request, response) => {
+    if (request.url === '/prompt') {
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<script>if (!navigator.webdriver) fetch("/prompt-restored")</script>');
+    } else if (request.url === '/prompt-restored') {
+      response.end();
+      restoredPrompt.abort();
+    } else if (request.url?.startsWith('/loaded?')) {
+      const value = new URL(request.url, 'http://localhost').searchParams.get('webdriver');
+      if (value === 'true') restoredLoginPage.abort();
+      else {
+        webdriver = value ?? undefined;
+        loaded.abort();
+      }
+      response.end();
+    } else {
+      if (!request.headers['user-agent']?.includes('HeadlessChrome/')) {
+        response.setHeader('Set-Cookie', 'native_fixture=present; Path=/; HttpOnly');
+      }
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<script>fetch("/loaded?webdriver=" + navigator.webdriver)</script>');
+    }
+  });
+  fixture.listen(0, '127.0.0.1');
+  await once(fixture, 'listening');
+  const address = fixture.address();
+  if (!address || typeof address === 'string') throw new Error('Fixture did not listen on TCP');
+  const entry = `http://127.0.0.1:${address.port}/`;
+  const { startNativeMerchantLogin, withChromeProfileLogin } = await import('./managed-chrome.js');
+  const browser = await import('./cdp-browser.js');
+  const { readAuthorizedPage } = await import('../cdp/page-session.js');
+  let manual: Awaited<ReturnType<typeof startNativeMerchantLogin>> | undefined;
+  let resume!: () => void;
+  let fail!: (error: unknown) => void;
+  const resumed = new Promise<void>((resolve, reject) => { resume = resolve; fail = reject; });
+  let disposed = false;
+  try {
+    await browser.ensureCdpAvailable();
+    await withChromeProfileLogin('merchant', async () => {
+      await expect(withChromeProfileLogin('merchant', async () => {}))
+        .rejects.toMatchObject({ code: 'LOGIN_IN_PROGRESS' });
+    });
+    const initial = await browser.connectBrowserTarget();
+    try {
+      const { targetId } = await initial.Target.createTarget({ url: 'about:blank' });
+      const promptPage = await browser.connectPageTarget(targetId);
+      try {
+        await promptPage.Page.enable();
+        const navigated = once(promptPage, 'Page.frameNavigated', { signal: AbortSignal.timeout(5_000) });
+        await Promise.all([navigated, promptPage.Page.navigate({ url: entry + 'prompt' })]);
+      } finally { await promptPage.close(); }
+    } finally { await initial.close(); }
+    manual = await startNativeMerchantLogin(entry, async () => {
+      if (disposed) return;
+      try {
+        const client = await browser.connectBrowserTarget(true);
+        try {
+          expect((await client.Browser.getVersion()).userAgent).toContain('HeadlessChrome/');
+          const { cookies } = await client.Storage.getCookies();
+          expect(cookies).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'native_fixture', value: 'present', domain: '127.0.0.1' }),
+          ]));
+          if (!restoredLoginPage.signal.aborted) {
+            await once(restoredLoginPage.signal, 'abort', { signal: AbortSignal.timeout(5_000) });
+          }
+          const owned = await browser.createOwnedPageTarget(client, { url: 'about:blank', background: true });
+          const page = await browser.connectPageTarget(owned);
+          try {
+            await page.Page.enable();
+            const navigated = once(page, 'Page.frameNavigated', { signal: AbortSignal.timeout(5_000) });
+            await Promise.all([navigated, page.Page.navigate({ url: entry })]);
+            const definition = {
+              classify: (url: URL) => url.href === entry ? 'supported' as const : undefined,
+              identify: async () => ({ accountId: 'native-account' }),
+              prepare: vi.fn(async () => {}),
+            };
+            const read = () => readAuthorizedPage(definition, { tabId: owned }, async (_page, _id, identity) => identity);
+            await expect(read()).rejects.toMatchObject({ code: 'TAB_NOT_FOUND' });
+            await expect(browser.withLoginPage(owned, read)).resolves.toEqual({ accountId: 'native-account' });
+            expect(definition.prepare).toHaveBeenCalledOnce();
+          } finally {
+            await page.close();
+            await browser.closeOwnedPageTarget(client, owned);
+          }
+        } finally {
+          await client.Browser.close().catch(() => {});
+          await client.close().catch(() => {});
+        }
+        resume();
+      } catch (error) { fail(error); }
+    });
+    if (!loaded.signal.aborted) await once(loaded.signal, 'abort', { signal: AbortSignal.timeout(15_000) });
+    if (!restoredPrompt.signal.aborted) await once(restoredPrompt.signal, 'abort', { signal: AbortSignal.timeout(5_000) });
+    expect(webdriver).toBe('false');
+    await expect(browser.connectBrowserTarget(true)).rejects.toMatchObject({ code: 'CHROME_NATIVE_LOGIN_PENDING' });
+    await expect(withChromeProfileLogin('merchant', async () => {}))
+      .rejects.toMatchObject({ code: 'CHROME_NATIVE_LOGIN_PENDING' });
+    await expect(startNativeMerchantLogin(entry, async () => {})).rejects.toMatchObject({ code: 'CHROME_NATIVE_LOGIN_PENDING' });
+    const exited = once(manual, 'exit', { signal: AbortSignal.timeout(20_000) });
+    if (process.platform === 'darwin') {
+      if (!manual.pid) throw new Error('Fixture Chrome PID is unavailable');
+      // Request normal application termination of this test instance so Chrome flushes its profile.
+      await promisify(execFile)('/usr/bin/swift', [
+        '-e', 'import AppKit; import Darwin; let pid = Int32(CommandLine.arguments[1])!; exit(NSRunningApplication(processIdentifier: pid)?.terminate() == true ? 0 : 1)',
+        String(manual.pid),
+      ], { timeout: 15_000 });
+    } else {
+      manual.kill('SIGTERM');
+    }
+    await exited;
+    await resumed;
+    await expect(fs.stat(path.join(root, 'chrome-taobao-buyer'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    disposed = true;
+    if (manual && manual.exitCode === null && manual.signalCode === null) manual.kill('SIGTERM');
+    fixture.closeAllConnections();
+    await new Promise<void>(resolve => fixture.close(() => resolve()));
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+    vi.unstubAllEnvs();
   }
 }, 40_000);

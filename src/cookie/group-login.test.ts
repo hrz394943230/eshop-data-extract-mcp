@@ -3,15 +3,30 @@ import { CdpPageError } from '../cdp/page-errors.js';
 
 vi.mock('./manager.js', () => ({ captureBrowserPlatformSession: vi.fn() }));
 vi.mock('./cdp.js', () => ({ ensureCdpAvailable: vi.fn(), activateAndFocus: vi.fn() }));
-vi.mock('./cdp-browser.js', () => ({ connectBrowserTarget: vi.fn(), finishMerchantChromeLogin: vi.fn(), isOwnedBrowserTarget: () => false }));
+vi.mock('./cdp-browser.js', () => ({
+  connectBrowserTarget: vi.fn(),
+  connectPageTarget: vi.fn().mockResolvedValue({
+    close: vi.fn().mockResolvedValue(undefined),
+    Page: { frameStoppedLoading: () => () => {}, navigatedWithinDocument: () => () => {}, enable: vi.fn() },
+  }),
+  createOwnedPageTarget: (browser: any, options: unknown) => browser.Target.createTarget(options).then((result: { targetId: string }) => result.targetId),
+  closeOwnedPageTarget: (browser: any, targetId: string) => browser.Target.closeTarget({ targetId }),
+  finishMerchantChromeLogin: vi.fn(),
+  withLoginPage: (_tabId: string, read: () => Promise<unknown>) => read(),
+  isOwnedBrowserTarget: () => false,
+  forgetClosedPageTarget: vi.fn(),
+}));
 vi.mock('./managed-chrome.js', () => ({
   withChromeLogin: (_profile: string, run: () => unknown) => run(),
+  withChromeProfileLogin: (_profile: string, run: () => unknown) => run(),
   retainMerchantChromeLogin: vi.fn(),
+  startNativeMerchantLogin: vi.fn().mockResolvedValue(undefined),
 }));
 import { captureBrowserPlatformSession } from './manager.js';
 import { ensureCdpAvailable, activateAndFocus } from './cdp.js';
 import { connectBrowserTarget, finishMerchantChromeLogin } from './cdp-browser.js';
-import { loginMerchantGroup, groupPlatformIds } from './group-login.js';
+import { latestTaobaoMerchantLogin, loginMerchantGroup, groupPlatformIds } from './group-login.js';
+import { startNativeMerchantLogin } from './managed-chrome.js';
 import { PLATFORMS } from './platform-registry.js';
 
 let pages: Array<{ targetId: string; type: string; url: string; browserContextId?: string }>;
@@ -45,6 +60,7 @@ beforeEach(() => {
         return { targetId };
       }),
       getTargetInfo: vi.fn(async ({ targetId }) => ({ targetInfo: pages.find(page => page.targetId === targetId) })),
+      closeTarget: vi.fn(async ({ targetId }) => { pages = pages.filter(page => page.targetId !== targetId); }),
     },
   };
   vi.mocked(connectBrowserTarget).mockResolvedValue(browser);
@@ -116,6 +132,51 @@ describe('merchant group login', () => {
     expect(result.platforms.map(p => p.platform)).toEqual(expect.arrayContaining(['sycm', 'wxt', 'dmp', 'taobao_databank', 'taobao_star']));
     expect(groupPlatformIds).not.toContain('taobao');
     expect(result.platforms.some(p => p.platform === 'taobao')).toBe(false);
+  });
+
+  it('visits all registered Taobao merchant entries in the background with an existing primary session', async () => {
+    const result = await run({ group: 'taobao_tmall' });
+    expect(result.platforms).toHaveLength(8);
+    expect(result.success).toBe(true);
+    expect(startNativeMerchantLogin).not.toHaveBeenCalled();
+    expect(browser.Target.createTarget.mock.calls.every(([options]: [{ background: boolean }]) => options.background)).toBe(true);
+    expect(browser.Target.closeTarget).toHaveBeenCalledTimes(8);
+    expect(pages).toEqual([]);
+  });
+
+  it('opens only the official primary entry for manual login and resumes SSO after Chrome exits', async () => {
+    capture.mockRejectedValue(new CdpPageError('AUTH_EXPIRED'));
+    const result = await run({ group: 'taobao_tmall', platforms: ['sycm', 'wxt', 'dmp'] });
+    expect(result.status).toBe('action_required');
+    expect(startNativeMerchantLogin).toHaveBeenCalledExactlyOnceWith(entry('sycm'), expect.any(Function));
+    expect(latestTaobaoMerchantLogin()).toMatchObject({ requested: ['sycm', 'wxt', 'dmp'], pending: true });
+    expect(browser.Target.createTarget).toHaveBeenCalledTimes(1);
+    capture.mockImplementation(async platform => {
+      if (platform === 'dmp') throw new CdpPageError('PLATFORM_VERIFICATION');
+      return { accountId: `identity-${platform}` };
+    });
+    await vi.mocked(startNativeMerchantLogin).mock.calls[0][1]();
+    expect(startNativeMerchantLogin).toHaveBeenCalledOnce();
+    expect(latestTaobaoMerchantLogin()).toMatchObject({ pending: false, statuses: [
+      { platform: 'sycm', status: 'ready' },
+      { platform: 'wxt', status: 'ready' },
+      { platform: 'dmp', status: 'needs_verification' },
+    ] });
+    expect(JSON.stringify(latestTaobaoMerchantLogin())).not.toMatch(/tab_id|identity/);
+    expect(pages.map(page => page.url)).toEqual([entry('dmp')]);
+  });
+
+  it('still verifies requested siblings after manual login if the primary session cannot be confirmed', async () => {
+    capture.mockRejectedValue(new CdpPageError('AUTH_UNVERIFIED'));
+    await run({ group: 'taobao_tmall', platforms: ['sycm', 'wxt'] });
+    capture.mockImplementation(async platform => {
+      if (platform === 'sycm') throw new CdpPageError('PLATFORM_VERIFICATION');
+      return { accountId: 'different-advertiser' };
+    });
+    await vi.mocked(startNativeMerchantLogin).mock.calls[0][1]();
+    expect(latestTaobaoMerchantLogin()).toMatchObject({ pending: false, unvisited: [], statuses: [
+      { platform: 'sycm', status: 'needs_verification' }, { platform: 'wxt', status: 'ready' },
+    ] });
   });
 
   it('rejects cross-family and buyer requests before opening Chrome', async () => {

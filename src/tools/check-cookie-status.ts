@@ -46,7 +46,8 @@ async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatu
         platform: platformId,
         status: error.code === 'AUTH_EXPIRED' ? 'EXPIRED' : error.code === 'SESSION_REQUIRED' ? 'NOT_FOUND' :
           error.code === 'PLATFORM_VERIFICATION' ? 'NEEDS_VERIFICATION' : error.code === 'PERMISSION_DENIED' ? 'PERMISSION_DENIED' :
-          error.code === 'TAB_REQUIRED' ? 'NEEDS_SELECTION' : ['AUTH_UNVERIFIED', 'IDENTITY_MISMATCH', 'PAGE_UNSUPPORTED'].includes(error.code) ? 'UNVERIFIED' : 'ERROR',
+          ['TAB_REQUIRED', 'ROLE_SELECTION_REQUIRED'].includes(error.code) ? 'NEEDS_SELECTION' :
+          ['AUTH_UNVERIFIED', 'IDENTITY_MISMATCH', 'PAGE_UNSUPPORTED'].includes(error.code) ? 'UNVERIFIED' : 'ERROR',
         ...(!getPlatform(platformId).merchantPage && metadata),
         code: error.code,
         action: error.message,

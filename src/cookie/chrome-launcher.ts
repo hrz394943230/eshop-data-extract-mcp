@@ -12,13 +12,26 @@ function chromePath(): string {
   }
 }
 
-export function launchChrome(port = CDP_PORT, userDataDir = CHROME_USER_DATA_DIR, mode?: 'headless' | 'interactive') {
+export function launchMerchantLoginChrome(userDataDir: string, entry: string) {
+  const child = spawn(chromePath(), [
+    `--user-data-dir=${userDataDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--restore-last-session',
+    entry,
+  ], { detached: true, stdio: 'ignore' });
+  child.unref();
+  return child;
+}
+
+export function launchChrome(port = CDP_PORT, userDataDir = CHROME_USER_DATA_DIR,
+  mode?: 'headless' | 'interactive', restoreTabs = false) {
   const child = spawn(
     chromePath(),
     [
       `--remote-debugging-port=${port}`,
       `--user-data-dir=${userDataDir}`,
-      '--no-startup-window',
+      ...(restoreTabs ? [] : ['--no-startup-window']),
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-default-apps',

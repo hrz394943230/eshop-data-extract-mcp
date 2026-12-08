@@ -1,9 +1,16 @@
 import type { Protocol } from 'devtools-protocol';
 import { CdpPageError } from '../cdp/page-errors.js';
 import type { PageDefinition, PageIdentity } from '../cdp/page-session.js';
-import { connectBrowserTarget, finishMerchantChromeLogin, isOwnedBrowserTarget } from './cdp-browser.js';
+import { selectTaobaoStarRoleExpression } from '../cdp/taobao-star.js';
+import { CDP_PORT } from '../config.js';
+import {
+  closeOwnedPageTarget, connectBrowserTarget, connectPageTarget, createOwnedPageTarget,
+  finishMerchantChromeLogin, forgetClosedPageTarget, isOwnedBrowserTarget, withLoginPage,
+} from './cdp-browser.js';
 import { activateAndFocus, ensureCdpAvailable } from './cdp.js';
-import { retainMerchantChromeLogin, withChromeLogin } from './managed-chrome.js';
+import {
+  retainMerchantChromeLogin, startNativeMerchantLogin, withChromeLogin, withChromeProfileLogin,
+} from './managed-chrome.js';
 import { captureBrowserPlatformSession } from './manager.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
 
@@ -26,14 +33,26 @@ export interface GroupPlatformStatus {
   message: string;
 }
 const remembered = new Map<string, Map<string, string>>();
+const backgroundPrompts = new Map<string, string>();
 let active = false;
 const primaryDefaults: Record<LoginGroup, string> = { douyin: 'douyin_shop', taobao_tmall: 'sycm' };
 const retryable = new Set(['AUTH_EXPIRED', 'AUTH_UNVERIFIED', 'PAGE_CHANGED', 'PAGE_UNSUPPORTED', 'PAGE_READ_FAILED']);
+let lastTaobaoLogin: {
+  requested: string[];
+  pending: boolean;
+  statuses: Omit<GroupPlatformStatus, 'tab_id' | 'identity'>[];
+  unvisited: string[];
+} | undefined;
+
+export function latestTaobaoMerchantLogin() {
+  return lastTaobaoLogin;
+}
 
 function failure(platform: string, error: unknown, tab_id?: string): GroupPlatformStatus {
   const safe = error instanceof CdpPageError ? error : new CdpPageError('PAGE_READ_FAILED');
   const status = safe.code === 'AUTH_EXPIRED' ? 'needs_login' : safe.code === 'PLATFORM_VERIFICATION' ? 'needs_verification' :
-    safe.code === 'PERMISSION_DENIED' ? 'permission_denied' : safe.code === 'TAB_REQUIRED' ? 'needs_selection' :
+    safe.code === 'PERMISSION_DENIED' ? 'permission_denied' :
+    ['TAB_REQUIRED', 'ROLE_SELECTION_REQUIRED'].includes(safe.code) ? 'needs_selection' :
     ['AUTH_UNVERIFIED', 'PAGE_UNSUPPORTED', 'IDENTITY_MISMATCH'].includes(safe.code) ? 'unverified' : 'error';
   return { platform, tab_id, status, code: safe.code, message: safe.message };
 }
@@ -51,7 +70,52 @@ async function capture(platform: string, tabId: string, expected?: PageIdentity)
   }
 }
 
-/** Interactive bootstrap; all pages stay open so scanning and permission prompts can be resumed. */
+async function captureAfterNavigation(platform: string, tabId: string): Promise<GroupPlatformStatus> {
+  const page = await connectPageTarget(tabId);
+  let expired = false;
+  let changed = false;
+  let wake: (() => void) | undefined;
+  const notify = () => { changed = true; wake?.(); };
+  const unsubscribe = [
+    page.Page.frameStoppedLoading(notify),
+    page.Page.navigatedWithinDocument(notify),
+  ];
+  const expire = () => { expired = true; notify(); };
+  let timer = setTimeout(expire, 5_000);
+  let starRoleSelected = false;
+  try {
+    await page.Page.enable();
+    for (;;) {
+      changed = false;
+      try {
+        const identity = await captureBrowserPlatformSession(platform, tabId);
+        return { platform, tab_id: tabId, status: 'ready', identity, message: '会话已核验并登记' };
+      } catch (error) {
+        const result = failure(platform, error, tabId);
+        const waitingForStarRole = platform === 'taobao_star' && result.code === 'ROLE_SELECTION_REQUIRED';
+        if (waitingForStarRole && !starRoleSelected) {
+          const selected = await page.Runtime.evaluate({
+            expression: selectTaobaoStarRoleExpression, awaitPromise: true, returnByValue: true, timeout: 6_000,
+          }).catch(() => undefined);
+          if (selected?.result.value !== true) return result;
+          starRoleSelected = true;
+          clearTimeout(timer);
+          expired = false;
+          timer = setTimeout(expire, 8_000);
+          continue;
+        }
+        if (!result.code || (!retryable.has(result.code) && !waitingForStarRole) || expired) return result;
+        if (!changed) await new Promise<void>(resolve => { wake = resolve; });
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+    unsubscribe.forEach(off => off());
+    await page.close().catch(() => {});
+  }
+}
+
+/** Use an isolated profile for official authentication and independent platform registration. */
 export async function loginMerchantGroup(options: GroupLoginOptions) {
   if (active) throw new CdpPageError('LOGIN_IN_PROGRESS');
   const primary = options.primary_platform ?? primaryDefaults[options.group];
@@ -61,10 +125,13 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
   }
   active = true;
   const scope = JSON.stringify([options.group, primary, [...requested].sort()]);
+  const background = options.group === 'taobao_tmall' && CDP_PORT === 0 && !options.tab_ids;
   try {
-    return await withChromeLogin('merchant', async retainedTabs => {
+    const run = async (retainedTabs?: Partial<Record<string, string>>, resumedAfterManualLogin = false) => {
       if (!await ensureCdpAvailable()) throw new CdpPageError('CDP_UNAVAILABLE');
       const browser = await connectBrowserTarget();
+      const owned = new Set<string>();
+      const preserved = new Set<string>();
       let completed: { message: string } | undefined;
       try {
         const { browserContextIds } = await browser.Target.getBrowserContexts();
@@ -73,9 +140,11 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
           target.type === 'page' && !target.subtype && !isOwnedBrowserTarget(target) && !isolated.has(target.browserContextId ?? ''));
         // A caller-selected primary separates resumable sessions for different browser contexts/accounts.
         const key = `${options.group}:${primary}:${options.tab_ids?.[primary] ?? 'default'}`;
-        const tabs = remembered.get(key) ?? new Map<string, string>();
-        for (const [platform, targetId] of Object.entries(retainedTabs ?? {})) tabs.set(platform, targetId);
-        remembered.set(key, tabs);
+        const tabs = (!background ? remembered.get(key) : undefined) ?? new Map<string, string>();
+        for (const [platform, targetId] of Object.entries(retainedTabs ?? {})) {
+          if (targetId) tabs.set(platform, targetId);
+        }
+        if (!background) remembered.set(key, tabs);
         let context: string | undefined;
         let primarySelected = false;
         async function select(platformId: string): Promise<Target> {
@@ -85,20 +154,44 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
           const explicit = options.tab_ids?.[platformId];
           const known = explicit ?? tabs.get(platformId);
           let selected = known ? pages.find(page => page.targetId === known) : undefined;
+          const promptId = background ? backgroundPrompts.get(platformId) : undefined;
+          if (!selected && promptId) {
+            const info = await browser.Target.getTargetInfo({ targetId: promptId }).catch(() => undefined);
+            if (info && isOwnedBrowserTarget(info.targetInfo) && !isolated.has(info.targetInfo.browserContextId ?? '')) {
+              selected = info.targetInfo;
+              owned.add(promptId);
+            } else if (!info) {
+              forgetClosedPageTarget(promptId);
+            }
+            backgroundPrompts.delete(platformId);
+          }
           if (explicit && !selected) throw new CdpPageError('TAB_NOT_FOUND');
           if (selected && primarySelected && selected.browserContextId !== context) throw new CdpPageError('IDENTITY_MISMATCH');
-          if (!selected) {
+          if (!selected && (!background || resumedAfterManualLogin)) {
             const candidates = pages.filter(page => {
               if (primarySelected && page.browserContextId !== context) return false;
-              try { return definition.classify(new URL(page.url)) === 'supported'; } catch { return false; }
+              try {
+                const url = new URL(page.url);
+                const state = definition.classify(url);
+                return state === 'supported' || (resumedAfterManualLogin &&
+                  url.origin === new URL(platform.loginEntry!.url).origin &&
+                  (state === 'verification' || state === 'role_selection'));
+              } catch { return false; }
             });
             // Several report tabs do not imply several logins. Let the official
             // entry resolve the profile's session instead of choosing a report tab.
             selected = candidates.length === 1 ? candidates[0] : undefined;
           }
           if (!selected) {
-            const { targetId } = await browser.Target.createTarget({ url: platform.loginEntry!.url,
-              ...(primarySelected && context ? { browserContextId: context } : {}), background: primarySelected });
+            const targetOptions = { url: platform.loginEntry!.url,
+              ...(primarySelected && context ? { browserContextId: context } : {}), background: background || primarySelected };
+            let targetId: string;
+            if (background) {
+              targetId = await createOwnedPageTarget(browser, targetOptions);
+              owned.add(targetId);
+            } else {
+              ({ targetId } = await browser.Target.createTarget(targetOptions));
+            }
             const info = await browser.Target.getTargetInfo({ targetId });
             selected = info.targetInfo;
           }
@@ -106,30 +199,54 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
           tabs.set(platformId, selected.targetId);
           return selected;
         }
+        function readTarget<T>(tabId: string, read: () => Promise<T>) {
+          return background ? withLoginPage(tabId, read) : read();
+        }
+        const captureTarget = (id: string, target: Target) => background
+          ? readTarget(target.targetId, () => captureAfterNavigation(id, target.targetId))
+          : capture(id, target.targetId);
         const results: GroupPlatformStatus[] = [];
         try {
           const source = await select(primary);
           context = source.browserContextId;
           primarySelected = true;
-          results.push(await capture(primary, source.targetId));
+          results.push(await captureTarget(primary, source));
         } catch (error) { results.push(failure(primary, error)); }
-        if (results[0].status === 'ready') {
+        if (resumedAfterManualLogin || results[0].status === 'ready' ||
+            (background && ['permission_denied', 'needs_selection'].includes(results[0].status))) {
           for (const platform of requested.slice(1)) {
             try {
               const target = await select(platform);
-              results.push(await capture(platform, target.targetId));
+              results.push(await captureTarget(platform, target));
             } catch (error) { results.push(failure(platform, error)); }
           }
           // Visiting a sibling can rotate shared cookies. Refresh snapshots only after all SSO visits,
           // retaining each platform's own identity (advertiser IDs and seller IDs are not interchangeable).
           for (let i = 0; i < results.length; i++) {
             const result = results[i];
-            if (result.status === 'ready') results[i] = await capture(result.platform, result.tab_id!, result.identity);
+            if (result.status === 'ready') {
+              if (background) {
+                const tabId = result.tab_id!;
+                try { await readTarget(tabId, () => captureBrowserPlatformSession(result.platform, tabId, result.identity)); }
+                catch (error) { results[i] = failure(result.platform, error, result.tab_id); }
+              } else {
+                results[i] = await capture(result.platform, result.tab_id!, result.identity);
+              }
+            }
           }
         }
         const pending = results.filter(result => result.tab_id &&
           ['needs_login', 'needs_verification', 'needs_selection', 'unverified'].includes(result.status));
-        if (pending.length) {
+        if (background) {
+          for (const result of pending) {
+            const id = result.tab_id!;
+            if (owned.has(id) && ['PLATFORM_VERIFICATION', 'ROLE_SELECTION_REQUIRED'].includes(result.code ?? '')) {
+              preserved.add(id);
+              backgroundPrompts.set(result.platform, id);
+            }
+          }
+        }
+        if (!background && pending.length) {
           await retainMerchantChromeLogin(scope, Object.fromEntries(pending.map(result => [result.platform, result.tab_id!])));
           await activateAndFocus(pending[0].tab_id!).catch(() => {});
         }
@@ -138,14 +255,16 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
           group: options.group, success: ready === requested.length,
           status: ready === requested.length ? 'ready' : ready > 0 ? 'partial' : 'action_required',
           message: ready === requested.length ? '所选平台均已就绪' :
+            pending.length && background ? '需要人工操作的后台可使用 login 指定为主入口。已登记的平台可以继续使用。' :
             pending.length ? '请在保留的 Chrome 标签完成扫码、账号选择或授权，然后使用相同参数再次调用。也可以关闭此次登录窗口，先查询已登记的平台。' :
             '请查看各平台的登录结果。已登记的平台可独立取数。',
           platforms: results, pending_platforms: requested.filter(id => !results.some(result => result.platform === id)),
           tab_ids: Object.fromEntries(requested.filter(id => tabs.has(id)).map(id => [id, tabs.get(id)!])),
         };
-        if (!pending.length) completed = result;
+        if (!background && !pending.length) completed = result;
         return result;
       } finally {
+        await Promise.allSettled([...owned].filter(id => !preserved.has(id)).map(id => closeOwnedPageTarget(browser, id)));
         await browser.close().catch(() => {});
         if (completed) {
           try {
@@ -155,6 +274,47 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
           }
         }
       }
-    }, scope);
+    };
+    if (!background) return await withChromeLogin('merchant', run, scope);
+
+    let releasePreflight!: () => void;
+    const preflightReleased = new Promise<void>(resolve => { releasePreflight = resolve; });
+    try {
+      return await withChromeProfileLogin('merchant', async () => {
+        const result = await run();
+        const main = result.platforms[0];
+        if (!['needs_login', 'needs_verification', 'needs_selection'].includes(main.status) &&
+            !['AUTH_UNVERIFIED', 'PAGE_UNSUPPORTED'].includes(main.code ?? '')) {
+          lastTaobaoLogin = {
+            requested, pending: false, unvisited: result.pending_platforms,
+            statuses: result.platforms.map(({ tab_id: _tab, identity: _identity, ...status }) => status),
+          };
+          return result;
+        }
+
+        const handoff: NonNullable<typeof lastTaobaoLogin> = {
+          requested, pending: true, statuses: [], unvisited: requested,
+        };
+        const pending = new CdpPageError('CHROME_NATIVE_LOGIN_PENDING');
+        await startNativeMerchantLogin(getPlatform(primary).loginEntry!.url, async () => {
+          await preflightReleased;
+          try {
+            const resumed = await withChromeProfileLogin('merchant', () => run(undefined, true));
+            handoff.statuses = resumed.platforms.map(({ tab_id: _tab, identity: _identity, ...status }) => status);
+            handoff.unvisited = resumed.pending_platforms;
+          } catch (error) {
+            const { tab_id: _tab, identity: _identity, ...status } = failure(primary, error);
+            handoff.statuses = [status];
+            handoff.unvisited = requested.filter(id => id !== primary);
+          } finally {
+            handoff.pending = false;
+          }
+        });
+        lastTaobaoLogin = handoff;
+        return { ...result, message: pending.message };
+      });
+    } finally {
+      releasePreflight();
+    }
   } finally { active = false; }
 }

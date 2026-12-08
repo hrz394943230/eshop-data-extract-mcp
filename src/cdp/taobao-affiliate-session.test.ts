@@ -27,6 +27,23 @@ it.each(['taobao_affiliate_merchant', 'taobao_affiliate_partner'] as const)(
   },
 );
 
+it.each(['taobao_affiliate_merchant', 'taobao_affiliate_partner'] as const)(
+  '%s accepts its official context identity when noLogin is absent', async platform => {
+    const { user, fetch, read } = fixture(platform);
+    const destination = affiliateDestinations[platform];
+    let data: Record<string, unknown> = { [destination.contextIdentity]: '123' };
+    fetch.mockImplementation(async url => ({
+      ok: true, status: 200, type: 'basic',
+      text: async () => JSON.stringify(url.pathname === affiliateUserPath ? user : { info: { ok: true }, data }),
+    }));
+    expect(await read()).toEqual({ accountId: user.model.memberId });
+    data.noLogin = true;
+    expect(await read()).toEqual({ failure: 'AUTH_UNVERIFIED' });
+    data = {};
+    expect(await read()).toEqual({ failure: 'AUTH_UNVERIFIED' });
+  },
+);
+
 it('separates recognized but unauthorized accounts from expired authentication', async () => {
   const { user, read, fetch } = fixture();
   user.model.subTbLogin = true;

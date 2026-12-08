@@ -3,7 +3,48 @@ import { runInNewContext, Script } from 'node:vm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readStarNativeReport, starNativeInputs, type StarNativeArgs, type StarNativeKind } from './taobao-star-native.js';
 import { starCreatorInfoBrowserFunctions } from './taobao-star-creator-info.js';
+import { selectTaobaoStarRoleExpression, taobaoStarPageDefinition } from './taobao-star.js';
 import type { PageProbe } from './page-session.js';
+
+it('distinguishes the official Star role picker from its sign-in page', () => {
+  const definition = taobaoStarPageDefinition({
+    classify: () => 'supported',
+    identify: async () => ({ accountId: 'fixture' }),
+  });
+  expect(definition.classify(new URL('https://adstar.alimama.com/portal/v2/pages/role/picker/index.htm')))
+    .toBe('role_selection');
+  expect(definition.classify(new URL('https://adstar.alimama.com/portal/v2/pages/login/index.htm')))
+    .toBe('login');
+});
+
+it.each([
+  { name: 'single role', previous: [false], choice: 0 },
+  { name: 'first available role', previous: [false, false], choice: 0 },
+  { name: 'previous role', previous: [false, true], choice: 1 },
+])('selects the $name only through the official picker button', async ({ previous, choice }) => {
+  const clicked: number[] = [];
+  const cards = previous.map((selected, index) => ({
+    classList: { contains: (name: string) => name === 'checked' && selected },
+    querySelectorAll: () => [{
+      textContent: '员工登录', getClientRects: () => [1], disabled: false,
+      getAttribute: () => null, click: () => clicked.push(index),
+    }],
+  }));
+  const location = new URL('https://adstar.alimama.com/portal/v2/pages/role/picker/index.htm');
+  const document = {
+    documentElement: {},
+    querySelectorAll: (selector: string) => selector.includes('RoleCardPicker') ? cards : [],
+  };
+  const scope = { location, document, setTimeout, clearTimeout, MutationObserver: class {
+    observe() {}
+    disconnect() {}
+  } };
+  expect(await runInNewContext(selectTaobaoStarRoleExpression, scope)).toBe(true);
+  expect(clicked).toEqual([choice]);
+  location.pathname = '/portal/v2/pages/home/index.htm';
+  expect(await runInNewContext(selectTaobaoStarRoleExpression, scope)).toBe(false);
+  expect(clicked).toEqual([choice]);
+});
 
 const identity = { accountId:'101', businessId:'202', authorizationScope:'5|asset-fixture|' };
 const role = { roleType:5, assetAccountId:'asset-fixture' };
@@ -90,6 +131,18 @@ describe('Star native reports using actual HTTP fixtures, no business DOM', () =
   it('never sends a report after a mismatched authenticated operator', async () => {
     await expect(readStarNativeReport(page,{...identity,accountId:'999'},'top_items',{order_id:'301'})).rejects.toMatchObject({code:'IDENTITY_MISMATCH'});
     expect(requests).toHaveLength(1);
+  });
+  it('honors the official role validation flag while preserving explicit legacy denial', async () => {
+    responder = request => request.path.endsWith('assetaccount.check')
+      ? { success: true, model: { valid: true } }
+      : fixture(request);
+    await expect(readStarNativeReport(page, identity, 'top_items', { order_id: '301' }))
+      .resolves.toMatchObject({ order_id: '301' });
+    responder = request => request.path.endsWith('assetaccount.check')
+      ? { success: true, model: { valid: true, checkResult: false } }
+      : fixture(request);
+    await expect(readStarNativeReport(page, identity, 'top_items', { order_id: '301' }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
   });
   it('enforces the selected account role scope before any request', async () => {
     await expect(readStarNativeReport(page,{...identity,authorizationScope:'6|other|'},'top_items',{order_id:'301'})).rejects.toMatchObject({code:'IDENTITY_MISMATCH'});
