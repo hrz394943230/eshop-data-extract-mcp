@@ -20,13 +20,14 @@ vi.mock('./managed-chrome.js', () => ({
   withChromeLogin: (_profile: string, run: () => unknown) => run(),
   withChromeProfileLogin: (_profile: string, run: () => unknown) => run(),
   retainMerchantChromeLogin: vi.fn(),
+  completeNativeMerchantLogin: vi.fn().mockResolvedValue(undefined),
   startNativeMerchantLogin: vi.fn().mockResolvedValue(undefined),
 }));
 import { captureBrowserPlatformSession } from './manager.js';
 import { ensureCdpAvailable, activateAndFocus } from './cdp.js';
 import { connectBrowserTarget, finishMerchantChromeLogin } from './cdp-browser.js';
 import { latestTaobaoMerchantLogin, loginMerchantGroup, groupPlatformIds } from './group-login.js';
-import { startNativeMerchantLogin } from './managed-chrome.js';
+import { completeNativeMerchantLogin, startNativeMerchantLogin } from './managed-chrome.js';
 import { PLATFORMS } from './platform-registry.js';
 
 let pages: Array<{ targetId: string; type: string; url: string; browserContextId?: string }>;
@@ -164,6 +165,28 @@ describe('merchant group login', () => {
     ] });
     expect(JSON.stringify(latestTaobaoMerchantLogin())).not.toMatch(/tab_id|identity/);
     expect(pages.map(page => page.url)).toEqual([entry('dmp')]);
+  });
+
+  it('retries the same instance after an exit timeout and starts handoff on browser exit', async () => {
+    const options = { group: 'taobao_tmall' as const, platforms: ['sycm'] };
+    capture.mockRejectedValue(new CdpPageError('AUTH_EXPIRED'));
+    await run(options);
+    vi.mocked(completeNativeMerchantLogin).mockRejectedValueOnce(new CdpPageError('CHROME_NATIVE_EXIT_TIMEOUT'));
+    await expect(loginMerchantGroup(options)).rejects.toMatchObject({ code: 'CHROME_NATIVE_EXIT_TIMEOUT' });
+    expect(latestTaobaoMerchantLogin()).toMatchObject({
+      phase: 'exit_failed', code: 'CHROME_NATIVE_EXIT_TIMEOUT',
+    });
+    await expect(loginMerchantGroup({ ...options, primary_platform: 'wxt' }))
+      .rejects.toMatchObject({ code: 'CHROME_NATIVE_LOGIN_PENDING' });
+    expect(completeNativeMerchantLogin).toHaveBeenCalledOnce();
+    await expect(loginMerchantGroup(options)).resolves.toMatchObject({ status: 'action_required' });
+    expect(startNativeMerchantLogin).toHaveBeenCalledOnce();
+    expect(completeNativeMerchantLogin).toHaveBeenCalledTimes(2);
+    capture.mockResolvedValue({ accountId: 'seller' });
+    await vi.mocked(startNativeMerchantLogin).mock.calls[0][1]();
+    expect(latestTaobaoMerchantLogin()).toMatchObject({
+      pending: false, phase: 'finished', statuses: [{ platform: 'sycm', status: 'ready' }],
+    });
   });
 
   it('still verifies requested siblings after manual login if the primary session cannot be confirmed', async () => {

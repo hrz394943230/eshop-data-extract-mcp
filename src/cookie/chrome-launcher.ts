@@ -17,6 +17,7 @@ export function launchMerchantLoginChrome(userDataDir: string, entry: string) {
     `--user-data-dir=${userDataDir}`,
     '--no-first-run',
     '--no-default-browser-check',
+    ...(process.platform === 'win32' ? ['--disable-background-mode'] : []),
     '--restore-last-session',
     entry,
   ], { detached: true, stdio: 'ignore' });
