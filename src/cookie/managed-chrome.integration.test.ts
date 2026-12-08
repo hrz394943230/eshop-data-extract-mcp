@@ -10,7 +10,8 @@ import { expect, it, vi } from 'vitest';
 
 const chromeInstalled = process.platform === 'darwin'
   ? existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
-  : process.platform === 'linux' && existsSync('/usr/bin/google-chrome');
+  : process.platform === 'win32' ? existsSync('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe')
+    : process.platform === 'linux' && existsSync('/usr/bin/google-chrome');
 
 it.runIf(chromeInstalled)('switches to interactive login and back to headless on the same persistent profile', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-managed-chrome-'));
@@ -78,7 +79,10 @@ it.runIf(chromeInstalled)('switches to interactive login and back to headless on
         const first = await login.Target.createTarget({ url: 'about:blank' });
         const second = await login.Target.createTarget({ url: 'about:blank', background: true });
         await retainMerchantChromeLogin('fixture-login', { douyin_shop: first.targetId, douyin_compass: second.targetId });
-        await login.Target.closeTarget(first);
+        await login.Target.setDiscoverTargets({ discover: true });
+        const destroyed = once(login, 'Target.targetDestroyed', { signal: AbortSignal.timeout(5_000) });
+        const [, [closed]] = await Promise.all([login.Target.closeTarget(first), destroyed]);
+        expect(closed.targetId).toBe(first.targetId);
         await login.Storage.setCookies({ cookies: [{
           name: 'fixture_interactive', value: 'fixture', url: 'http://localhost/',
         }] });
@@ -149,6 +153,60 @@ it.runIf(chromeInstalled)('switches to interactive login and back to headless on
   }
 }, 40_000);
 
+it.runIf(chromeInstalled && process.platform === 'darwin')('completes native login after the last window was closed', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-native-no-window-'));
+  vi.stubEnv('ESHOP_MCP_DATA_DIR', root);
+  vi.stubEnv('CHROME_USER_DATA_DIR', undefined);
+  vi.stubEnv('CDP_PORT', undefined);
+  vi.resetModules();
+  const { completeNativeMerchantLogin, startNativeMerchantLogin } = await import('./managed-chrome.js');
+  const loaded = new AbortController();
+  const fixture = createServer((request, response) => {
+    if (request.url === '/loaded') {
+      response.end();
+      loaded.abort();
+      return;
+    }
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<script>fetch("/loaded").then(() => window.close())</script>');
+  });
+  fixture.listen(0, '127.0.0.1');
+  let manual: Awaited<ReturnType<typeof startNativeMerchantLogin>> | undefined;
+  try {
+    await once(fixture, 'listening');
+    const address = fixture.address();
+    if (!address || typeof address === 'string') throw new Error('Fixture did not listen on TCP');
+    const handoff = new AbortController();
+    let handoffError: unknown;
+    manual = await startNativeMerchantLogin(`http://127.0.0.1:${address.port}/`, async error => {
+      handoffError = error;
+      handoff.abort();
+    });
+    if (!loaded.signal.aborted) await once(loaded.signal, 'abort', { signal: AbortSignal.timeout(10_000) });
+    const { stdout } = await promisify(execFile)('/usr/bin/swift', ['-e', `
+      import CoreGraphics
+      import Foundation
+      let pid = Int(CommandLine.arguments[1])!
+      let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+      print(windows.filter {
+        ($0[kCGWindowOwnerPID as String] as? Int) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
+      }.count)
+    `, String(manual.pid)], { timeout: 10_000 });
+    expect(stdout.trim()).toBe('0');
+    expect(manual.exitCode).toBeNull();
+    expect(manual.signalCode).toBeNull();
+    await completeNativeMerchantLogin(manual);
+    if (!handoff.signal.aborted) await once(handoff.signal, 'abort', { signal: AbortSignal.timeout(10_000) });
+    expect(handoffError).toBeUndefined();
+  } finally {
+    if (manual && manual.exitCode === null && manual.signalCode === null) manual.kill('SIGTERM');
+    fixture.closeAllConnections();
+    await new Promise<void>(resolve => fixture.close(() => resolve()));
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+    vi.unstubAllEnvs();
+  }
+}, 35_000);
+
 it.runIf(chromeInstalled)('hands off an ordinary Chrome login to headless Chrome with the original session', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eshop-native-login-'));
   vi.stubEnv('ESHOP_MCP_DATA_DIR', root);
@@ -187,7 +245,7 @@ it.runIf(chromeInstalled)('hands off an ordinary Chrome login to headless Chrome
   const address = fixture.address();
   if (!address || typeof address === 'string') throw new Error('Fixture did not listen on TCP');
   const entry = `http://127.0.0.1:${address.port}/`;
-  const { startNativeMerchantLogin, withChromeProfileLogin } = await import('./managed-chrome.js');
+  const { completeNativeMerchantLogin, startNativeMerchantLogin, withChromeProfileLogin } = await import('./managed-chrome.js');
   const browser = await import('./cdp-browser.js');
   const { readAuthorizedPage } = await import('../cdp/page-session.js');
   let manual: Awaited<ReturnType<typeof startNativeMerchantLogin>> | undefined;
@@ -257,18 +315,8 @@ it.runIf(chromeInstalled)('hands off an ordinary Chrome login to headless Chrome
     await expect(withChromeProfileLogin('merchant', async () => {}))
       .rejects.toMatchObject({ code: 'CHROME_NATIVE_LOGIN_PENDING' });
     await expect(startNativeMerchantLogin(entry, async () => {})).rejects.toMatchObject({ code: 'CHROME_NATIVE_LOGIN_PENDING' });
-    const exited = once(manual, 'exit', { signal: AbortSignal.timeout(20_000) });
-    if (process.platform === 'darwin') {
-      if (!manual.pid) throw new Error('Fixture Chrome PID is unavailable');
-      // Request normal application termination of this test instance so Chrome flushes its profile.
-      await promisify(execFile)('/usr/bin/swift', [
-        '-e', 'import AppKit; import Darwin; let pid = Int32(CommandLine.arguments[1])!; exit(NSRunningApplication(processIdentifier: pid)?.terminate() == true ? 0 : 1)',
-        String(manual.pid),
-      ], { timeout: 15_000 });
-    } else {
-      manual.kill('SIGTERM');
-    }
-    await exited;
+    await completeNativeMerchantLogin(manual);
+    expect(manual.exitCode !== null || manual.signalCode !== null).toBe(true);
     await resumed;
     await expect(fs.stat(path.join(root, 'chrome-taobao-buyer'))).rejects.toMatchObject({ code: 'ENOENT' });
   } finally {

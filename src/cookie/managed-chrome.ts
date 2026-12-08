@@ -23,6 +23,58 @@ const nativeLoginHandoff = new AsyncLocalStorage<string>();
 const transitions = new Map<string, Promise<Endpoint | undefined>>();
 const children = new Map<string, ChildProcess>();
 const verified = new Map<string, string>();
+const nativeChildren = new WeakMap<ChildProcess, { started: number; spawned: number }>();
+
+function chromeExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+export async function completeNativeMerchantLogin(child: ChildProcess): Promise<void> {
+  if (chromeExited(child)) return;
+  const pid = child.pid;
+  const launch = nativeChildren.get(child);
+  if (!pid || !launch) throw new CdpPageError('CHROME_NATIVE_EXIT_FAILED');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+  const signal = controller.signal;
+  const exited = once(child, 'exit', { signal });
+  const exec = promisify(execFile);
+  const quit = async () => {
+    if (process.platform === 'darwin') {
+      const parent = await exec('/bin/ps', ['-o', 'ppid=', '-p', String(pid)], { signal });
+      if (Number(parent.stdout.trim()) !== process.pid || chromeExited(child)) {
+        throw new CdpPageError('CHROME_NATIVE_EXIT_FAILED');
+      }
+      await exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e',
+        `function run(argv) {
+          ObjC.import("AppKit");
+          const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]));
+          if (ObjC.unwrap(app.executableURL.path) !== argv[1] || !app.terminate) throw Error("Quit failed");
+        }`,
+        String(pid), child.spawnfile], { signal });
+    } else if (process.platform === 'win32') {
+      await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        `$chrome = Get-Process -Id ${pid} -ErrorAction Stop
+        $null = $chrome.Handle
+        $started = ([DateTimeOffset]$chrome.StartTime).ToUnixTimeMilliseconds()
+        if ($started -lt ${launch.started} -or $started -gt ${launch.spawned} -or
+          $chrome.ProcessName -ne 'chrome' -or !$chrome.CloseMainWindow()) { exit 1 }`],
+      { signal, windowsHide: true });
+    } else if (!child.kill('SIGTERM')) {
+      throw new CdpPageError('CHROME_NATIVE_EXIT_FAILED');
+    }
+  };
+  try {
+    await Promise.all([exited, quit()]);
+  } catch {
+    if (!chromeExited(child)) {
+      throw new CdpPageError(signal.aborted ? 'CHROME_NATIVE_EXIT_TIMEOUT' : 'CHROME_NATIVE_EXIT_FAILED');
+    }
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
 
 function nativeLoginLock(dir: string): string {
   return path.join(dir, 'eshop-mcp-native-login');
@@ -35,7 +87,7 @@ async function assertNativeLoginIdle(dir: string, profile: Profile): Promise<voi
   }
 }
 
-export async function startNativeMerchantLogin(entry: string, resume: () => Promise<void>): Promise<ChildProcess> {
+export async function startNativeMerchantLogin(entry: string, resume: (error?: CdpPageError) => Promise<void>): Promise<ChildProcess> {
   const dir = await profileDirectory('merchant');
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const releaseLogin = await lockfile.lock(nativeLoginLock(dir), { realpath: false }).catch(error => {
@@ -52,12 +104,27 @@ export async function startNativeMerchantLogin(entry: string, resume: () => Prom
       if (current && !await stopChrome(dir, 'merchant', current, false)) {
         throw new CdpPageError('CHROME_MODE_EXTERNAL');
       }
+      const started = Date.now();
       const child = launchMerchantLoginChrome(dir, entry);
       await once(child, 'spawn').catch((error: NodeJS.ErrnoException) => {
         throw new CdpPageError(error.code === 'ENOENT' ? 'CHROME_NOT_FOUND' : 'CHROME_START_FAILED');
       });
+      nativeChildren.set(child, { started, spawned: Date.now() });
       child.once('exit', () => {
-        void nativeLoginHandoff.run(dir, resume)
+        void nativeLoginHandoff.run(dir, async () => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+          let error: CdpPageError | undefined;
+          try {
+            if (process.platform !== 'win32') await waitForProfileUnlock(dir, controller.signal);
+          } catch {
+            error = new CdpPageError('CHROME_NATIVE_PROFILE_BUSY');
+          } finally {
+            clearTimeout(timer);
+            controller.abort();
+          }
+          await resume(error);
+        })
           .finally(releaseLogin)
           .catch(() => { console.error('商家 Chrome 登录续接失败。请再次调用 login 查看当前状态。'); });
       });

@@ -90,7 +90,8 @@ describe('unified MCP authentication', () => {
   it('reports the completed handoff outcome only for the requested Taobao merchant platforms', async () => {
     vi.mocked(checkPlatformStatuses).mockResolvedValue([{ platform: 'dmp', status: 'NOT_FOUND' }]);
     vi.mocked(latestTaobaoMerchantLogin).mockReturnValueOnce({
-      requested: ['sycm', 'dmp'], unvisited: [], pending: false, statuses: [
+      requested: ['sycm', 'dmp'], unvisited: [], pending: false, phase: 'finished',
+      started_at: '2026-12-08T08:00:00.000Z', updated_at: '2026-12-08T08:00:05.000Z', statuses: [
         { platform: 'sycm', status: 'ready', message: 'ready' },
         { platform: 'dmp', status: 'needs_verification', message: 'verify' },
       ],
@@ -100,7 +101,10 @@ describe('unified MCP authentication', () => {
     }));
     expect(result).toMatchObject({
       platforms: [{ platform: 'dmp', status: 'NOT_FOUND' }],
-      last_taobao_merchant_login: { pending: false, platforms: [{ platform: 'dmp', status: 'needs_verification' }] },
+      last_taobao_merchant_login: {
+        pending: false, phase: 'finished', updated_at: '2026-12-08T08:00:05.000Z',
+        platforms: [{ platform: 'dmp', status: 'needs_verification' }],
+      },
     });
   });
 });

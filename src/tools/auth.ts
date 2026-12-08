@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { CdpPageError } from '../cdp/page-errors.js';
 import { EXPOSED_PLATFORMS } from '../cookie/platform-registry.js';
 import { latestTaobaoMerchantLogin, loginMerchantGroup } from '../cookie/group-login.js';
 import { taobaoLogin } from '../cookie/manager.js';
@@ -54,7 +55,7 @@ export async function login(args: z.infer<typeof loginInput>) {
 
 export function registerAuthTools(server: McpServer) {
   server.registerTool('login', {
-    description: '统一登录入口。按登录体系和主后台复用官方 SSO 并逐平台核验。默认管理模式下，淘宝天猫商家完成官方登录并退出独立 Chrome 后自动联动；其他商家登录按返回提示续接。淘宝买家配置独立。',
+    description: '统一登录入口。按登录体系和主后台复用官方 SSO 并逐平台核验。默认管理模式下，淘宝天猫商家完成官方操作后再次用相同参数调用 login，MCP 接管独立 Chrome 并继续核验。淘宝买家配置独立。',
     inputSchema: loginInput,
   }, args => pageToolResponse(() => login(args)));
   server.registerTool('check_login_status', {
@@ -66,7 +67,9 @@ export function registerAuthTools(server: McpServer) {
     const platforms = await checkPlatformStatuses(ids);
     const handoff = latestTaobaoMerchantLogin();
     const lastLogin = handoff?.requested.some(id => ids.includes(id))
-      ? { pending: handoff.pending,
+      ? { pending: handoff.pending, phase: handoff.phase,
+        started_at: handoff.started_at, updated_at: handoff.updated_at,
+        ...(handoff.code && { code: handoff.code, action: new CdpPageError(handoff.code).message }),
         platforms: handoff.statuses.filter(result => ids.includes(result.platform)),
         pending_platforms: handoff.unvisited.filter(id => ids.includes(id)) }
       : undefined;
