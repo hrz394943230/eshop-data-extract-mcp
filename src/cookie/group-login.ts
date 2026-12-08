@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import type { Protocol } from 'devtools-protocol';
 import { CdpPageError } from '../cdp/page-errors.js';
 import type { PageDefinition, PageIdentity } from '../cdp/page-session.js';
@@ -9,7 +10,7 @@ import {
 } from './cdp-browser.js';
 import { activateAndFocus, ensureCdpAvailable } from './cdp.js';
 import {
-  retainMerchantChromeLogin, startNativeMerchantLogin, withChromeLogin, withChromeProfileLogin,
+  completeNativeMerchantLogin, retainMerchantChromeLogin, startNativeMerchantLogin, withChromeLogin, withChromeProfileLogin,
 } from './managed-chrome.js';
 import { captureBrowserPlatformSession } from './manager.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
@@ -43,9 +44,28 @@ let lastTaobaoLogin: {
   statuses: Omit<GroupPlatformStatus, 'tab_id' | 'identity'>[];
   unvisited: string[];
 } | undefined;
+let nativeLogin: {
+  scope: string;
+  child: ChildProcess;
+  phase: 'waiting_user_login' | 'closing_browser' | 'exit_failed' | 'verifying' | 'finished';
+  startedAt: string;
+  updatedAt: string;
+  code?: CdpPageError['code'];
+} | undefined;
 
-export function latestTaobaoMerchantLogin() {
-  return lastTaobaoLogin;
+function changeNativePhase(phase: NonNullable<typeof nativeLogin>['phase'], code?: CdpPageError['code']) {
+  if (nativeLogin) Object.assign(nativeLogin, { phase, code, updatedAt: new Date().toISOString() });
+}
+
+export function latestTaobaoMerchantLogin(): (NonNullable<typeof lastTaobaoLogin> & {
+  phase?: NonNullable<typeof nativeLogin>['phase'];
+  started_at?: string;
+  updated_at?: string;
+  code?: CdpPageError['code'];
+}) | undefined {
+  if (!lastTaobaoLogin) return;
+  return { ...lastTaobaoLogin, phase: nativeLogin?.phase, started_at: nativeLogin?.startedAt,
+    updated_at: nativeLogin?.updatedAt, code: nativeLogin?.code };
 }
 
 function failure(platform: string, error: unknown, tab_id?: string): GroupPlatformStatus {
@@ -277,6 +297,27 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
     };
     if (!background) return await withChromeLogin('merchant', run, scope);
 
+    if (lastTaobaoLogin?.pending && nativeLogin) {
+      if (nativeLogin.scope !== scope) throw new CdpPageError('CHROME_NATIVE_LOGIN_PENDING');
+      if (nativeLogin.phase !== 'verifying') {
+        changeNativePhase('closing_browser');
+        try {
+          await completeNativeMerchantLogin(nativeLogin.child);
+        } catch (error) {
+          if (nativeLogin.phase === 'closing_browser') {
+            changeNativePhase('exit_failed', error instanceof CdpPageError ? error.code : 'CHROME_NATIVE_EXIT_FAILED');
+            throw error;
+          }
+        }
+      }
+      return {
+        group: options.group, success: false, status: 'action_required',
+        message: lastTaobaoLogin.pending ? new CdpPageError('CHROME_NATIVE_VERIFYING').message :
+          '本次浏览器接管已结束，请调用 check_login_status 查看各后台结果。',
+        platforms: [], pending_platforms: requested, tab_ids: {},
+      };
+    }
+
     let releasePreflight!: () => void;
     const preflightReleased = new Promise<void>(resolve => { releasePreflight = resolve; });
     try {
@@ -285,6 +326,7 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
         const main = result.platforms[0];
         if (!['needs_login', 'needs_verification', 'needs_selection'].includes(main.status) &&
             !['AUTH_UNVERIFIED', 'PAGE_UNSUPPORTED'].includes(main.code ?? '')) {
+          nativeLogin = undefined;
           lastTaobaoLogin = {
             requested, pending: false, unvisited: result.pending_platforms,
             statuses: result.platforms.map(({ tab_id: _tab, identity: _identity, ...status }) => status),
@@ -296,9 +338,11 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
           requested, pending: true, statuses: [], unvisited: requested,
         };
         const pending = new CdpPageError('CHROME_NATIVE_LOGIN_PENDING');
-        await startNativeMerchantLogin(getPlatform(primary).loginEntry!.url, async () => {
+        const child = await startNativeMerchantLogin(getPlatform(primary).loginEntry!.url, async handoffError => {
           await preflightReleased;
+          changeNativePhase('verifying');
           try {
+            if (handoffError) throw handoffError;
             const resumed = await withChromeProfileLogin('merchant', () => run(undefined, true));
             handoff.statuses = resumed.platforms.map(({ tab_id: _tab, identity: _identity, ...status }) => status);
             handoff.unvisited = resumed.pending_platforms;
@@ -307,9 +351,12 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
             handoff.statuses = [status];
             handoff.unvisited = requested.filter(id => id !== primary);
           } finally {
+            changeNativePhase('finished');
             handoff.pending = false;
           }
         });
+        const now = new Date().toISOString();
+        nativeLogin = { child, scope, phase: 'waiting_user_login', startedAt: now, updatedAt: now };
         lastTaobaoLogin = handoff;
         return { ...result, message: pending.message };
       });

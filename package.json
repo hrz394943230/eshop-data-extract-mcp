@@ -1,6 +1,6 @@
 {
   "name": "eshop-mcp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "MCP server for e-commerce data extraction",
   "type": "module",
   "main": "dist/index.js",
