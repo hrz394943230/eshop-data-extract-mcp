@@ -252,11 +252,44 @@ async function isManaged(client: CDP.Client, dir: string): Promise<boolean> {
 
 async function profileArguments(client: CDP.Client, dir: string): Promise<string[] | undefined> {
   const info = await client.Browser.getBrowserCommandLine().catch(() => undefined);
+  if (info?.arguments) {
+    return profileDirectoryArguments(info.arguments, dir) ? info.arguments : undefined;
+  }
+  // Chrome 仅在 --enable-automation 下返回 Browser.getBrowserCommandLine。
+  // 交互模式为规避淘宝滑块刻意不携带该参数，因此改用浏览器进程的
+  // 操作系统命令行校验同一个隔离目录。
+  const { processInfo } = await client.SystemInfo.getProcessInfo().catch(() => ({ processInfo: [] }));
+  const pid = processInfo.find(entry => entry.type === 'browser')?.id;
+  if (!pid) return;
+  const command = await processCommandLine(pid).catch(() => undefined);
   const prefix = '--user-data-dir=';
-  const directories = info?.arguments.filter(arg => arg.startsWith(prefix));
+  const marker = `${prefix}${dir}`;
+  if (!command || command.split(marker).length !== 2) return;
+  const rest = command.slice(command.indexOf(marker) + marker.length);
+  if (rest && !/^\s/.test(rest)) return;
+  return command.includes(' --eshop-mcp-managed ') || command.endsWith(' --eshop-mcp-managed')
+    ? [marker, '--eshop-mcp-managed']
+    : [marker];
+}
+
+function profileDirectoryArguments(args: string[], dir: string): boolean {
+  const prefix = '--user-data-dir=';
+  const directories = args.filter(arg => arg.startsWith(prefix));
   const declared = directories?.[0]?.slice(prefix.length);
-  if (!declared || directories?.length !== 1 || !path.isAbsolute(declared)) return;
-  if (await fs.realpath(declared).catch(() => undefined) === dir) return info?.arguments;
+  return Boolean(declared) && directories.length === 1 && path.isAbsolute(declared) && declared === dir;
+}
+
+async function processCommandLine(pid: number): Promise<string | undefined> {
+  const exec = promisify(execFile);
+  if (process.platform === 'win32') {
+    const { stdout } = await exec('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
+    ], { windowsHide: true, timeout: 5_000 });
+    return stdout.trim() || undefined;
+  }
+  const { stdout } = await exec('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], { timeout: 5_000 });
+  return stdout.trim() || undefined;
 }
 
 async function verifiedEndpoint(dir: string, endpoint: Endpoint): Promise<URL> {
@@ -437,7 +470,8 @@ export async function managedChromeEndpoint(profile: Profile, allowLaunch: boole
 
 export async function finishManagedChromeLogin(profile: Profile): Promise<void> {
   const dir = await profileDirectory(profile);
-  if ((await readEndpoint(dir, profile))?.mode === 'interactive') {
+  const current = await readEndpoint(dir, profile);
+  if (current?.mode === 'interactive') {
     await changeMode(dir, profile, 'headless', true);
   }
   if (profile === 'merchant') await fs.unlink(path.join(dir, 'eshop-mcp-login.json')).catch(error => {

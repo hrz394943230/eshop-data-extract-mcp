@@ -7,6 +7,7 @@
  *    失败路径：页面 Promise reject 时同样带 ret，统一走 classifyMtopResult。
  */
 
+import type CDP from 'chrome-remote-interface';
 import { ensureWorkerTab } from './session.js';
 import { classifyMtopResult } from '../taobao/api/mtop.js';
 import { TaobaoError } from '../taobao/api/errors.js';
@@ -38,6 +39,42 @@ export async function callMtop<T = unknown>(
 ): Promise<MtopResponse<T>> {
   const { request } = await openWorkerMtopSession();
   return request<T>(api, version, data, timeoutMs);
+}
+
+/**
+ * 在已连接的指定页面里执行 mtop 请求。
+ *
+ * 搜索等接口只能从对应业务页（例如 s.taobao.com/search）发起：
+ * 从 www.taobao.com 工作页跨页面调用会被平台判定为异常请求并触发滑块。
+ */
+export async function callMtopInClient<T = unknown>(
+  client: CDP.Client,
+  api: string,
+  version: string,
+  data: Record<string, unknown>,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+): Promise<MtopResponse<T>> {
+  const evaluate = async (expression: string): Promise<unknown> => {
+    let evalResult;
+    try {
+      evalResult = await client.Runtime.evaluate({
+        expression, awaitPromise: true, returnByValue: true, timeout: timeoutMs + 2_000,
+      });
+    } catch (err) {
+      throw new TaobaoError('API_ERROR', `Runtime.evaluate 调用失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (evalResult.exceptionDetails) {
+      const desc = evalResult.exceptionDetails.exception?.description
+        ?? evalResult.exceptionDetails.text
+        ?? 'unknown page exception';
+      throw new TaobaoError('API_ERROR', `页面异常: ${desc}`);
+    }
+    return evalResult.result?.value;
+  };
+  const readCookies = async () => (await client.Network.getCookies({
+    urls: ['https://s.taobao.com/', mtopCookieUrl(api, version)],
+  })).cookies;
+  return requestMtop<T>(api, version, data, timeoutMs, evaluate, readCookies);
 }
 
 export async function openWorkerMtopSession() {
