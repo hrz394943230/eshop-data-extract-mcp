@@ -53,6 +53,31 @@ export const browserHasVerificationNotice = String.raw`[...document.querySelecto
     [node.innerText,node.getAttribute('aria-label')].some(value => ${verificationNoticePattern}.test((value ?? '').trim()));
 })`;
 
+/**
+ * A punish frame asking for an explicit deny is not a solvable challenge: the
+ * platform has already refused this environment. Keep it separate from the
+ * slider challenge so callers can tell "finish verification" from "wait for the
+ * platform to lift risk control".
+ */
+export const riskControlSurfaceSelector = [
+  'iframe[src*="action=deny"]','iframe[src*="action%3Ddeny"]','iframe[src*="punish"][src*="deny"]',
+].join(',');
+export const riskControlPattern = /(?:^|[?&/\s"'=])action=(?:deny|denied)(?:[&#/\s"']|$)|_____tmd_____\/(?:punish|deny)/i;
+export const browserHasRiskControlNotice = String.raw`[...document.querySelectorAll(${JSON.stringify(riskControlSurfaceSelector)})].some(node => {
+  if (node.tagName !== 'IFRAME' || !${riskControlPattern}.test(node.getAttribute?.('src') ?? node.src ?? '')) return false;
+  if (![...node.getClientRects()].some(rect => rect.width > 0 && rect.height > 0) || getComputedStyle(node).visibility !== 'visible' ||
+      node.closest('[hidden],[aria-hidden="true"]')) return false;
+  for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+    if (Number(getComputedStyle(ancestor).opacity) === 0) return false;
+  }
+  return true;
+})`;
+
+/** A punish frame without an explicit deny still hosts a solvable challenge. */
+export const browserHasPunishFrame = String.raw`[...document.querySelectorAll('iframe[src*="punish"]')].some(node =>
+  [...node.getClientRects()].some(rect => rect.width > 0 && rect.height > 0) &&
+  !node.matches(${JSON.stringify(riskControlSurfaceSelector)}))`;
+
 export const browserHasVerificationPayload = `payload => [payload, payload?.data].some(packet =>
   packet?.verify_center_decision_conf || packet?.verify_center_secondary_decision_conf || String(packet?.error_code) === '2046')`;
 

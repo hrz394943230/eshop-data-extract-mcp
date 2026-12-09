@@ -1,6 +1,9 @@
 import { REQUEST_TIMEOUT } from '../config.js';
 import { sycmSessionIdentityExpression } from './sycm-session.js';
-import { browserHasVerificationNotice, CdpPageError, verificationNoticePattern } from './page-errors.js';
+import {
+  browserHasPunishFrame, browserHasRiskControlNotice, browserHasVerificationNotice, CdpPageError,
+  riskControlPattern, verificationNoticePattern,
+} from './page-errors.js';
 import type { PageIdentity, PageProbe } from './page-session.js';
 import { decodeReportValue } from './report-sanitizer.js';
 import { taobaoVerificationRet } from './taobao-page.js';
@@ -186,7 +189,9 @@ const sycmDateFunctions = String.raw`
 
 export const sycmNativeFunctions = (accountId: string, storeId: string) => String.raw`
   ${sycmDateFunctions}
-  const hasVerification = () => ${browserHasVerificationNotice};
+  const hasRiskControl = () => ${browserHasRiskControlNotice};
+  const hasVerification = () => ${browserHasVerificationNotice} || ${browserHasPunishFrame};
+  const riskControlValue = value => typeof value === 'string' && ${riskControlPattern}.test(value);
   const reasonRequiresVerification = value => typeof value === 'string' &&
     (${taobaoVerificationRet}.test(value.toUpperCase()) || ${verificationNoticePattern}.test(value.trim()) ||
       /_____tmd_____|x5secdata|nc-verify|captcha|punish|安全验证|人机验证|验证码|滑块/i.test(value));
@@ -213,6 +218,7 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
   }
 
   if (location.origin !== ${JSON.stringify(sycmOrigin)}) return { failure: 'PAGE_UNSUPPORTED' };
+  if (hasRiskControl()) return { failure: 'PLATFORM_RISK_CONTROL' };
   if (hasVerification()) return { failure: 'PLATFORM_VERIFICATION' };
   if (!JSON.parse('0', (_key, _value, context) => context?.source === '0')) return { failure: 'PAGE_READ_FAILED' };
   const token = window.metaCacheData?.legalityToken;
@@ -220,15 +226,25 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
   if (includesSecret(requestedStore, token) || includesSecret(requestedAccount, token)) return { failure: 'AUTH_UNVERIFIED' };
   const numericToken = decimalParts(token);
   const href = location.href;
-  const signal = AbortSignal.timeout(${REQUEST_TIMEOUT - 1_000});
+  const deadline = AbortSignal.timeout(${REQUEST_TIMEOUT - 1_000});
+  function combinedSignal(signals) {
+    const combined = new AbortController();
+    for (const source of [...signals, deadline]) {
+      if (source.aborted) { combined.abort(source.reason); break; }
+      source.addEventListener('abort', () => combined.abort(source.reason), { once: true, signal: combined.signal });
+    }
+    return combined.signal;
+  }
 
   async function currentPageFailure() {
+    if (hasRiskControl()) return { failure: 'PLATFORM_RISK_CONTROL' };
     if (hasVerification()) return { failure: 'PLATFORM_VERIFICATION' };
     if (location.href !== href) return { failure: 'PAGE_CHANGED' };
     const observed = await ${sycmSessionIdentityExpression};
+    if (hasRiskControl()) return { failure: 'PLATFORM_RISK_CONTROL' };
     if (hasVerification()) return { failure: 'PLATFORM_VERIFICATION' };
     if (location.href !== href) return { failure: 'PAGE_CHANGED' };
-    if (observed.state === 'verification') return { failure: 'PLATFORM_VERIFICATION' };
+    if (observed.state === 'verification') return { failure: hasRiskControl() ? 'PLATFORM_RISK_CONTROL' : 'PLATFORM_VERIFICATION' };
     if (observed.state === 'permission') return { failure: 'PERMISSION_DENIED' };
     if (observed.state === 'login') return { failure: 'AUTH_EXPIRED' };
     if (observed.state !== 'ok' || window.metaCacheData?.legalityToken !== token) return { failure: 'AUTH_UNVERIFIED' };
@@ -249,6 +265,10 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
     const candidates = [body, body?.content, body?.data, body?.content?.data];
     const checks = candidates.flatMap(item => [item?.code, item?.msg, item?.message, item?.errorCode, item?.errorMsg,
       item?.errorMessage, item?.msg?.globalMessage?.text]);
+    if (checks.some(riskControlValue) || candidates.some(item => riskControlValue(item?.url)) ||
+        candidates.some(item => Array.isArray(item?.ret) ? item.ret.some(riskControlValue) : riskControlValue(item?.ret))) {
+      return 'PLATFORM_RISK_CONTROL';
+    }
     if (checks.some(reasonRequiresVerification) || candidates.some(item => verificationUrl(item?.url)) || candidates.some(item => Array.isArray(item?.ret)
       ? item.ret.some(reasonRequiresVerification) : reasonRequiresVerification(item?.ret))) return 'PLATFORM_VERIFICATION';
     if (checks.some(field => typeof field === 'string' && /必须先登录|请(?:重新|先)登录|登录(?:已)?(?:过期|失效)|must login/i.test(field)) ||
@@ -264,6 +284,17 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
     if (changed) return changed;
     const url = new URL(path, location.origin);
     url.search = new URLSearchParams({ ...params, token });
+    const riskAbort = new AbortController();
+    const verificationAbort = new AbortController();
+    function checkNotices() {
+      if (!riskAbort.signal.aborted && hasRiskControl()) riskAbort.abort('PLATFORM_RISK_CONTROL');
+      else if (!verificationAbort.signal.aborted && hasVerification()) verificationAbort.abort('PLATFORM_VERIFICATION');
+    }
+    checkNotices();
+    const observer = typeof MutationObserver === 'function' && document.documentElement
+      ? new MutationObserver(checkNotices) : undefined;
+    observer?.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+    const signal = combinedSignal([riskAbort.signal, verificationAbort.signal]);
     try {
       const response = await fetch(url, { credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
         headers: { 'x-requested-with': 'XMLHttpRequest' } });
@@ -294,6 +325,9 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
         const plain = text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/<[^<>]*>/g, '');
         const urls = [...text.matchAll(/\b(?:action|src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)]
           .map(attribute => attribute[1] ?? attribute[2] ?? attribute[3]);
+        if (riskControlValue(plain) || riskControlValue(text) || urls.some(value => riskControlValue(value))) {
+          return { failure: 'PLATFORM_RISK_CONTROL' };
+        }
         if (explicitVerification.test(plain) || urls.some(value => verificationUrl(value, true))) return { failure: 'PLATFORM_VERIFICATION' };
         if (/login\.(?:taobao|tmall)\.com|loginmyseller|<title[^>]*>[^<]*登录/i.test(text)) return { failure: 'AUTH_EXPIRED' };
         if (reasonRequiresVerification(plain) || /baxia|nocaptcha|captcha|滑块/i.test(text) || urls.some(value => verificationUrl(value))) {
@@ -327,8 +361,10 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
           (!hasObject(data) && !(allowArray && Array.isArray(data)) && !(allowNull && data === null))) return { failure: 'PAGE_READ_FAILED' };
       return { data };
     } catch {
+      if (riskAbort.signal.aborted) return { failure: 'PLATFORM_RISK_CONTROL' };
+      if (verificationAbort.signal.aborted) return { failure: 'PLATFORM_VERIFICATION' };
       return (await currentPageFailure()) ?? { failure: 'PAGE_READ_FAILED' };
-    }
+    } finally { observer?.disconnect(); }
   }
 
   function decimalParts(value) {

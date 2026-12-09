@@ -100,3 +100,34 @@ it.each(['verification', 'route'] as const)('stops before fetching when %s chang
   expect(await pending).toEqual({ failure: change === 'verification' ? 'PLATFORM_VERIFICATION' : 'PAGE_CHANGED' });
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('stops before fetching when a punish frame explicitly denies the environment', async () => {
+  const stateValue = state();
+  Object.assign(stateValue.window.metaCacheData, { legalityToken: 'fixture-native-token' });
+  const frame = { tagName: 'IFRAME', getAttribute: () => 'https://bixi.alicdn.com/punish?action=deny',
+    getClientRects: () => [{ width: 100, height: 100 }], closest: () => null, parentElement: null };
+  const fetch = vi.fn();
+  const context = { ...stateValue, location: new URL('https://sycm.taobao.com/portal/home.htm'), URL, URLSearchParams,
+    AbortSignal, fetch,
+    document: { querySelectorAll: (selector: string) => selector.includes('action=deny') ? [frame] : [] },
+    getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }) };
+  expect(await runInNewContext(`(async () => { ${sycmNativeFunctions('seller', '9007199254740993')}
+    return read('/portal/live/new/index/overview/v3.json', {}); })()`, context))
+    .toEqual({ failure: 'PLATFORM_RISK_CONTROL' });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('classifies an explicit deny payload as risk control rather than a solvable challenge', async () => {
+  const stateValue = state();
+  Object.assign(stateValue.window.metaCacheData, { legalityToken: 'fixture-native-token' });
+  const encoder = new TextEncoder();
+  let sent = false;
+  const body = { getReader: () => ({ read: async () => sent ? { done: true } : (sent = true, { done: false,
+    value: encoder.encode('{"code":0,"msg":"blocked action=deny by risk control"}') }) }) };
+  const context = { ...stateValue, location: new URL('https://sycm.taobao.com/portal/home.htm'), URL, URLSearchParams,
+    AbortSignal, AbortController, TextDecoder, TextEncoder, fetch: vi.fn(async () => ({ type: 'basic', status: 200, ok: true, body })),
+    document: { querySelectorAll: () => [] }, getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }) };
+  expect(await runInNewContext(`(async () => { ${sycmNativeFunctions('seller', '9007199254740993')}
+    return read('/portal/live/new/index/overview/v3.json', {}); })()`, context))
+    .toEqual({ failure: 'PLATFORM_RISK_CONTROL' });
+});
