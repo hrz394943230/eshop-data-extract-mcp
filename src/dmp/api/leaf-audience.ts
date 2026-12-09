@@ -205,19 +205,23 @@ export function getLeafAudienceCoverage(selection: Record<string, unknown>): Pro
   });
 }
 
-function crowdId(selection: Record<string, unknown>): FilterValue {
-  const source = reportList(selection.selectTagOptionSet);
+function crowdId(selection: Record<string, unknown>): FilterValue | undefined {
+  const source = selection.selectTagOptionSet;
+  // A live crowd definition nests its own nodes here and carries no crowd id;
+  // the platform accepts tag/list without crowdId in that case.
+  if (!Array.isArray(source)) return undefined;
   const value = record(source?.[0])?.id;
   if ((typeof value === 'string' && value.trim().length > 0) ||
       (typeof value === 'number' && Number.isSafeInteger(value))) return value;
-  throw new CdpPageError('PAGE_READ_FAILED');
+  return undefined;
 }
 
 export function getLeafAudienceTags(selection: Record<string, unknown>): Promise<Array<{
   id: unknown; tagName: unknown;
 } | null> | null> {
+  const id = crowdId(selection);
   return fetchDmpPage({ base: DMP_API_BASE, path: '/api_2/analysis/insight/tag/list', method: 'POST',
-    body: { tagGroupIds: ['6851'], crowdId: crowdId(selection) },
+    body: { tagGroupIds: ['6851'], ...(id === undefined ? {} : { crowdId: id }) },
     projectData: data => reportList(data)?.map(row => {
       const tag = record(row);
       return tag && { id: canonicalId(tag.id) ? tag.id : null, tagName: tag.tagName };
