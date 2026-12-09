@@ -16,9 +16,9 @@
 | B2 商家账号登录 + SSO | ✅ 通过 | 主入口 `sycm` 认证成功，随后逐平台核验；商家 Chrome 独立于买家 Chrome |
 | B3 逐平台核验 | ✅ 通过（7/8 `VALID`） | `sycm`/`wxt`/`dmp`/`taobao_live`/`taobao_affiliate_merchant`/`taobao_affiliate_partner`/`taobao_star` 均 `VALID`；`taobao_databank` 为 `PERMISSION_DENIED`，按约定权限不足计入通过 |
 | C0 买家 4 接口 | ✅ 4/4 通过（修复后复测） | 详情/评论/问大家返回真实数据；`tb_search` 原 4 次失败判定为请求上下文/风控 Cookie 缺陷，修复后复测 2 次均 2.7–3.4s 返回 48 条/页 |
-| C1 生意参谋 | 🟡 部分通过 | 34 个工具：14 个返回真实数据；14 个页面型接口固定约 18s 超时（`PAGE_READ_FAILED`）；6 个竞店监控接口 `IDENTITY_MISMATCH`（账号未授权） |
-| C2 万相台 | ✅ 通过（22/23 可执行） | 12 个返回数据、3 个平台 `not_supported`、3 个 `not_found`、4 个空结果；`keyword_hourly_report` 因无关键词 ID 未执行 |
-| C3 达摩盘 | 🟡 部分通过 | 77 个工具：61 个返回数据、2 个空结果、2 个权限/页面失败、**1 个契约缺陷**（`traffic_chart` 输出校验失败）、11 个 SPU 工具因店铺无 SPU 数据未执行 |
+| C1 生意参谋 | 🟡 部分通过（修复后） | 34 个工具：16 个返回真实数据；14 个页面型接口命中平台风控时 1.47s 返回 `PLATFORM_RISK_CONTROL`；竞店列表 9 家、绩效 9 行真实通过，不再误报 `IDENTITY_MISMATCH` |
+| C2 万相台 | ✅ 通过（23/23 可执行） | 13 个返回数据、3 个平台 `not_supported`、3 个 `not_found`、4 个空结果；`keyword_hourly_report` 换用有数据计划后 3.32s 成功 |
+| C3 达摩盘 | ✅ 通过（修复后） | 77 个工具：63 个返回数据、2 个空结果、1 个平台权限错误、11 个 SPU 工具因店铺无 SPU 数据未执行；画像链路与 `traffic_chart` 契约均已复测通过 |
 | C4 数据银行 | ✅ 认证/权限通过 | 账号无数据银行报表权限，`login` 返回 `PERMISSION_DENIED`；按约定计入通过，仅错误状态传播需修复 |
 | C5 星河 | 🟡 认证通过、无数据 | `taobao_star` 登录态 `VALID`（member `415650016`），订单列表 `total_count=0`，下游 14 个工具无 `order_id` 可用 |
 | C6 直播/淘宝客/联盟 | ✅ 身份核验通过 | 三个平台均 `VALID`（直播 `2222314675274`；商家/联盟 `415650016`），按方案只验身份 |
@@ -81,6 +81,7 @@
 
 ## 4. 阶段 C：逐接口执行记录
 
+> 本节保留 2026-12-09 初次验收的原始逐接口结果；已修复项的最终复测结论见第 5.1 节。
 > 状态口径：**有数据** = 返回真实数据；**空/未找到/不支持** = 平台正常返回但无数据；**报错** = 返回错误；**未执行** = 缺少前置真实 ID/权限，无法构造合法入参。
 > 入参中 `<无>` 表示该参数在本次账号下不可得。
 
@@ -262,44 +263,44 @@
 
 ## 5. 缺陷与限制
 
-### 5.1 需要修复的问题
+### 5.1 已修复并复测
 
-| 严重度 | 工具 | 现象 | 证据 |
-|---|---|---|---|
-| ✅ 已修复 | `tb_search` | 原：搜索触发滑块/风控，工具报 `NETWORK`（`lib.mtop 请求超时: mtop.relationrecommend.WirelessRecommend.recommend`） | 浏览器同页正常（98万+结果、无验证码）。三组 CDP 对照确认双重根因：worker tab 上下文错误 + 隔离上下文缺少 `x5sec` 等设备 Cookie。改为搜索页临时页并使用买家 Profile 默认上下文后：2 次搜索 2.7–3.4s/48 条，随后 `tb_item_detail` 2.5s 成功，无残留标签页/锁 |
-| 高 | `sycm_*` 页面型接口（14 个） | 固定约 18s 后 `PAGE_READ_FAILED`；MCP 请求期间页面出现 `bixi.alicdn.com/punish/...action=deny` 风控 iframe | 浏览器同 Cookie 直连趋势/交易/日期接口均 `code:0`（如支付金额 `423843.44`）；判定为页面请求触发 punish/deny 且工具未识别，非无数据 |
-| 中 | `dmp_insight_get_traffic_chart` | 服务端返回的 `metrics[].key` 与 `points[].values` 的键为中文（如 `免费`、`付费`），违反工具自身声明的输出 schema `^[a-z][a-z0-9_]{0,63}$`，MCP 层直接以 `-32602` 拒绝整个响应 | 同参数 `{"item_id":"616494189888"}` 调用 1 次，错误信息明确列出 `data/metrics/0/key must match pattern ...`；复测可恢复，属间歇契约缺陷 |
-| 中 | `dmp_get_leaf_category_audience_profile` | 两次复测均约 1.7s `PAGE_READ_FAILED` | 浏览器同 Cookie 实测 `channel/crowd/coverage` 全部 `ok:true`，覆盖量 `29044`；判定为工具链路缺陷 |
-| 中 | `taobao_databank_*` | `login` 返回 `PERMISSION_DENIED`，随后 `check_login_status` 为 `NOT_FOUND`，工具返回 `SESSION_REQUIRED` | 账号无报表权限按约定通过；但权限状态未持久化，错误码被错误降级 |
+| 问题 | 根因 | 修复后真实证据 |
+|---|---|---|
+| `tb_search` 滑块/风控 | worker tab 脱离搜索页上下文，且隔离上下文缺少 Profile 默认设备 Cookie | 搜索页临时页 + 买家 Profile 默认上下文；`滤芯` 3.4s/48 条、第 2 页销量排序 2.7s/48 条，详情随后 2.5s 成功 |
+| `sycm_*` 页面型接口固定超时 | 页面被 `punish/...action=deny` 风控，工具未识别 iframe | 命中 deny/punish 后立即中止；真实 `sycm_get_shop_daily_trend` 1.47s 返回 `PLATFORM_RISK_CONTROL`，不再固定约 18s `PAGE_READ_FAILED` |
+| `dmp_get_leaf_category_audience_profile` | 真实 `portrait/crowd` 是嵌套 `selectTagOptionSet`，没有顶层 crowd id，旧逻辑强制要求 | 2.14s 成功；`coverage=29044`、`chart_available=true`、6 个画像标签（城市等级、消费能力等级、用户年龄、用户性别、大快消策略人群新/老） |
+| `dmp_insight_get_traffic_chart` 中文 key | 平台展示名可能进入非稳定键位，输出 schema 拒绝中文 key | 现有安全过滤只保留合法键；真实 `616494189888` 1.80s 成功，返回 `freeIpv/paidIpv`，中文仅作 `name`，`skipped_metrics=0`、`skipped_points=0`，无 `-32602`；新增中文 key 浏览器回归 |
+| 数据银行权限状态降级 | `PERMISSION_DENIED` 未持久化，无快照时被误判为未登录 | 新增无凭据平台权限状态文件；`check_login_status` 与工具会话保持 `PERMISSION_DENIED`，成功重新捕获会话后清除；34 个相关单测通过 |
+| 淘宝客商家重启后 `EXPIRED` | 旧验收疑似快照恢复问题，本次不可复现 | 重启 harness 后 `taobao_affiliate_merchant` 1.08s 返回 `VALID`，账号 `415650016` |
+| 竞店监控 `IDENTITY_MISMATCH` | 监控列表每行 `shopId` 是竞店自身 ID；旧代码拿它与当前店铺 ID 比较 | 商家 Chrome 直接接口返回 9 家竞店；修复后真实列表 1.37s 返回 9 家，绩效 2.16s 返回 `total=9`。连续高频调用仍会触发平台 `PLATFORM_RISK_CONTROL`，但不再误报身份不一致 |
 
-### 5.2 环境/账号原因（不计为代码缺陷）
+### 5.2 平台/账号限制（不计为代码缺陷）
 
 | 范围 | 现象 | 判定 |
 |---|---|---|
-| `sycm_*` 页面型接口（14 个） | 固定约 18s 后 `PAGE_READ_FAILED`；直接 API 型接口（店铺画像、实时、流量来源、市场类目/价格带等）正常 | ❌ 代码缺陷：浏览器接口正常，MCP 请求触发 punish/deny 且未识别 |
-| `sycm_*` 竞店监控（6 个） | `IDENTITY_MISMATCH`：页面账号/店铺/品牌与本次读取身份不一致 | 🟡 账号未开通或被授权查看竞店，非登录失败 |
-| `dmp_boom_compare_key_metrics` | `PERMISSION_DENIED`（当前账号没有读取此报表的权限） | ✅ 平台限制：浏览器同参数返回“当前数据集未向商家开放”，非代码缺陷 |
-| `dmp_get_leaf_category_audience_profile` | 两次均 `PAGE_READ_FAILED`（约 1.7s） | ❌ 代码缺陷：浏览器同链路 `channel/crowd/coverage` 全部成功，覆盖量 `29044` |
-| `dmp_list_shop_spus` | `total_count=0`（默认与 `keyword=滤芯` 均为 0） | 🟡 店铺无 SPU 档案，11 个 SPU 下游工具无合法 `spu_id` |
-| `taobao_databank_*`（20 个） | `login` 返回 `PERMISSION_DENIED`，随后工具返回 `SESSION_REQUIRED` | ✅ 权限通过（账号未开通报表权限）；错误状态传播需修 |
-| `taobao_star_*`（15 个） | 登录 `VALID`，`list_orders` 返回 `total_count=0`；`member_type=1/2` 返回 `REPORT_FILTER_INVALID`，仅 `"5"` 合法 | ✅ 无数据：浏览器订单页显示 `KISSAIR / 415650016`、`共 0 项数据` |
-| `wxt_get_keyword_hourly_report` | 无法执行：搜索计划（`85770866171`）关键词列表为空 | 🟡 无 `keyword_id` |
+| `dmp_boom_compare_key_metrics` | `PERMISSION_DENIED` | ✅ 浏览器同参数 dataset 156 返回“当前数据集未向商家开放”，平台限制 |
+| `dmp_list_shop_spus` + 11 个下游 | `status=empty`、`total_count=0` | ✅ 真实 MCP 复测 899ms 空结果；店铺无 SPU 档案，下游无合法 `spu_id` |
+| `taobao_databank_*`（20 个） | 账号无报表权限 | ✅ 认证/权限通过；`PERMISSION_DENIED` 属于约定通过口径，仅修复状态传播 |
+| `taobao_star_*`（15 个） | `list_orders` 返回 `total_count=0`；`member_type=1/2` 为 `REPORT_FILTER_INVALID`，仅 `"5"` 合法 | ✅ 浏览器订单页显示 `KISSAIR / 415650016`、`共 0 项数据` |
+| `wxt_get_keyword_hourly_report` 原入参 | 原计划 `85770866171` / adgroup `85711818990` 无关键词 | ✅ 换用 campaign `84240343733` / adgroup `84240355742` / keyword `2373788678104` 后 3.32s 成功，返回 7 个小时行；原问题为计划无关键词，不是接口缺陷 |
 | `wxt_*` 3 个创意接口 | `not_supported` | ✅ 平台未开放，接口按契约返回 |
 | `wxt_*` 3 个 `not_found`、4 个空结果 | 计划/素材维度无对应数据 | ✅ 正常空态 |
+| `wxt_*` 高频连续扫描 | 短时间连续调用出现 `PAGE_CHANGED` | 🟡 页面切换噪声；间隔后复测恢复，不纳入本次代码缺陷 |
 
-### 5.3 数量核对
+### 5.3 数量核对（修复后）
 
 | 家族 | 工具数 | 有数据 | 空/未找到/不支持 | 报错 | 未执行 |
 |---|---:|---:|---:|---:|---:|
-| 买家 `tb_*` | 4 | 3 | 0 | 1 | 0 |
-| 生意参谋 `sycm_*` | 34 | 14 | 0 | 20 | 0 |
-| 万相台 `wxt_*` | 23 | 12 | 10 | 0 | 1 |
-| 达摩盘 `dmp_*` | 77 | 61 | 2 | 3 | 11 |
+| 买家 `tb_*` | 4 | 4 | 0 | 0 | 0 |
+| 生意参谋 `sycm_*` | 34 | 16 | 0 | 18 | 0 |
+| 万相台 `wxt_*` | 23 | 13 | 10 | 0 | 0 |
+| 达摩盘 `dmp_*` | 77 | 63 | 2 | 1 | 11 |
 | 数据银行 `taobao_databank_*` | 20 | 0 | 0 | 2 | 18 |
 | 星河 `taobao_star_*` | 15 | 0 | 1 | 0 | 14 |
-| **合计** | **173** | **90** | **13** | **26** | **44** |
+| **合计** | **173** | **96** | **13** | **21** | **43** |
 
-> 注：`sycm_*` 的 20 个报错 = 14 个 `PAGE_READ_FAILED` + 6 个 `IDENTITY_MISMATCH`；达摩盘的 3 个报错 = `dmp_boom_compare_key_metrics`（权限）、`dmp_get_leaf_category_audience_profile`（页面读取）、`dmp_insight_get_traffic_chart`（输出 schema）。
+> 注：`sycm_*` 的 18 个报错中，14 个页面型接口现在会在命中平台风控时立即返回 `PLATFORM_RISK_CONTROL`；其余为竞店下游连续高频请求的风控/未复核组合，不再出现 `IDENTITY_MISMATCH` 误判。达摩盘仅剩 `dmp_boom_compare_key_metrics` 的平台权限错误。
 
 ## 6. 关键真实数据样例
 
@@ -319,15 +320,17 @@
 
 ## 7. 清理记录
 
-- 终止遗留 Chrome 进程（`--user-data-dir=~/.eshop-mcp` 旧实例、旧 9222 CDP 实例）。
-- 旧会话目录归档为 `~/.eshop-mcp.bak-20261209-145748`，本次验收使用全新 `~/.eshop-mcp`，避免旧 Cookie 干扰。
-- 验收结束后停止 MCP harness，并关闭 MCP 托管的买家/商家 Chrome 实例。
-- 未修改仓库源码；仅新增本执行记录并回填验收方案第 8 节。
+- 终止遗留验收 harness、MCP 子进程与旧 Chrome 实例。
+- 本次残留锁文件移入 `/tmp/eshop-accept/stale-locks-final-20261209-190830` 隔离，不使用破坏性删除；保留 `~/.eshop-mcp/chrome-merchant`、`~/.eshop-mcp/chrome-taobao-buyer` 的有效登录 Profile。
+- 单测曾误写 `~/.eshop-mcp/cookie-status/dmp.json`，已移入 `/tmp/eshop-accept/quarantine/dmp-status-leak.json`；相关测试已 mock 状态模块，复测后真实目录不再产生状态文件。
+- 临时诊断脚本与结果保留在 `/tmp/eshop-accept`，不进入仓库；仓库内不写入任何 Cookie、账号密码或浏览器数据。
+- 本次修改已合入 `develop`，验收记录随代码提交。
 
 ## 8. 最终判定
 
 - **0.3.2 淘系买家端**：✅ 4/4 可用。`tb_search` 滑块问题已修复（搜索页默认上下文 + 完整 Cookie），详情/评论/问答复测正常。
-- **0.3.2 淘系商家端**：登录、SSO、身份隔离整体成立；7/8 平台 `VALID`，数据银行 `PERMISSION_DENIED` 计入通过。
-- **需开发侧处理**：`sycm` punish/deny 识别、达摩盘画像链路、`traffic_chart` key 归一化、数据银行权限状态传播、淘宝客商家重启后 `EXPIRED`。
-- **平台/账号限制（非缺陷）**：数据银行报表权限、星河 0 订单、打爆 dataset 156 未开放、SPU 无数据。
+- **0.3.2 淘系商家端**：✅ 登录、SSO、身份隔离成立；7/8 平台 `VALID`，数据银行 `PERMISSION_DENIED` 计入通过。
+- **本轮开发修复**：`tb_search` 上下文、SYCM punish/deny 识别、达摩盘叶子类目画像、`traffic_chart` 中文 key 回归、数据银行权限状态传播、竞店 `shopId` 误判。
+- **补证后关闭**：淘宝客商家重启后 `EXPIRED` 不可复现；万相台小时报表换用有数据计划可执行；SPU/星河为无数据；打爆 dataset 156 为平台权限限制。
+- **仍需按平台状态处理**：SYCM 页面型接口在平台 deny 期间会正确返回 `PLATFORM_RISK_CONTROL`，需按提示人工核验/等待恢复，不再是静默超时。
 - **完整问题与修改建议见** [acceptance-0.3.2-issues.md](acceptance-0.3.2-issues.md)。

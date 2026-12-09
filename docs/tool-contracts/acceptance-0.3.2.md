@@ -191,12 +191,12 @@
 | B2 商家账号登录 + SSO | ✅ 通过；`sycm` 主入口认证成功，独立商家 Chrome 完成 8 平台核验 |
 | B3 逐平台核验 | ✅ 通过；7/8 `VALID`，`taobao_databank` 为 `PERMISSION_DENIED`，按约定权限不足计入通过 |
 | C0 买家 4 接口 | ✅ 4/4（修复后复测）；详情/评论/问大家有真实数据，`tb_search` 改为搜索页默认上下文后 2 次均 2.7–3.4s 返回 48 条/页 |
-| C1 生意参谋 | 🟡 34 个：14 有数据；14 个页面型接口约 18s `PAGE_READ_FAILED`；6 个竞店监控 `IDENTITY_MISMATCH` |
-| C2 万相台 | ✅ 22/23 可执行：12 有数据、10 空/未找到/不支持；`keyword_hourly_report` 因无关键词 ID 未执行 |
-| C3 达摩盘 | 🟡 77 个：61 有数据、2 空、2 权限/页面失败、1 契约缺陷（`traffic_chart` 输出 schema）、11 个 SPU 工具因无 SPU 数据未执行 |
-| C4 数据银行 | ✅ 认证/权限通过；账号无报表权限 `PERMISSION_DENIED`，按约定计入通过，错误状态传播另记缺陷 |
+| C1 生意参谋 | 🟡 34 个：16 有数据；14 个页面型接口命中平台风控时 1.47s 返回 `PLATFORM_RISK_CONTROL`（不再固定 18s）；竞店列表 9 家、绩效 9 行真实通过，不再误报 `IDENTITY_MISMATCH` |
+| C2 万相台 | ✅ 23/23 可执行：13 有数据、10 空/未找到/不支持；小时报表换用有数据计划后 3.32s 成功 |
+| C3 达摩盘 | ✅ 77 个：63 有数据、2 空、1 平台权限错误、11 个 SPU 工具因无 SPU 数据未执行；画像与中文 key 契约缺陷均已复测通过 |
+| C4 数据银行 | ✅ 认证/权限通过；账号无报表权限 `PERMISSION_DENIED`，按约定计入通过；权限状态传播已修复 |
 | C5 星河 | 🟡 认证 `VALID`（member `415650016`），订单列表 `total_count=0`，下游 14 个工具无 `order_id` |
-| C6 直播/淘宝客/联盟 | ✅ 仅身份核验；`taobao_live`、`taobao_affiliate_merchant`、`taobao_affiliate_partner` 均 `VALID` |
+| C6 直播/淘宝客/联盟 | ✅ 仅身份核验；`taobao_live`、`taobao_affiliate_merchant`、`taobao_affiliate_partner` 均 `VALID`；重启后淘宝客商家仍为 `VALID` |
 
 > 逐接口证据、错误码与原样返回摘要见 [acceptance-0.3.2-results.md](acceptance-0.3.2-results.md)。
 > 浏览器对照结果、问题分级与修改建议见 [acceptance-0.3.2-issues.md](acceptance-0.3.2-issues.md)。
