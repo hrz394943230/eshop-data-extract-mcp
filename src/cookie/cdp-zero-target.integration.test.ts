@@ -15132,7 +15132,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         { key: 'uv', name: '访客数', valueType: 0 }, { key: 'pv', name: '浏览量', valueType: '1' },
         { key: 'conv', name: '转化率', valueType: 2 }, { key: 'unknownFormat', name: '其他指标', valueType: 7 },
         { key: 'duplicate', name: '重复定义一' }, { key: 'duplicate', name: '重复定义二' },
-        { key: 'date', name: '日期列' }, { key: 'hidden', name: browserToken }, null,
+        { key: 'date', name: '日期列' }, { key: '免费', name: '中文展示名不能作为稳定键' },
+        { key: 'hidden', name: browserToken }, null,
       ];
       trafficOverrides = { indicators: chartMetrics, trend: { list: [
         { date: '2026-10-02', uv: 0, pv: '100-200', conv: '5%', duplicate: 9, csrfId: token },
@@ -15151,7 +15152,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
           { date: '2026-10-02', values: { uv: 0, pv: '100-200', conv: '5%' } },
           { date: '20261001', values: { uv: null, pv: 17.5, conv: null, unknownFormat: '9007199254740993' } },
           { date: '10-02', values: { uv: null } }, { date: '2026-10-02', values: { uv: 2 } },
-        ], skipped_metrics: 5, skipped_points: 2,
+        ], skipped_metrics: 6, skipped_points: 2,
       });
       expect(jsonContent(chart)).toEqual(chart.structuredContent);
       expect(JSON.stringify(chart)).not.toContain(browserToken);
@@ -18260,8 +18261,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
     const secondRivalKey = 'monitored-test-key+b=';
     const rivalName = '竞店示例甲';
     const secondRivalName = '竞店示例乙';
-    const normalMonitoredResponse = { code: 0, data: [{ name: rivalName, userId: rivalKey, b2CShop: true },
-      { name: secondRivalName, userId: secondRivalKey, b2CShop: false }] };
+    const normalMonitoredResponse = { code: 0, data: [
+      { name: rivalName, userId: rivalKey, shopId: 115556725, b2CShop: true },
+      { name: secondRivalName, userId: secondRivalKey, shopId: 2200806908848, b2CShop: false },
+    ] };
     let monitoredResponse: unknown = normalMonitoredResponse;
     let rivalPerformanceResponse: unknown = { code: 0, data: { recordCount: 3, data: [{ shop: { title: rivalName, b2CShop: true },
       payByrCntIndexFree: { value: '100 ~ 220', cycleCrc: '-5% ~ 0%' }, uvIndexFree: { value: 0, cycleCrc: 0 },

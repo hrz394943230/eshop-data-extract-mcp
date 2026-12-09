@@ -64,7 +64,8 @@ const monitoredExpression = ({ accountId, storeId }: SycmMarketStore, expectedFi
   const seen = new Set();
   for (const row of data) {
     if (!hasObject(row)) continue;
-    if (!matchesStore(row)) return { failure: 'IDENTITY_MISMATCH' };
+    // A monitored row describes a rival shop, so its shopId is not the current store.
+    if (Object.hasOwn(row, 'storeId') && row.storeId !== requestedStore) return { failure: 'IDENTITY_MISMATCH' };
     const key = allowedText(row.userId, 240);
     const name = allowedText(row.name, 180);
     if (!key || !/^[A-Za-z0-9_+\-/=.%]{1,240}$/.test(key)) continue;
