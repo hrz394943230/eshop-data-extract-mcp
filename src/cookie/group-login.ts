@@ -13,6 +13,7 @@ import {
   completeNativeMerchantLogin, retainMerchantChromeLogin, startNativeMerchantLogin, withChromeLogin, withChromeProfileLogin,
 } from './managed-chrome.js';
 import { captureBrowserPlatformSession } from './manager.js';
+import { clearPlatformAccessStatus, recordPlatformPermissionDenied } from './platform-status.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
 
 export const loginGroups = ['douyin', 'taobao_tmall'] as const;
@@ -255,6 +256,11 @@ export async function loginMerchantGroup(options: GroupLoginOptions) {
             }
           }
         }
+        await Promise.all(results.map(result => result.status === 'permission_denied'
+          ? recordPlatformPermissionDenied(result.platform, {
+            code: result.code, ...(result.identity?.accountId && { accountId: result.identity.accountId }),
+          }).catch(() => {})
+          : result.status === 'ready' ? clearPlatformAccessStatus(result.platform).catch(() => {}) : undefined));
         const pending = results.filter(result => result.tab_id &&
           ['needs_login', 'needs_verification', 'needs_selection', 'unverified'].includes(result.status));
         if (background) {

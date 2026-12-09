@@ -2,6 +2,7 @@ import { isPlatformExposed } from '../platform-exposure.js';
 import { CdpPageError } from '../cdp/page-errors.js';
 import { AlimamaReportSnapshotError, loadCookieSnapshots, loadLatestCookie, loadLatestTaobaoBuyerCookie, getValidCookie } from '../cookie/manager.js';
 import { EXPOSED_PLATFORMS, getPlatform } from '../cookie/platform-registry.js';
+import { clearPlatformAccessStatus, loadPlatformAccessStatus, recordPlatformPermissionDenied } from '../cookie/platform-status.js';
 import type { StoredCookie } from '../cookie/types.js';
 
 export interface CookiePlatformStatus {
@@ -29,9 +30,18 @@ async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatu
     stored = reportSnapshots ? reportSnapshots[0] ?? null
       : platformId === 'taobao' ? await loadLatestTaobaoBuyerCookie() : await loadLatestCookie(platformId);
     if (!stored) {
+      const denied = await loadPlatformAccessStatus(platformId).catch(() => null);
+      if (denied) {
+        return {
+          platform: platformId, status: 'PERMISSION_DENIED', code: 'PERMISSION_DENIED',
+          ...(denied.accountId && { accountId: denied.accountId }), updatedAt: denied.updatedAt,
+          action: `${new CdpPageError('PERMISSION_DENIED').message}；权限可能已变化，可重新调用 ${loginToolFor(platformId)} 核验`,
+        };
+      }
       return { platform: platformId, status: 'NOT_FOUND', action: `请调用 ${loginToolFor(platformId)} 登录` };
     }
     const valid = await getValidCookie(platformId, { reportRegistrations });
+    await clearPlatformAccessStatus(platformId).catch(() => {});
     return {
       platform: platformId,
       status: 'VALID',
@@ -42,6 +52,11 @@ async function checkOnePlatform(platformId: string): Promise<CookiePlatformStatu
     const knownSnapshot = error instanceof AlimamaReportSnapshotError ? error.snapshot : reportRegistrations ? null : stored;
     const metadata = knownSnapshot ? { accountId: knownSnapshot.accountId, updatedAt: knownSnapshot.updatedAt } : {};
     if (error instanceof CdpPageError) {
+      if (error.code === 'PERMISSION_DENIED') {
+        await recordPlatformPermissionDenied(platformId, {
+          code: error.code, ...(metadata.accountId && { accountId: metadata.accountId }),
+        }).catch(() => {});
+      }
       return {
         platform: platformId,
         status: error.code === 'AUTH_EXPIRED' ? 'EXPIRED' : error.code === 'SESSION_REQUIRED' ? 'NOT_FOUND' :

@@ -2,6 +2,8 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { CdpPageError } from '../cdp/page-errors.js';
 
 vi.mock('./manager.js', () => ({ captureBrowserPlatformSession: vi.fn() }));
+vi.mock('./platform-status.js', () => ({ recordPlatformPermissionDenied: vi.fn().mockResolvedValue(undefined),
+  clearPlatformAccessStatus: vi.fn().mockResolvedValue(undefined), loadPlatformAccessStatus: vi.fn().mockResolvedValue(null) }));
 vi.mock('./cdp.js', () => ({ ensureCdpAvailable: vi.fn(), activateAndFocus: vi.fn() }));
 vi.mock('./cdp-browser.js', () => ({
   connectBrowserTarget: vi.fn(),

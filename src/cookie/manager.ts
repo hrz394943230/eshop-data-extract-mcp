@@ -7,6 +7,7 @@ import { readAuthorizedPage, readManagedSessionPage, resolvePlatformTab, type Pa
 import { CdpPageError, isPlatformVerification } from '../cdp/page-errors.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
 import { PLATFORMS, getPlatform } from './platform-registry.js';
+import { clearPlatformAccessStatus, loadPlatformAccessStatus } from './platform-status.js';
 import { isSycmReportCredential, readMerchantCookieScope, requireMerchantCookieScope } from './platforms/merchant-report.js';
 import {
   cookieStringsMatch,
@@ -595,6 +596,14 @@ export async function refreshCookie(): Promise<RefreshResult> {
   };
 }
 
+/**
+ * Authentication and business permission are separate results. Preserve a
+ * recorded permission denial instead of downgrading it to "please log in".
+ */
+async function noSessionFailure(platformId: string): Promise<'SESSION_REQUIRED' | 'PERMISSION_DENIED'> {
+  return (await loadPlatformAccessStatus(platformId).catch(() => null)) ? 'PERMISSION_DENIED' : 'SESSION_REQUIRED';
+}
+
 /** Select the registered business identity, not whichever tab currently has focus.
  * An explicit tab remains a diagnostic override; normal calls use a controlled API context.
  */
@@ -608,7 +617,7 @@ export async function withPlatformApiSession<T>(
   const { snapshots } = await loadCookieSnapshots(platformId);
   const source = platform.merchantPage ? 'merchant_platform_login' : 'alimama_login';
   const registered = snapshots.filter(snapshot => snapshot.authSource === source);
-  if (!registered.length) throw new CdpPageError('SESSION_REQUIRED');
+  if (!registered.length) throw new CdpPageError(await noSessionFailure(platformId));
   const filtered = acceptsPage ? { ...definition, classify(url: URL) {
     const state = definition.classify(url);
     return state === 'supported' && !acceptsPage(url) ? undefined : state;
@@ -632,7 +641,7 @@ export async function withPlatformApiSession<T>(
   // A platform can contain independent identity namespaces (e.g. 抖店 and 飞鸽).
   // Select within the adapter's destination origin before comparing native identities.
   const stored = registered.find(snapshot => !platform.merchantPage || entries.some(entry => entry.origin === snapshot.pageOrigin));
-  if (!stored) throw new CdpPageError('SESSION_REQUIRED');
+  if (!stored) throw new CdpPageError(await noSessionFailure(platformId));
   const route = entries.find(entry => !platform.merchantPage || entry.origin === stored.pageOrigin)!;
   const entry = await (platform.apiEntryForIdentity?.(new URL(route.href), stored) ?? route);
   if (entry.origin !== route.origin || filtered.classify(entry) !== 'supported') throw new CdpPageError('PAGE_UNSUPPORTED');
@@ -687,7 +696,9 @@ export async function withRegisteredMerchantPage<T>(
       return state === 'supported' && !acceptsPage(url) ? undefined : state;
     },
   } : merchantPage;
-  if ((await loadCookieSnapshot(platformId))?.authSource !== 'merchant_platform_login') throw new CdpPageError('SESSION_REQUIRED');
+  if ((await loadCookieSnapshot(platformId))?.authSource !== 'merchant_platform_login') {
+    throw new CdpPageError(await noSessionFailure(platformId));
+  }
   return readAuthorizedPage(definition, { tabId: await resolvePlatformTab(definition, tabId) },
     async (page, selectedTab, identity) => {
       const stored = await loadCookieSnapshot(platformId, identity.accountId);
@@ -743,5 +754,6 @@ export async function captureBrowserPlatformSession(
   await saveCookie({ ...session.captured, platformId, accountId, masterAccountId, businessId, storeId, brandId,
     ...(platform.merchantPersistAuthorizationScope && { authorizationScope }),
     authSource: platform.merchantPage ? 'merchant_platform_login' : 'alimama_login', updatedAt: new Date().toISOString() });
+  await clearPlatformAccessStatus(platformId).catch(() => {});
   return session.identity;
 }

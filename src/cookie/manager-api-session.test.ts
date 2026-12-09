@@ -57,6 +57,16 @@ it('keeps internal credential validation separate from business result sanitizat
     .rejects.toMatchObject({ code: 'PAGE_READ_FAILED' });
 });
 
+it('preserves a recorded business permission denial when no snapshot exists', async () => {
+  const { recordPlatformPermissionDenied } = await import('./platform-status.js');
+  await recordPlatformPermissionDenied('douyin_shop', { accountId: 'fxg-user' });
+  await expect(manager.withPlatformApiSession('douyin_shop', definition, undefined, async () => 'report'))
+    .rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+  await expect(manager.withRegisteredMerchantSession('douyin_shop', undefined, async () => ({ total: 3 })))
+    .rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+  expect(mocks.managed).not.toHaveBeenCalled();
+});
+
 it('does not borrow a registration from another surface', async () => {
   await manager.saveCookie(snapshot('feige-agent', feige, '2026-12-02T00:00:00Z'));
   await expect(manager.withPlatformApiSession('douyin_shop', definition, undefined,

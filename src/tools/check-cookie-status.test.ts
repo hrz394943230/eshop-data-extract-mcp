@@ -4,9 +4,19 @@ vi.mock('../cookie/manager.js', () => ({
   AlimamaReportSnapshotError: class extends Error {}, loadCookieSnapshots: vi.fn(),
   loadLatestCookie: vi.fn(), loadLatestTaobaoBuyerCookie: vi.fn(), getValidCookie: vi.fn(),
 }));
+vi.mock('../cookie/platform-status.js', () => ({
+  loadPlatformAccessStatus: vi.fn(), recordPlatformPermissionDenied: vi.fn(), clearPlatformAccessStatus: vi.fn(),
+}));
 import { loadLatestCookie, getValidCookie } from '../cookie/manager.js';
+import { clearPlatformAccessStatus, loadPlatformAccessStatus, recordPlatformPermissionDenied } from '../cookie/platform-status.js';
 import { checkCookieStatusTool, checkPlatformStatuses } from './check-cookie-status.js';
-beforeEach(() => { vi.clearAllMocks(); vi.mocked(loadLatestCookie).mockResolvedValue({ accountId: 'a' } as any); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(loadLatestCookie).mockResolvedValue({ accountId: 'a' } as any);
+  vi.mocked(loadPlatformAccessStatus).mockResolvedValue(null);
+  vi.mocked(recordPlatformPermissionDenied).mockResolvedValue();
+  vi.mocked(clearPlatformAccessStatus).mockResolvedValue();
+});
 it.each([
   ['AUTH_EXPIRED', 'EXPIRED'], ['AUTH_UNVERIFIED', 'UNVERIFIED'], ['PERMISSION_DENIED', 'PERMISSION_DENIED'],
   ['PLATFORM_VERIFICATION', 'NEEDS_VERIFICATION'], ['TAB_REQUIRED', 'NEEDS_SELECTION'], ['CDP_UNAVAILABLE', 'ERROR'],
@@ -19,6 +29,28 @@ it('does not leak unknown errors or label them expiration', async () => {
   const results = await checkPlatformStatuses(['sycm']);
   expect(results[0].status).toBe('ERROR'); expect(JSON.stringify(results)).not.toContain('sensitive-cookie-value');
 });
+it('keeps a recorded permission denial instead of reporting a missing session', async () => {
+  vi.mocked(loadLatestCookie).mockResolvedValue(null);
+  vi.mocked(loadPlatformAccessStatus).mockResolvedValue({
+    platform: 'taobao_databank', status: 'PERMISSION_DENIED', code: 'PERMISSION_DENIED',
+    accountId: 'fixture-account', updatedAt: '2026-12-09T00:00:00.000Z',
+  });
+  expect(await checkPlatformStatuses(['taobao_databank'])).toEqual([expect.objectContaining({
+    platform: 'taobao_databank', status: 'PERMISSION_DENIED', accountId: 'fixture-account',
+    updatedAt: '2026-12-09T00:00:00.000Z',
+  })]);
+  expect(getValidCookie).not.toHaveBeenCalled();
+});
+
+it('records a permission denial observed during validation and clears it on success', async () => {
+  vi.mocked(getValidCookie).mockRejectedValueOnce(new CdpPageError('PERMISSION_DENIED'));
+  await checkPlatformStatuses(['sycm']);
+  expect(recordPlatformPermissionDenied).toHaveBeenCalledWith('sycm', { code: 'PERMISSION_DENIED', accountId: 'a' });
+  vi.mocked(getValidCookie).mockResolvedValueOnce({ accountId: 'a', updatedAt: '2026-12-09T00:00:00.000Z' } as any);
+  await checkPlatformStatuses(['sycm']);
+  expect(clearPlatformAccessStatus).toHaveBeenCalledWith('sycm');
+});
+
 it('directs missing sessions to the correct login system', async () => {
   vi.mocked(loadLatestCookie).mockResolvedValue(null);
   const results = await checkPlatformStatuses(['sycm']);
