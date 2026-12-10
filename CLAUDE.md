@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - TypeScript, Node.js (ES2022, ESM)
 - MCP SDK (`@modelcontextprotocol/sdk`)
 - Zod for input validation
-- Remote: https://cnb.cool/turingdistract/eshop-data-extract-mcp
+- Remote: https://github.com/hrz394943230/eshop-data-extract-mcp
 
 ## Commands
 
