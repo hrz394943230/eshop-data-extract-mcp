@@ -4,7 +4,7 @@
 // - Production (Claude Desktop, etc.) passes env via MCP server config; no
 //   .env needed there.
 // - Local dev, unit tests and integration tests benefit from a project-root
-//   `.env` file so secrets like E2B_API_KEY don't have to be in shell rc.
+//   `.env` file so secrets don't have to be in shell rc.
 //
 // Implementation uses Node 20.12+'s built-in `process.loadEnvFile()` so we
 // don't add a `dotenv` dependency. Silently no-ops if the file is absent or

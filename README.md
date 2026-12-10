@@ -87,7 +87,7 @@ npx -y eshop-mcp@latest
 
 ## 能力范围
 
-`0.2.1` 发布包提供 **228 个工具**与 **11 份业务 Skill（24 个 MCP 资源）**。实际可用工具以客户端发现结果为准，数据范围取决于平台、账号角色和业务权限。
+`0.3.3` 发布包提供 **227 个工具**与 **11 份业务 Skill（24 个 MCP 资源）**。实际可用工具以客户端发现结果为准，数据范围取决于平台、账号角色和业务权限。
 
 | 领域 | 主要能力 | 文档 |
 | --- | --- | --- |
@@ -101,7 +101,6 @@ npx -y eshop-mcp@latest
 | 抖店、飞鸽 | 库存、售后、客服概览及人员与分组绩效 | [商家业务契约](docs/tool-contracts/merchant-current-report.md) |
 | 抖音罗盘 | 成交、商品流量、商品分析、直播与短视频报表 | [商家业务契约](docs/tool-contracts/merchant-current-report.md) |
 | 巨量千川 | 账户效果、推广计划、素材、全域商品与直播分析 | [商家业务契约](docs/tool-contracts/merchant-current-report.md) |
-| Python 分析 | `run_python_on_data` 在 E2B 云端沙箱执行分析代码 | [实现与输入约束](src/e2b/run-python-on-data.ts) |
 
 **验证范围与限制：**
 
@@ -120,7 +119,7 @@ npx -y eshop-mcp@latest
 skill://io.github.hrz394943230.eshop-mcp/<skill-name>
 ```
 
-例如：`skill://io.github.hrz394943230.eshop-mcp/product-diagnosis`。Skill 正文与参考文件位于 [skills/](skills/)，无需配置 E2B 即可读取。
+例如：`skill://io.github.hrz394943230.eshop-mcp/product-diagnosis`。Skill 正文与参考文件位于 [skills/](skills/)。
 
 ## 配置
 
@@ -132,7 +131,6 @@ skill://io.github.hrz394943230.eshop-mcp/<skill-name>
 | `CHROME_USER_DATA_DIR` | `ESHOP_MCP_DATA_DIR/chrome-merchant` | 自定义由服务启动的商家 Chrome 配置目录 |
 | `ESHOP_MCP_DATA_DIR` | 用户主目录下的 `.eshop-mcp` | 本地会话及工具数据目录 |
 | `ESHOP_MCP_TRUNCATE` | `false` | 对支持截断的输出启用长度限制；完整数据保存行为以工具返回为准 |
-| `E2B_API_KEY` | 未设置 | 仅 `run_python_on_data` 需要 |
 
 默认商家和淘宝买家分别使用 `~/.eshop-mcp/chrome-merchant` 和 `~/.eshop-mcp/chrome-taobao-buyer`。已有会话文件仍保存在原位置。原 `~/ChromeDebug` 的浏览器资料保留在原目录。切换到新商家目录时，可能需要通过 `login` 完成一次平台登录。
 
@@ -143,8 +141,6 @@ skill://io.github.hrz394943230.eshop-mcp/<skill-name>
 ### 数据与隐私
 
 登录会话保存在本机，取数时由浏览器向对应平台发起请求。工具结果会交给你配置的 MCP 客户端，后续如何发送给模型由客户端决定。
-
-`run_python_on_data` 是可选的**云端**分析能力：执行的代码及通过 `files` 指定的本地文件会发送到 E2B 沙箱。未配置 `E2B_API_KEY` 不影响其他工具；使用前应确认数据允许发送到该服务。
 
 ## 常见问题
 
@@ -182,7 +178,7 @@ npm run build
 
 发布分支 `main` 另提供 `npm run test:release`，运行当前公开能力的受控 Chrome 验收；该测试不替代官方账号的权限与真实业务验收。
 
-核心代码位于 `src/tools/`（业务工具）、`src/cookie/`（登录与会话）、`src/cdp/`（浏览器请求基础设施）、`src/taobao-cdp/`（买家会话）和 `src/e2b/`（云端分析）。
+核心代码位于 `src/tools/`（业务工具）、`src/cookie/`（登录与会话）、`src/cdp/`（浏览器请求基础设施）和 `src/taobao-cdp/`（买家会话）。
 
 提交改动前请阅读 [CLAUDE.md](CLAUDE.md)。新增或修改登录、会话与平台适配器必须遵守[认证规范](docs/authentication.md)，同步工具契约并记录验证边界。问题反馈请提交到 [GitHub Issues](https://github.com/hrz394943230/eshop-data-extract-mcp/issues)，附版本、操作步骤和脱敏错误信息。
 

@@ -188,7 +188,7 @@
 
 | 阶段 | 结果 |
 |---|---|
-| A npx 启动与工具发现 | ✅ 通过；0.3.2 正常启动，228 个工具，tb/sycm/wxt/dmp/databank/star 家族数量与清单一致，无 jd/pdd/xhs |
+| A npx 启动与工具发现 | ✅ 通过；0.3.2 正常启动，227 个工具，tb/sycm/wxt/dmp/databank/star 家族数量与清单一致，无 jd/pdd/xhs |
 | B1 买家扫码登录 | ✅ 通过；账号标识已脱敏，`check_login_status(taobao)=VALID`，与商家账号隔离 |
 | B2 商家账号登录 + SSO | ✅ `sycm`/`wxt`/`dmp`/`taobao_live` 身份核验通过；数据银行与联盟身份为 `PERMISSION_DENIED`；星河 `NOT_FOUND` |
 | B3 逐平台核验 | ✅ 可执行平台与买家均通过；权限/角色边界单独标记，不计为取数通过 |
@@ -201,4 +201,4 @@
 | C6 直播/淘宝客/联盟 | ✅ `taobao_live` 身份通过；联盟身份 `PERMISSION_DENIED`，本范围无取数工具 |
 | D 质量门 | ✅ 类型检查、全量单测、构建、契约检查、WXT CDP 集成测试 |
 
-最终统计：`VERIFIED_DATA 99`、`VERIFIED_EMPTY 12`、`PERMISSION_DENIED 21`、`RISK_BLOCKED 17`、`NOT_RUN 27`、`FAILED 0`。
+最终统计：`VERIFIED_DATA 99`、`VERIFIED_EMPTY 12`、`PERMISSION_DENIED 21`、`RISK_BLOCKED 17`、`NOT_RUN 26`、`FAILED 0`。

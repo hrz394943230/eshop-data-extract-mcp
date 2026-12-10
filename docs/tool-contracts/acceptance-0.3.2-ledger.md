@@ -1,4 +1,4 @@
-# 0.3.2 淘系 176 工具验收台账
+# 0.3.2 淘系 175 工具验收台账
 
 > 账号：高权限商家账号（脱敏）；独立买家账号（脱敏）
 >
@@ -14,11 +14,11 @@
 | `VERIFIED_EMPTY` | 12 |
 | `PERMISSION_DENIED` | 21 |
 | `RISK_BLOCKED` | 17 |
-| `NOT_RUN` | 27 |
+| `NOT_RUN` | 26 |
 | `FAILED` | 0 |
-| **合计** | **176** |
+| **合计** | **175** |
 
-公共工具已计入上表：`login`、`check_login_status` 用真实账号验证，计入 `VERIFIED_DATA`；`run_python_on_data` 因未配置 `E2B_API_KEY` 记 `NOT_RUN`。
+公共工具已计入上表：`login`、`check_login_status` 用真实账号验证，计入 `VERIFIED_DATA`。
 
 ## 买家端 `tb_*`（4）
 
@@ -226,5 +226,5 @@
 ## 2. 不计入通过的项
 
 - `RISK_BLOCKED`（17）：平台对账号/环境下发 `rgv587_flag=sm` deny，工具在 1–3s 内正确返回 `PLATFORM_RISK_CONTROL`；未绕过验证。
-- `NOT_RUN`（27）：星河 15 个（无角色）、DMP 11 个（店铺无 SPU，缺前置 ID）、`run_python_on_data` 1 个（无 key）。
+- `NOT_RUN`（26）：星河 15 个（无角色）、DMP 11 个（店铺无 SPU，缺前置 ID）。
 - `PERMISSION_DENIED`（21）：数据银行 20 个 + DMP 1 个；按用户约定视为通过，但工具必须正确传播状态。

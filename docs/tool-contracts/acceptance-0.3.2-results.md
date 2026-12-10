@@ -14,7 +14,7 @@
 
 | 阶段 | 结论 | 证据摘要 |
 |---|---|---|
-| A 启动与工具发现 | ✅ 通过 | `eshop-data-extract MCP server running on stdio`；`tools/list` 228 个；`check:contracts` 228 工具 / 227 契约 / 188 structured + 39 JSON |
+| A 启动与工具发现 | ✅ 通过 | `eshop-data-extract MCP server running on stdio`；`tools/list` 227 个；`check:contracts` 227 工具 / 227 契约 / 188 structured + 39 JSON |
 | B 登录与隔离 | ✅ 通过（按当前账号权限） | 商家 SSO 隔离 Profile；`sycm`/`wxt`/`dmp`/`taobao_live` 为 `VALID`；`taobao_databank` 为 `PERMISSION_DENIED`（按约定放行）；`taobao_star` 为 `NOT_FOUND`（无角色）；买家独立 Profile 为 `VALID` |
 | C0 买家 4 工具 | ✅ 4/4 有数据 | 详情/评论/问大家返回真实商品数据；`tb_search` 移动 H5 mtop，第 1/2 页各 10 条且商品不同，无滑块 |
 | C1 生意参谋 34 | ✅ 已执行，17 个风控阻断 | 17 个真实数据；17 个平台 `rgv587` deny，工具 1–3s 返回 `PLATFORM_RISK_CONTROL` |
@@ -22,9 +22,9 @@
 | C3 达摩盘 77 | ✅ 已执行（11 个下游缺前置 ID） | 62 个真实数据；3 个空结果；1 个 `PERMISSION_DENIED`；11 个 SPU 下游 `NOT_RUN` |
 | C4 数据银行 20 | ✅ 权限不足放行 | 20 个均 `PERMISSION_DENIED`，工具正确传播状态 |
 | C5 淘宝星河 15 | ⛔ 未执行 | 当前账号 `NOT_FOUND`/无角色；15 个工具 `NOT_RUN` |
-| D 质量门 | ✅ 通过 | `npx tsc --noEmit`、`npm test`（60 文件 / 516 测试）、`npm run build`、`npm run check:contracts`、WXT CDP 集成测试 3/3 |
+| D 质量门 | ✅ 通过 | `npx tsc --noEmit`、`npm test`（58 文件 / 500 测试）、`npm run build`、`npm run check:contracts`、WXT CDP 集成测试 3/3 |
 
-### 1.1 176 工具状态
+### 1.1 175 工具状态
 
 | 状态 | 数量 |
 |---|---:|
@@ -32,10 +32,10 @@
 | `VERIFIED_EMPTY` | 12 |
 | `PERMISSION_DENIED` | 21（数据银行 20 + DMP 1） |
 | `RISK_BLOCKED` | 17（SYCM） |
-| `NOT_RUN` | 27（星河 15 + DMP SPU 下游 11 + `run_python_on_data` 1） |
+| `NOT_RUN` | 26（星河 15 + DMP SPU 下游 11） |
 | `FAILED` | 0 |
 
-> `tools/list` 共 228 个；抖音生态 52 个不在本次范围，淘系范围 176 个（含 3 个公共工具）。
+> `tools/list` 共 227 个；抖音生态 52 个不在本次范围，淘系范围 175 个（含 2 个公共工具）。
 
 ## 2. 登录与隔离
 
@@ -86,6 +86,7 @@
   - 拒绝接口包括 `/portal/coreIndex/new/trend/v3.json`、`/cc/item/view/top.json`、`/flow/new/live/guide/trend/overview.json` 等；
   - 工具在 1–3s 内返回 `PLATFORM_RISK_CONTROL`，不再出现旧的 17–19s `PAGE_READ_FAILED`。
 - 连续 3 次 `sycm_get_shop_daily_trend`：1091ms、2444ms、2494ms，均为风控响应。
+- 2026-12-10 补充低频对照：同一高权限会话中，`sycm_get_shop_realtime_overview` 1716ms 返回真实数据；随后 `sycm_get_shop_daily_trend` 1388ms 被 `PLATFORM_RISK_CONTROL` 阻断。两者共用同一登录态，排除登录失效、权限不足和全平台不可用；平台未公开具体触发规则，不能推定唯一原因。
 - 结论：这是平台账号/环境策略，不是工具超时缺陷；未绕过验证。
 
 ### 3.3 万相台（23：14 数据 + 9 空/不支持）
@@ -134,18 +135,17 @@
 | 命令 | 结果 |
 |---|---|
 | `npx tsc --noEmit` | ✅ |
-| `npm test` | ✅ 60 个测试文件 / 516 个测试 |
+| `npm test` | ✅ 58 个测试文件 / 500 个测试 |
 | `npm run build` | ✅ |
-| `npm run check:contracts` | ✅ 228 工具 / 227 契约 / 188 structured + 39 JSON |
+| `npm run check:contracts` | ✅ 227 工具 / 227 契约 / 188 structured + 39 JSON |
 | `npx vitest run src/cookie/wxt-cdp.integration.test.ts` | ✅ 3/3（报表用例 154.2s，工作页用例 1.1s） |
 | `git diff --check` | ✅（提交前复核） |
 
 ## 5. 不计入通过的项
 
 - `RISK_BLOCKED` 17：SYCM 平台 deny，未绕过。
-- `NOT_RUN` 27：星河 15、DMP SPU 下游 11、`run_python_on_data` 1。
+- `NOT_RUN` 26：星河 15、DMP SPU 下游 11。
 - `PERMISSION_DENIED` 21：数据银行 20 + DMP 1；按约定放行，但状态必须正确传播。
-- 公共 `run_python_on_data`：本机无 `E2B_API_KEY`，未执行。
 
 ## 6. 清理记录
 
@@ -157,7 +157,7 @@
 
 ## 7. 最终判定
 
-- 代码质量门全部通过；176 个淘系工具均有明确状态，不存在“未执行却记为通过”。
+- 代码质量门全部通过；175 个淘系工具均有明确状态，不存在“未执行却记为通过”。
 - 买家 4 个工具全部真实通过；搜索滑块问题在本轮低频复测中未复现，分页已按平台真实机制修复。
 - 商家侧除平台风控（SYCM 17）与权限/角色限制（数据银行 20、部分联盟身份、星河 15）外，可执行工具均返回真实数据或经核验的空结果。
 - `FAILED` 为 0；剩余 `RISK_BLOCKED`/`NOT_RUN`/`PERMISSION_DENIED` 均为平台或账号边界，未用绕过手段“转绿”。

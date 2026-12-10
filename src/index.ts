@@ -62,11 +62,6 @@ import {
   wxtCrowdPageInput, wxtCrowdPageOutput, wxtCrowdPageTool,
   wxtKeywordPageInput, wxtKeywordPageOutput, wxtKeywordPageTool,
 } from './tools/wxt-target-reports.js';
-import {
-  runPythonOnDataTool,
-  runPythonOnDataSchema,
-} from './tools/run-python-on-data.js';
-
 // Taobao C 端 tools
 import { tbSearchTool, tbSearchSchema } from './tools/tb-search.js';
 import { tbItemDetailTool, tbItemDetailSchema } from './tools/tb-item-detail.js';
@@ -393,18 +388,6 @@ server.registerTool('wxt_list_campaign_group_report_page', {
   outputSchema: wxtCampaignGroupPageOutput,
   annotations: { readOnlyHint: true },
 }, args => pageToolResponse(() => wxtCampaignGroupPageTool(args)));
-
-// run_python_on_data — 在 E2B 沙箱里跑 Python 做数据分析
-// 保留特殊的 InputError 错误分类
-server.registerTool("run_python_on_data", {
-  description: "在 E2B 隔离沙箱中执行一段 Python 代码（预装 pandas/numpy/pyarrow/openpyxl/matplotlib/seaborn，支持中文字体）。可选上传本地文件到沙箱，然后跑代码，返回 stdout/stderr/results。matplotlib 画出的图会以 PNG 落盘到 output_dir（默认 os.tmpdir()）。首次调用会触发 template build，需要 1-2 分钟。需要设置 E2B_API_KEY 环境变量。",
-  inputSchema: z.object(runPythonOnDataSchema),
-}, withOutputFormat(runPythonOnDataTool, {
-    module: 'e2b',
-    save: true,
-    fileNameFn: () => 'e2b_run_python',
-    maxChars: 50_000,
-  }));
 
 // ═══════════════════════════════════════════════════════
 // 淘宝 C 端工具 — 消费者视角的搜索、商品数据

@@ -182,7 +182,6 @@ const sessionTools = ['login', 'check_login_status'];
 // Report tool names from the CDP migration baseline (0cbc3e5).
 // Authentication names were deliberately replaced by login/check_login_status.
 const legacyTools = [
-  'run_python_on_data',
   'tb_search', 'tb_item_detail', 'tb_item_reviews', 'tb_item_qa',
   'get_wxt_overview', 'get_wxt_plans',
   'dmp_boom_list_shop_categories', 'dmp_boom_list_shop_items', 'dmp_boom_get_item_info',
@@ -348,7 +347,7 @@ const catalog = tools.map(tool => {
   const documentation = filename ? `docs/tool-contracts/${filename}` : null;
   const document = documents.get(filename);
   if (documentation && !document.names.has(name)) issues.push(`${name} is missing from ${documentation}`);
-  if (!documentation && name !== 'run_python_on_data') issues.push(`${name} has no assigned contract document`);
+  if (!documentation) issues.push(`${name} has no assigned contract document`);
   const namedExamples = document?.examples.filter(example => example.name === name) ?? [];
   const textOutput = Object.hasOwn(textOutputSchemas, name) ? textOutputSchemas[name] : undefined;
   const textOutputSchema = textOutput && !outputSchema ? z.toJSONSchema(projectOutput(textOutput)) : undefined;

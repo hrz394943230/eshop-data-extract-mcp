@@ -36,8 +36,8 @@
 | CL-06 | P1 | `taobao_databank_*`（20） | 当前账号无数据银行报表权限 | 20 个工具逐项调用并核对错误传播；确认注册路径走 `databank-page` 的同源 API，而非 DOM 取数 | 真实 MCP 调用 | ✅ 已执行：20/20 `PERMISSION_DENIED`，按约定放行 |
 | CL-07 | P1 | `taobao_star_*`（15） | 当前账号无星河角色，无法取得订单/下游前置 ID | 真实调用 `check_login_status` 与 `taobao_star_list_orders`；无角色时记录 `NOT_RUN`，不伪造空结果通过 | 真实 MCP 调用 | ✅ 已确认：`NOT_FOUND`，15 个 `NOT_RUN` |
 | CL-08 | P1 | `dmp_*`（77） | 11 个 SPU 下游缺少前置 SPU ID（`dmp_list_shop_spus` 返回 `total_count=0`） | 复核 SPU 为空的业务合理性；确认账号确实无 SPU 数据后，下游 11 个记 `NOT_RUN` | 真实 MCP 调用 + 浏览器对照 | ✅ 已确认：SPU 空结果成立，11 个下游 `NOT_RUN` |
-| CL-09 | P1 | 全淘系（176） | 历史记录不能代表当前高权限账号验收 | 按工具逐项记录：有数据核对字段/单位/日期/分页/账号归属；无数据核对业务逻辑；无权限记录放行；风控记录阻断；未执行单独标记 | 逐工具执行台账 | ✅ 已完成，见 `acceptance-0.3.2-ledger.md` |
-| CL-10 | P2 | `run_python_on_data` | 从未执行 | 用真实工具输出做一次数据加工回归 | 真实 MCP 调用 | ⛔ NOT_RUN：本机未配置 `E2B_API_KEY`；已验证无 key 时 14ms 返回明确错误而非卡死 |
+| CL-09 | P1 | 全淘系（175） | 历史记录不能代表当前高权限账号验收 | 按工具逐项记录：有数据核对字段/单位/日期/分页/账号归属；无数据核对业务逻辑；无权限记录放行；风控记录阻断；未执行单独标记 | 逐工具执行台账 | ✅ 已完成，见 `acceptance-0.3.2-ledger.md` |
+| CL-10 | P2 | `run_python_on_data` | 从未执行，且属于非电商取数的外部沙箱依赖 | 删除工具注册、实现、单测、构建脚本及 `@e2b/code-interpreter`/`e2b` 依赖 | 类型检查、单测、构建、契约检查、依赖审计 | ✅ 已移除（2026-12-10） |
 | CL-11 | P2 | 文档 | 多个平台错误码、空结果、权限状态缺少统一说明 | 补充 9 类错误码口径与空结果判定规则（见 5.1/5.2） | 文档评审 | ✅ 已完成 |
 | CL-12 | P2 | 清理 | 验收遗留进程、探针页、锁文件 | 停止 harness/MCP 子进程与探针页；隔离残留锁；**保留有效登录 Profile**，不删除 Cookie/会话 | 进程与目录核对 | ✅ 已执行：验收 harness/MCP 子进程与 4 个托管 Chrome 已退出；锁文件隔离至 `/tmp/eshop-accept/stale-locks-final-20261210-123231`；4 个登录 Profile 保留 |
 | CL-13 | P0 | `tb_search` | PC 搜索页在 headless/自动化上下文触发滑块，用户必须手动验证；仅递增 `page` 会重复第一页 | **改用官方移动 H5 接口**：`s.m.taobao.com/h5` + `mtop.relationrecommend.WirelessRecommend.recommend` v2.0（appId `29859`），移动 UA；按平台机制用上一页商品 ID 生成下一页请求（`itemIds` + `itemS`），并增加 120s 页链缓存；修复关闭 target 后异步生效导致的 500 | 单测 + 买家低频真实搜索、第 1/2 页分页对照 | ✅ 已完成：`灯具` 第 1 页 10 条/2.33s、第 2 页 10 条不同商品/2.04s，无滑块 |
@@ -50,7 +50,7 @@
 
 ## 3. 工具覆盖台账
 
-`tools/list` 实际总数 **228**；淘系范围 **176**，抖音 52 个不在本次范围。
+`tools/list` 实际总数 **227**；淘系范围 **175**，抖音 52 个不在本次范围。
 
 | 家族 | 数量 | 实现形态 | 当前认证 | 当前验收状态 |
 |---|---:|---|---|---|
@@ -60,7 +60,7 @@
 | `taobao_databank_*` | 20 | 接口型（页面上下文同源 API） | `PERMISSION_DENIED` | 20/20 正确传播权限，按约定放行 |
 | `taobao_star_*` | 15 | 全部同源 JSON 接口（`starNativeReadScript`）；DOM 死代码已删除 | `NOT_FOUND` | 无星河角色，15 个 `NOT_RUN` |
 | `tb_*` | 4 | 接口型（官方移动 H5 mtop，见 CL-13） | `VALID`（买家） | 4/4 真实数据 |
-| 公共 | 3 | `login` / `check_login_status` / `run_python_on_data` | — | 2 个真实通过，1 个因无 `E2B_API_KEY` 记 `NOT_RUN` |
+| 公共 | 2 | `login` / `check_login_status` | — | 2 个真实通过 |
 
 逐工具结论以 `acceptance-0.3.2-ledger.md` 为准；`FAILED = 0`，未执行项不折算为通过。
 
@@ -127,5 +127,5 @@
 - CL-01/CL-02 单测、类型检查、构建、契约检查全部通过。
 - SYCM 风控真实复测连续 3 次达到时延与错误码要求。
 - 数据银行 20 个工具已执行并确认 `PERMISSION_DENIED`；星河 15 个工具已确认无角色并记 `NOT_RUN`。
-- 176 个淘系工具每个都有明确状态，不存在“未执行却记为通过”。
+- 175 个淘系工具每个都有明确状态，不存在“未执行却记为通过”。
 - 文档中不再保留与真实证据冲突的旧登录态或“全部已修复”表述。

@@ -1,6 +1,6 @@
 {
   "name": "eshop-mcp",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "MCP server for e-commerce data extraction",
   "type": "module",
   "main": "dist/index.js",
@@ -57,7 +57,6 @@
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "prepack": "npm run build",
-    "build:e2b-template": "tsx scripts/build-e2b-template.ts",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
     "check:contracts": "npm run --silent build && node scripts/check-tool-contracts.mjs",
     "test:integration": "vitest run src/**/*.integration.test.ts",
@@ -73,12 +72,10 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@e2b/code-interpreter": "^2.4.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "chrome-remote-interface": "^0.34.0",
-    "e2b": "^2.19.0",
-    "yaml": "^2.9.1",
     "proper-lockfile": "^4.1.2",
+    "yaml": "^2.9.1",
     "zod": "^4.3.6"
   },
   "devDependencies": {
