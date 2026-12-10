@@ -36,36 +36,66 @@ function indicatorValues(value: unknown): Map<string, unknown> {
 
 export function projectShopCategories(value: unknown): ShopCategory1[] {
   if (!Array.isArray(value)) throw new CdpPageError('PAGE_READ_FAILED');
-  const level1 = new Map<number, ShopCategory1>();
-  const level2 = new Map<string, ShopCategory2>();
+  type Category2Draft = ShopCategory2 & { leaves: Map<number, NonNullable<ShopCategory2['children']>[number]> };
+  type Category1Draft = ShopCategory1 & { categories: Map<number, Category2Draft> };
+  const level1 = new Map<number, Category1Draft>();
+  const ensureFirst = (rawId: unknown, rawName: unknown): Category1Draft | null => {
+    const cate1Id = id(rawId);
+    const cate1Name = text(rawName);
+    if (cate1Id === null || cate1Name === null) return null;
+    let first = level1.get(cate1Id);
+    if (!first) {
+      first = { cate1Id, cate1Name, categories: new Map() };
+      level1.set(cate1Id, first);
+    }
+    return first;
+  };
+  const ensureSecond = (first: Category1Draft, rawId: unknown, rawName: unknown): Category2Draft | null => {
+    const cate2Id = id(rawId);
+    const cate2Name = text(rawName);
+    if (cate2Id === null || cate2Name === null) return null;
+    let second = first.categories.get(cate2Id);
+    if (!second) {
+      second = { cate2Id, cate2Name, leaves: new Map() };
+      first.categories.set(cate2Id, second);
+    }
+    return second;
+  };
+  const addLeaf = (second: Category2Draft, row: Record<string, unknown>) => {
+    const leafCateId = id(row.leafCateId);
+    const leafCateName = text(row.leafCateName);
+    if (leafCateId !== null && leafCateName !== null && !second.leaves.has(leafCateId)) {
+      second.leaves.set(leafCateId, { leafCateId, leafCateName });
+    }
+  };
+
   for (const entry of value) {
     const row = record(entry);
     if (!row) continue;
-    const cate1Id = id(row.cate1Id);
-    const cate1Name = text(row.cate1Name);
-    const cate2Id = id(row.cate2Id);
-    const cate2Name = text(row.cate2Name);
-    const leafCateId = id(row.leafCateId);
-    const leafCateName = text(row.leafCateName);
-    if (cate1Id === null || cate1Name === null || cate2Id === null || cate2Name === null ||
-        leafCateId === null || leafCateName === null) continue;
-    let first = level1.get(cate1Id);
-    if (!first) {
-      first = { cate1Id, cate1Name, children: [] };
-      level1.set(cate1Id, first);
-    }
-    const key = `${cate1Id}:${cate2Id}`;
-    let second = level2.get(key);
-    if (!second) {
-      second = { cate2Id, cate2Name, children: [] };
-      level2.set(key, second);
-      first.children!.push(second);
-    }
-    if (!second.children!.some(leaf => leaf.leafCateId === leafCateId)) {
-      second.children!.push({ leafCateId, leafCateName });
+    const first = ensureFirst(row.cate1Id, row.cate1Name);
+    if (!first) continue;
+    const inlineSecond = ensureSecond(first, row.cate2Id, row.cate2Name);
+    if (inlineSecond) addLeaf(inlineSecond, row);
+    for (const childValue of Array.isArray(row.children) ? row.children : []) {
+      const child = record(childValue);
+      if (!child) continue;
+      const second = ensureSecond(first, child.cate2Id, child.cate2Name) ??
+        (child.cate2Id == null ? inlineSecond : null);
+      if (!second) continue;
+      addLeaf(second, child);
+      for (const leafValue of Array.isArray(child.children) ? child.children : []) {
+        const leaf = record(leafValue);
+        if (leaf) addLeaf(second, leaf);
+      }
     }
   }
-  return [...level1.values()];
+
+  return [...level1.values()].map(({ categories, ...first }) => {
+    const children = [...categories.values()].map(({ leaves, ...second }) => leaves.size
+      ? { ...second, children: [...leaves.values()] }
+      : second);
+    return children.length ? { ...first, children } : first;
+  });
 }
 
 interface CategoryPath {

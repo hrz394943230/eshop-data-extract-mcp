@@ -24,6 +24,22 @@ it('projects the flat category response into a three-level business tree', () =>
   }]);
 });
 
+it('keeps terminal and nested category nodes without inventing empty children', () => {
+  expect(projectShopCategories([
+    { cate1Id: 32, cate1Name: '一级终止类目' },
+    { cate1Id: 61, cate1Name: '二级终止类目的父级', cate2Id: 62, cate2Name: '二级终止类目' },
+    { cate1Id: 21, cate1Name: '树形类目', children: [{
+      cate2Id: 22, cate2Name: '树形二级', children: [{ leafCateId: 23, leafCateName: '树形叶子' }],
+    }] },
+  ])).toEqual([
+    { cate1Id: 32, cate1Name: '一级终止类目' },
+    { cate1Id: 61, cate1Name: '二级终止类目的父级', children: [{ cate2Id: 62, cate2Name: '二级终止类目' }] },
+    { cate1Id: 21, cate1Name: '树形类目', children: [{
+      cate2Id: 22, cate2Name: '树形二级', children: [{ leafCateId: 23, leafCateName: '树形叶子' }],
+    }] },
+  ]);
+});
+
 it('projects shop items to contract fields and derives GMV/category/lifecycle from platform payloads', () => {
   const page = projectShopItemsPage({
     pager: { total: 242, pageSize: 20, currentPage: 1 },

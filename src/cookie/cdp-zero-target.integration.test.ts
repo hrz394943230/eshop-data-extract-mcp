@@ -15543,6 +15543,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         } finally {
           const created = (await CDP.List({ port })).filter(target => !beforeTargets.has(target.id));
           await Promise.allSettled(created.map(target => CDP.Close({ port, id: target.id })));
+          if (created.length) {
+            await expect.poll(async () => (await CDP.List({ port })).filter(target =>
+              created.some(page => page.id === target.id)), { timeout: 3000, interval: 50 }).toHaveLength(0);
+          }
         }
       };
       const beforeDirectRelated = observed.length;
