@@ -8,6 +8,7 @@ import { readDecimal, readReportCount, readSceneSummaryMetrics } from '../wxt/no
 import { daysBefore } from '../wxt/utils/time.js';
 import { readWxtReportText, wxtEntityIdSchema, wxtExpectedIdentitySchema, wxtGetAccountSchema, wxtReportDate,
   wxtReportMetricsSchema } from './wxt-reports.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 
 const limit = z.int().min(1).max(200);
 export const wxtPotentialKeywordsInput = z.strictObject({
@@ -44,6 +45,10 @@ export async function wxtPotentialKeywordsTool(args: z.infer<typeof wxtPotential
     if (startDate > endDate || endDate >= today || startDate < daysBefore(today, 90)) throw new CdpPageError('REPORT_FILTER_INVALID');
     const context = { tab_id: tabId, ...identity, scene: 'search' as const, campaign_id: campaignId, adgroup_id: adgroupId,
       start_date: startDate, end_date: endDate, limit: args.limit };
+    // Potential keywords only exist for keyword promotion campaigns.
+    if (await inferWxtCampaignScene(post, campaignId) !== 'search') {
+      return { ...context, status: 'empty', reported_rows: 0, skipped_rows: 0, truncated: false, rows: [] };
+    }
     if (!await readWxtReportOwner(post, bizCode, campaignId, adgroupId)) {
       return { ...context, status: 'not_found', reported_rows: null, skipped_rows: 0, truncated: false, rows: [] };
     }

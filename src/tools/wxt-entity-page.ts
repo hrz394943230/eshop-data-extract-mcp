@@ -11,6 +11,7 @@ import {
   readWxtEntityId, readWxtReportText, wxtEntityIdSchema, wxtExpectedIdentitySchema,
   wxtGetAccountSchema, wxtReportDate, wxtReportMetricsSchema,
 } from './wxt-reports.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 
 const scene = z.enum(ALL_SCENES);
 const mode = z.enum(['realtime', 'settled']);
@@ -79,22 +80,76 @@ export function readWxtEntityPlatformValue(value: unknown) {
 
 type WxtEntityPageArgs = z.infer<ReturnType<typeof wxtEntityPageInput>>;
 
+const MAX_ADGROUP_RESOLUTION_PAGES = 10;
+
+interface WxtReportFilterContext {
+  post: WxtReportPost;
+  start_date: string;
+  end_date: string;
+  isRt: boolean;
+}
+
+async function resolveKeywordAdgroups(
+  { post, start_date, end_date, isRt }: WxtReportFilterContext,
+  scene: SceneKey,
+  campaignId: string,
+) {
+  const adgroupIds: string[] = [];
+  const seen = new Set<string>();
+  let offset = 0;
+
+  for (let page = 0; page < MAX_ADGROUP_RESOLUTION_PAGES; page++) {
+    const { data } = await post<{ data: WxtEntityReportPage<WxtEntityReportRow> }>('adgroupPage', SCENE_CONFIG[scene].bizCode, {
+      offset, pageSize: PAGE_SIZE, campaignIdList: [campaignId], requestSource: 'campaignAdgroupHorizontal',
+      rptQuery: wxtEntityReportQuery(['campaign_detail', 'adgroup_list'], start_date, end_date, isRt),
+    });
+    const rows = data.list ?? [];
+    for (const row of rows) {
+      if (row === null) continue;
+      const rowCampaignId = readWxtEntityId(row.campaignId);
+      const rowAdgroupId = readWxtEntityId(row.adgroupId);
+      if (rowCampaignId !== campaignId || rowAdgroupId === null) throw new CdpPageError('PAGE_READ_FAILED');
+      if (seen.has(rowAdgroupId)) throw new CdpPageError('PAGE_READ_FAILED');
+      seen.add(rowAdgroupId);
+      adgroupIds.push(rowAdgroupId);
+    }
+    const canAdvance = rows.length === PAGE_SIZE && offset <= Number.MAX_SAFE_INTEGER - PAGE_SIZE;
+    if (!canAdvance || (data.count !== null && offset + PAGE_SIZE >= data.count)) return adgroupIds;
+    offset += PAGE_SIZE;
+  }
+
+  throw new CdpPageError('PAGE_READ_FAILED');
+}
+
 export async function readWxtEntityPage<Row extends WxtEntityReportRow, Fields extends Record<string, unknown>>(
   args: WxtEntityPageArgs,
   operation: WxtEntityPageOperation,
   defaultScene: SceneKey,
   readFields: (raw: Row) => Fields | null,
 ) {
-  const scene = args.scene ?? defaultScene;
-  const config = SCENE_CONFIG[scene];
+  let scene = args.scene ?? defaultScene;
   const campaign_id = args.campaign_id.replace(/^0+/, '');
   const adgroup_id = args.adgroup_id?.replace(/^0+/, '') ?? null;
-  const { result, keywordScoreLookup } = await readWxtPagedReport(args, {
-    operation, bizCode: config.bizCode,
-    filters: {
-      campaignIdList: [campaign_id],
-      ...(adgroup_id !== null && { adgroupIdList: [adgroup_id] }),
-      ...(operation === 'adgroupPage' && { requestSource: 'campaignAdgroupHorizontal' }),
+  const { result, keywordScoreLookup, scene: resolvedScene } = await readWxtPagedReport(args, {
+    operation,
+    async bizCode(post) {
+      if (args.scene === undefined) scene = await inferWxtCampaignScene(post, campaign_id);
+      return { bizCode: SCENE_CONFIG[scene].bizCode, scene };
+    },
+    // Keyword ads do not exist under non-search scenes; an empty page is the
+    // platform's business result, not a read failure.
+    skipWhen: context => operation === 'keywordPage' && context.scene !== 'search',
+    async filters(context) {
+      const adgroupIds = adgroup_id !== null ? [adgroup_id]
+        : operation === 'keywordPage' && context.scene === 'search'
+          ? await resolveKeywordAdgroups(context, context.scene, campaign_id)
+          : null;
+      if (operation === 'keywordPage' && context.scene === 'search' && !adgroupIds?.length) return null;
+      return {
+        campaignIdList: [campaign_id],
+        ...(adgroupIds?.length && { adgroupIdList: adgroupIds }),
+        ...(operation === 'adgroupPage' && { requestSource: 'campaignAdgroupHorizontal' }),
+      };
     },
     sourceList: [adgroup_id === null ? 'campaign_detail' : 'adgroup_detail', reportSources[operation]],
   }, (raw: Row) => {
@@ -104,13 +159,17 @@ export async function readWxtEntityPage<Row extends WxtEntityReportRow, Fields e
     const fields = readFields(raw);
     return fields && { ...fields, campaign_id: campaignId, adgroup_id: adgroupId };
   });
+  scene = resolvedScene ?? scene;
+  const config = SCENE_CONFIG[scene];
   return { result: { ...result, scene, scene_name: config.name, campaign_id, adgroup_id }, keywordScoreLookup };
 }
 
 interface WxtPagedReportRequest {
   operation: WxtPagedReportOperation;
-  bizCode: string;
-  filters: Record<string, unknown> | ((post: WxtReportPost) => Promise<Record<string, unknown> | null>);
+  bizCode: string | ((post: WxtReportPost) => Promise<{ bizCode: string; scene?: SceneKey }>);
+  skipWhen?: (context: { bizCode: string; scene?: SceneKey }) => boolean;
+  filters: Record<string, unknown> |
+    ((context: WxtReportFilterContext & { bizCode: string; scene?: SceneKey }) => Promise<Record<string, unknown> | null>);
   sourceList: string[];
 }
 
@@ -124,7 +183,7 @@ export function wxtEntityReportQuery(sourceList: string[], startTime: string, en
 
 export async function readWxtPagedReport<Row extends WxtReportMetricRow, Fields extends Record<string, unknown>>(
   args: WxtPagedReportArgs,
-  { operation, bizCode, filters, sourceList }: WxtPagedReportRequest,
+  { operation, bizCode, skipWhen, filters, sourceList }: WxtPagedReportRequest,
   readFields: (raw: Row) => Fields | null,
 ) {
   const offset = args.offset ?? 0;
@@ -142,8 +201,11 @@ export async function readWxtPagedReport<Row extends WxtReportMetricRow, Fields 
     const mode = isRt ? 'realtime' : 'settled';
     if (args.expected_mode !== undefined && args.expected_mode !== mode) throw new CdpPageError('REPORT_FILTER_INVALID');
 
-    const requestFilters = typeof filters === 'function' ? await filters(post) : filters;
-    const data: WxtEntityReportPage<Row> = requestFilters === null ? { list: [], count: 0 } : (await post<{ data: WxtEntityReportPage<Row> }>(operation, bizCode, {
+    const resolved = typeof bizCode === 'function' ? await bizCode(post) : { bizCode };
+    const skipped = skipWhen?.(resolved) === true;
+    const requestFilters = skipped ? null : typeof filters === 'function'
+      ? await filters({ ...resolved, post, start_date, end_date, isRt }) : filters;
+    const data: WxtEntityReportPage<Row> = requestFilters === null ? { list: [], count: 0 } : (await post<{ data: WxtEntityReportPage<Row> }>(operation, resolved.bizCode, {
       offset, pageSize: PAGE_SIZE, ...requestFilters,
       rptQuery: wxtEntityReportQuery(sourceList, start_date, end_date, isRt),
     })).data;
@@ -165,6 +227,6 @@ export async function readWxtPagedReport<Row extends WxtReportMetricRow, Fields 
       status: rows.length ? 'results' as const : reported_rows === 0 || data.count === 0 ? 'empty' as const : 'unavailable' as const,
       reported_rows, skipped_rows: (reported_rows ?? 0) - rows.length, rows,
     };
-    return { result, keywordScoreLookup: data.keywordScoreLookup, requestFilters };
+    return { result, keywordScoreLookup: data.keywordScoreLookup, requestFilters, scene: resolved.scene };
   });
 }

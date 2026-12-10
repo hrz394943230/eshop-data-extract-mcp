@@ -9,6 +9,7 @@ import {
   wxtEntityPlatformCode, wxtEntityReportRowFields,
 } from './wxt-entity-page.js';
 import { readWxtEntityId, readWxtReportText, wxtEntityIdSchema, wxtExpectedIdentitySchema, wxtGetAccountSchema } from './wxt-reports.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 
 const scene = z.enum(ALL_SCENES);
 export const wxtAdgroupDetailInput = z.strictObject({
@@ -39,14 +40,15 @@ function readOcpcEnabled(value: AdgroupDetail['ocpcEnabled']) {
 }
 
 export async function wxtAdgroupDetailTool(args: z.infer<typeof wxtAdgroupDetailInput>): Promise<z.infer<typeof wxtAdgroupDetailOutput>> {
-  const scene = args.scene ?? 'onesite';
-  const { bizCode, name: sceneName } = SCENE_CONFIG[scene];
+  let scene = args.scene;
   const campaignId = args.campaign_id.replace(/^0+/, '');
   const adgroupId = args.adgroup_id.replace(/^0+/, '');
   return withWxtReportSession(args.tab_id, async ({ tabId, accountId, memberId, post }) => {
     const identity = { account_id: accountId, member_id: memberId ?? null };
     if (args.expected_identity && (args.expected_identity.account_id !== identity.account_id ||
         args.expected_identity.member_id !== identity.member_id)) throw new CdpPageError('IDENTITY_MISMATCH');
+    scene ??= await inferWxtCampaignScene(post, campaignId);
+    const { bizCode, name: sceneName } = SCENE_CONFIG[scene];
     const context = { tab_id: tabId, ...identity, scene, scene_name: sceneName, campaign_id: campaignId, adgroup_id: adgroupId };
     const { data } = await post<{ data: AdgroupDetail | null }>('adgroupDetail', bizCode, { campaignId, adgroupId });
     if (data === null) return { ...context, status: 'not_found', adgroup: null };

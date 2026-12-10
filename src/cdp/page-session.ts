@@ -557,6 +557,25 @@ async function navigate(tab: ConnectedTab, url: URL, confirmDestination: (url: s
   }
 }
 
+async function navigateUnlessTargetClosed(
+  browser: CDP.Client, tab: ConnectedTab, targetId: string, targetClosed: AbortSignal, url: URL,
+  confirmDestination: (url: string) => void,
+): Promise<void> {
+  const closed = new Promise<never>((_, reject) => {
+    const fail = () => reject(new CdpPageError('PAGE_CHANGED'));
+    if (targetClosed.aborted) fail();
+    else targetClosed.addEventListener('abort', fail, { once: true });
+  });
+  try {
+    await Promise.race([navigate(tab, url, confirmDestination), closed]);
+  } catch (error) {
+    const stillExists = !targetClosed.aborted && await browser.Target.getTargets()
+      .then(({ targetInfos }) => targetInfos.some(target => target.targetId === targetId), () => false);
+    if (!stillExists) throw new CdpPageError('PAGE_CHANGED');
+    throw error;
+  }
+}
+
 // Keep a platform challenge in its original document so the user can complete it.
 // Target IDs stay private and are revalidated against the connected browser on reuse.
 const pendingWorkPages = new Map<string, string>();
@@ -601,9 +620,15 @@ async function withExclusiveWorkPage<T>(
     target.targetId === pendingId && isOwnedBrowserTarget(target)) : undefined;
   const targetId = pendingTarget?.targetId ?? await createOwnedPageTarget(browser, { url: 'about:blank', browserContextId, background: true });
   let tab: ConnectedTab | undefined;
+  const targetClosed = new AbortController();
+  let unsubscribeTargetDestroyed: (() => void) | undefined;
   let preserve = false;
   let failed = false;
   try {
+    await browser.Target.setDiscoverTargets({ discover: true });
+    unsubscribeTargetDestroyed = browser.Target.targetDestroyed(({ targetId: destroyedId }) => {
+      if (destroyedId === targetId) targetClosed.abort();
+    });
     tab = await attachTab(targetId);
     const { targetInfo } = await withTimeout(browser.Target.getTargetInfo({ targetId }), tab.disconnection);
     if (browserContextId !== undefined && targetInfo.browserContextId !== browserContextId) throw new CdpPageError('IDENTITY_MISMATCH');
@@ -611,8 +636,10 @@ async function withExclusiveWorkPage<T>(
       // Do not reload a pending challenge or discard the result of a manual step.
       assertSupported(definition, pendingTarget.url);
       const pendingUrl = parseUrl(pendingTarget.url);
-      if (!pendingUrl || !matchesWorkUrl?.(pendingUrl)) await navigate(tab, url, confirmDestination);
-    } else await navigate(tab, url, confirmDestination);
+      if (!pendingUrl || !matchesWorkUrl?.(pendingUrl)) {
+        await navigateUnlessTargetClosed(browser, tab, targetId, targetClosed.signal, url, confirmDestination);
+      }
+    } else await navigateUnlessTargetClosed(browser, tab, targetId, targetClosed.signal, url, confirmDestination);
     const { frameTree } = await withTimeout(tab.client.Page.getFrameTree(), tab.disconnection);
     const observed = frameUrl(frameTree.frame);
     confirmDestination(observed);
@@ -625,6 +652,7 @@ async function withExclusiveWorkPage<T>(
     }
     throw tab?.disconnection.aborted ? new CdpPageError('PAGE_CHANGED') : error;
   } finally {
+    unsubscribeTargetDestroyed?.();
     await tab?.client.close().catch(() => {});
     try {
       if (!preserve) await closeOwnedPageTarget(browser, targetId);

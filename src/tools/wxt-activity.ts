@@ -4,6 +4,7 @@ import { withWxtReportSession } from '../wxt/api/cdp-session.js';
 import { OPERATION_LOG_PAGE_SIZE } from '../wxt/api/client.js';
 import { ALL_SCENES, SCENE_CONFIG } from '../wxt/config.js';
 import { daysBefore } from '../wxt/utils/time.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 import {
   readWxtEntityId, readWxtReportText, wxtEntityIdSchema, wxtExpectedIdentitySchema, wxtGetAccountSchema, wxtReportDate,
 } from './wxt-reports.js';
@@ -79,13 +80,15 @@ interface RawLog {
 }
 
 export async function wxtOperationLogsTool(args: z.infer<typeof wxtOperationLogsInput>) {
-  const scene = args.scene ?? 'onesite';
-  const config = SCENE_CONFIG[scene];
+  let scene = args.scene;
   const offset = args.offset ?? 0;
   const page_size = OPERATION_LOG_PAGE_SIZE;
   const filters = { campaign_id: args.campaign_id ?? null, adgroup_id: args.adgroup_id ?? null, keyword_id: args.keyword_id ?? null };
 
   return withWxtReportSession(args.tab_id, async ({ tabId, accountId, memberId, post, readLocalDay }) => {
+    if (scene === undefined && args.campaign_id) scene = await inferWxtCampaignScene(post, args.campaign_id);
+    scene ??= 'onesite';
+    const config = SCENE_CONFIG[scene];
     const today = await readLocalDay();
     const start_date = args.startDate ?? args.endDate ?? today;
     const end_date = args.endDate ?? start_date;
@@ -119,12 +122,12 @@ interface RawCrowdBinding {
 }
 
 export async function wxtCrowdBindingsTool(args: z.infer<typeof wxtCrowdBindingsInput>) {
-  const scene = args.scene ?? 'display';
-  const config = SCENE_CONFIG[scene];
   const campaign_id = args.campaign_id;
   const adgroup_id = args.adgroup_id ?? null;
   const binding_level = adgroup_id === null ? 'campaign' as const : 'adgroup' as const;
   return withWxtReportSession(args.tab_id, async ({ tabId, accountId, memberId, post }) => {
+    const scene = args.scene ?? await inferWxtCampaignScene(post, campaign_id);
+    const config = SCENE_CONFIG[scene];
     const { data } = await post<{ data: { list?: Array<RawCrowdBinding | null> | null } }>('crowdBindings', config.bizCode, {
       crowdBindQueryList: [{ campaignId: campaign_id, ...(adgroup_id !== null && { adgroupId: adgroup_id }) }],
     });

@@ -32,41 +32,32 @@ export interface ShopCategory1 {
 export interface ShopItem {
   id: number;
   name: string;
-  pictUrl?: string;
+  pictUrl: string | null;
+  detailUrl: string | null;
   // 类目
-  cateId?: number;
-  cateName?: string;
-  cateLevel1Id?: number;
-  cateLevel2Id?: number;
-  leafCateId?: number;
+  cateId: number | null;
+  cateName: string | null;
+  cateLevel1Id: number | null;
+  cateLevel1Name: string | null;
+  cateLevel2Id: number | null;
+  cateLevel2Name: string | null;
+  leafCateId: number | null;
+  leafCateName: string | null;
   // 价格
-  price?: number;
-  reservePrice?: number;
+  price: number | null;
+  reservePrice: number | null;
   // 核心指标
-  gmv30d?: number;
-  paidIpv30d?: number;
-  amt30day?: number;
-  charge?: number;
+  gmv30d: number | null;
+  paidIpv30d: number | null;
+  charge: number | null;
   // 生命周期
-  onlineDays?: number;
-  curStageDays?: number;
-  curStage?: string;
-  curStatge?: number;
-  lifeStage?: string;
-  lifeStageCode?: number;
+  onlineDays: number | null;
+  curStageDays: number | null;
+  curStage: string | null;
+  lifeStageCode: number | null;
   // 排名
-  isNew?: number;
-  potenLevel?: number;
-  itemLevel?: number;
-  amtRank?: number;
-  rankPercent?: number;
-  // 其他
-  uv30d?: number;
-  cartNum30d?: number;
-  collectNum30d?: number;
-  payBuyerCnt30d?: number;
-  payByrCntIndex?: number;
-  onlineDaysBucket?: string;
+  amtRank: number | null;
+  rankPercent: number | null;
 }
 
 export interface ShopItemsPage {

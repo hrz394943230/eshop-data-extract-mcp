@@ -4,6 +4,7 @@ import { withWxtReportSession } from '../wxt/api/cdp-session.js';
 import type { CampaignDetail } from '../wxt/api/types.js';
 import { ALL_SCENES, SCENE_CONFIG } from '../wxt/config.js';
 import { readDecimal } from '../wxt/normalize/overview-scene.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 import { readWxtEntityId, readWxtReportText, wxtEntityIdSchema, wxtExpectedIdentitySchema, wxtGetAccountSchema } from './wxt-reports.js';
 
 const scene = z.enum(ALL_SCENES);
@@ -38,13 +39,14 @@ function readCode(value: string | number | undefined) {
 }
 
 export async function wxtGetCampaignDetailTool(args: z.infer<typeof wxtCampaignDetailInput>): Promise<z.infer<typeof wxtCampaignDetailOutput>> {
-  const scene = args.scene ?? 'onesite';
-  const { bizCode, name: sceneName } = SCENE_CONFIG[scene];
+  let scene = args.scene;
   const campaignId = args.campaign_id.replace(/^0+/, '');
   return withWxtReportSession(args.tab_id, async ({ tabId, accountId, memberId, post }) => {
     const identity = { account_id: accountId, member_id: memberId ?? null };
     if (args.expected_identity && (args.expected_identity.account_id !== identity.account_id ||
         args.expected_identity.member_id !== identity.member_id)) throw new CdpPageError('IDENTITY_MISMATCH');
+    scene ??= await inferWxtCampaignScene(post, campaignId);
+    const { bizCode, name: sceneName } = SCENE_CONFIG[scene];
     const context = { tab_id: tabId, ...identity, scene, scene_name: sceneName, campaign_id: campaignId };
     const { data } = await post<{ data: CampaignDetail | null }>('campaignDetail', bizCode, { campaignId });
     if (data === null) return { ...context, status: 'not_found', campaign: null };

@@ -14,6 +14,7 @@ import {
 } from '../config.js';
 import { cdpDmpGet, cdpDmpPost } from './cdp-proxy.js';
 import { fetchDmpPage } from './cdp-session.js';
+import { projectShopCategories, projectShopItemsPage } from './shop-projection.js';
 import { CdpPageError } from '../../cdp/page-errors.js';
 import { assertDmpReportScopeId, readDmpReportDate, readSpuReportId } from './report-values.js';
 import type {
@@ -218,9 +219,11 @@ export function getLeafCategoryChannelAnalysis(scope: {
   });
 }
 
+export function listShopCategories(): Promise<ShopCategory1[]>;
+export function listShopCategories<T>(projectData: (data: unknown) => T): Promise<T>;
 export function listShopCategories<T = ShopCategory1[]>(projectData?: (data: unknown) => T): Promise<T> {
   return fetchDmpPage({ base: DMP_GW_BASE, path: '/api/dmp/shop/std/cate', method: 'GET',
-    params: { cateModel: 2, filterModel: 0 }, projectData });
+    params: { cateModel: 2, filterModel: 0 }, projectData: projectData ?? (data => projectShopCategories(data) as T) });
 }
 
 export async function listShopItems(opts: {
@@ -258,7 +261,10 @@ export async function listShopItems(opts: {
   if (opts.lifeStageCodes) params.lifeStageCodes = opts.lifeStageCodes;
   if (opts.sort) params.sort = opts.sort;
   if (opts.order) params.order = opts.order;
-  return apiGet<ShopItemsPage>(DMP_GW_BASE, '/api/goods/shop/item/list', params);
+  const page = opts.page ?? 1;
+  const raw = await apiGet<unknown>(DMP_GW_BASE, '/api/goods/shop/item/list', params);
+  const categories = await listShopCategories();
+  return projectShopItemsPage(raw, page, categories);
 }
 
 // ─── 商品 API ───

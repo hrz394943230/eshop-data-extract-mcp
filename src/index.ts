@@ -412,7 +412,7 @@ server.registerTool("run_python_on_data", {
 
 
 server.registerTool("tb_search", {
-  description: `淘宝关键词搜索商品列表（消费者视角），返回商品ID/标题/价格/销量/店铺/发货地等，支持排序和价格筛选。每次返回单页约44条，由 LLM 决定是否翻页。${taobaoCdpNote}`.trim(),
+  description: `淘宝关键词搜索商品列表（消费者视角），返回商品ID/标题/展示价/销量文案/店铺/发货地等，支持排序和价格筛选。销量为平台展示的付款人数文案，不保证是月销量；淘宝C店可能不返回店名。每次返回一页约10条，由 LLM 决定是否翻页。${taobaoCdpNote}`.trim(),
   inputSchema: z.object(tbSearchSchema),
 }, withOutputFormat(tbSearchTool, {
     module: 'taobao',

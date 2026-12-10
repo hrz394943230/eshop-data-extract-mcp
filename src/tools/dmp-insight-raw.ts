@@ -472,7 +472,7 @@ export async function dmpInsightTrafficSeriesTool({ item_id }: { item_id: string
 }
 
 const trafficMetric = z.strictObject({
-  key: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/i),
+  key: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
   name: z.string().min(1),
   display_format: z.enum(['number', 'decimal', 'rate']).nullable(),
 });
@@ -499,6 +499,18 @@ function trafficDisplayFormat(value: unknown): z.infer<typeof trafficMetric>['di
   }
 }
 
+export function normalizeTrafficMetricKey(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toLowerCase();
+  if (!normalized) return null;
+  const withPrefix = /^[a-z]/.test(normalized) ? normalized : `m_${normalized}`;
+  return withPrefix.slice(0, 64).replace(/_+$/g, '') || null;
+}
+
 function readTrafficMetrics(report: unknown) {
   if (report === null) return { metrics: [], skipped_metrics: 0 };
   if (!Array.isArray(report)) throw new CdpPageError('PAGE_READ_FAILED');
@@ -506,9 +518,10 @@ function readTrafficMetrics(report: unknown) {
   for (const entry of report) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const name = readReportLabel(entry.name);
-    const key = trafficMetric.shape.key.safeParse(entry.key);
-    if (!name || !key.success || key.data === 'date') continue;
-    byKey.set(key.data, byKey.has(key.data) ? null : { key: key.data, name, display_format: trafficDisplayFormat(entry.valueType) });
+    const key = normalizeTrafficMetricKey(entry.key);
+    const parsed = trafficMetric.shape.key.safeParse(key);
+    if (!name || !parsed.success || parsed.data === 'date') continue;
+    byKey.set(parsed.data, byKey.has(parsed.data) ? null : { key: parsed.data, name, display_format: trafficDisplayFormat(entry.valueType) });
   }
   const metrics = [...byKey.values()].filter(metric => metric !== null);
   return { metrics, skipped_metrics: report.length - metrics.length };
@@ -528,8 +541,10 @@ function readTrafficTrend(report: unknown, metrics: z.infer<typeof trafficMetric
     const rawDate = typeof row.date === 'number' && Number.isSafeInteger(row.date) ? String(row.date) : row.date;
     const parsed = reportDayLabel.safeParse(readReportLabel(rawDate));
     if (!parsed.success) return null;
-    const values = Object.fromEntries(Object.entries(row).filter(([key]) => metricKeys.has(key))
-      .map(([key, value]) => [key, readDmpReportValue(value)]));
+    const values = Object.fromEntries(Object.entries(row).flatMap(([key, value]) => {
+      const normalized = normalizeTrafficMetricKey(key);
+      return normalized && metricKeys.has(normalized) ? [[normalized, readDmpReportValue(value)]] : [];
+    }));
     return { date: parsed.data, values };
   });
   const hasValues = trend.rows.some(point => Object.values(point.values).some(value => value !== null));
@@ -649,8 +664,25 @@ export const dmpInsightAudienceReportSchema = {
 const audienceSelection = z.object({ id: optionalValue, name: optionalLabel });
 const detailAudienceReport = z.object({
   list: z.array(audienceSelection).nullish(),
-  selectTagOptionSet: z.object({ selectTagOptionSet: z.array(audienceSelection).nullish() }).nullish(),
+  selectTagOptionSet: z.unknown().nullish(),
 }).nullable();
+// The live detail-view crowd is a nested selection tree whose leaves carry
+// tag ids, option group ids and display names. Keep those business fields but
+// drop unbounded or credential-like keys instead of collapsing nodes to {}.
+function boundedAudienceNode(value: unknown, depth = 0): unknown {
+  if (depth > 8) return null;
+  if (Array.isArray(value)) return value.slice(0, 200).map(item => boundedAudienceNode(item, depth + 1));
+  if (typeof value === 'string') return value.slice(0, 512);
+  if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value !== 'object') return null;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value).slice(0, 40)) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key) ||
+        /cookie|token|auth|csrf|credential|password|secret/i.test(key)) continue;
+    out[key] = boundedAudienceNode(item, depth + 1);
+  }
+  return out;
+}
 const crowdFeatureReport = listReport(z.object({
   crowdName: z.string(), ...optionalMetrics(['ctr', 'cvr', 'coverage', 'coverageRate', 'portion'] as const),
 }));
@@ -669,11 +701,22 @@ export async function dmpInsightAudienceReportTool(params: {
   const date = readDmpReportDate(result.date && typeof result.date === 'object' && 'latestDate' in result.date
     ? result.date.latestDate : result.date);
   const report = params.view === 'detail_view'
-    ? readReport(detailAudienceReport, result.report) : readListReport(crowdFeatureReport, result.report);
+    ? projectDetailAudienceReport(readReport(detailAudienceReport, result.report)) : readListReport(crowdFeatureReport, result.report);
   return {
     ...identity, item_id: params.item_id, view: params.view, period: result.period,
     date: date && { latestDate: date.date }, report,
   };
+}
+
+function projectDetailAudienceReport(report: { list?: Array<{ id?: unknown; name?: unknown }> | null;
+  selectTagOptionSet?: unknown } | null) {
+  if (!report) return null;
+  const projected: { list?: Array<{ id?: unknown; name?: unknown }>; selectTagOptionSet?: unknown } = {};
+  if (report.list) projected.list = report.list;
+  if (report.selectTagOptionSet !== undefined && report.selectTagOptionSet !== null) {
+    projected.selectTagOptionSet = boundedAudienceNode(report.selectTagOptionSet);
+  }
+  return projected;
 }
 
 export const dmpInsightRelatedAudienceInput = { item_id: positiveItemId };

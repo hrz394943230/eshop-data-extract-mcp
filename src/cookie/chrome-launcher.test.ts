@@ -34,4 +34,14 @@ describe('launchChrome', () => {
     );
     expect(unref).toHaveBeenCalledOnce();
   });
+
+  it('交互式登录创建可见窗口', () => {
+    launchChrome(0, '/tmp/eshop-interactive', 'interactive');
+
+    expect(spawn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.not.arrayContaining(['--no-startup-window', '--headless', '--enable-automation']),
+      { detached: true, stdio: 'ignore' },
+    );
+  });
 });

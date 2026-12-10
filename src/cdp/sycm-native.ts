@@ -250,6 +250,10 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
     if (observed.state !== 'ok' || window.metaCacheData?.legalityToken !== token) return { failure: 'AUTH_UNVERIFIED' };
     return observed.accountId !== requestedAccount || observed.storeId !== requestedStore ? { failure: 'IDENTITY_MISMATCH' } : null;
   }
+  async function boundedPageFailure(timeoutMs = 1_500) {
+    const check = currentPageFailure().catch(() => null);
+    return await Promise.race([check, new Promise(resolve => setTimeout(() => resolve(null), timeoutMs))]);
+  }
   function matchesStore(data) {
     return ['shopId', 'storeId'].every(key => !Object.hasOwn(data, key) || data[key] === requestedStore);
   }
@@ -265,7 +269,8 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
     const candidates = [body, body?.content, body?.data, body?.content?.data];
     const checks = candidates.flatMap(item => [item?.code, item?.msg, item?.message, item?.errorCode, item?.errorMsg,
       item?.errorMessage, item?.msg?.globalMessage?.text]);
-    if (checks.some(riskControlValue) || candidates.some(item => riskControlValue(item?.url)) ||
+    if (candidates.some(item => item?.rgv587_flag != null) ||
+        checks.some(riskControlValue) || candidates.some(item => riskControlValue(item?.url)) ||
         candidates.some(item => Array.isArray(item?.ret) ? item.ret.some(riskControlValue) : riskControlValue(item?.ret))) {
       return 'PLATFORM_RISK_CONTROL';
     }
@@ -280,43 +285,70 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
     return null;
   }
   async function read(path, params, { allowArray = false, allowNull = false, expectedItem = null, checkPaging = false } = {}) {
-    const changed = await currentPageFailure();
+    const changed = await boundedPageFailure();
     if (changed) return changed;
     const url = new URL(path, location.origin);
     url.search = new URLSearchParams({ ...params, token });
     const riskAbort = new AbortController();
     const verificationAbort = new AbortController();
+    let noticed = null;
+    let resolveNotice;
+    const notice = new Promise(resolve => { resolveNotice = resolve; });
     function checkNotices() {
-      if (!riskAbort.signal.aborted && hasRiskControl()) riskAbort.abort('PLATFORM_RISK_CONTROL');
-      else if (!verificationAbort.signal.aborted && hasVerification()) verificationAbort.abort('PLATFORM_VERIFICATION');
+      if (noticed) return noticed;
+      if (hasRiskControl()) {
+        noticed = { failure: 'PLATFORM_RISK_CONTROL' };
+        riskAbort.abort('PLATFORM_RISK_CONTROL');
+      } else if (hasVerification()) {
+        noticed = { failure: 'PLATFORM_VERIFICATION' };
+        verificationAbort.abort('PLATFORM_VERIFICATION');
+      }
+      if (noticed) resolveNotice(noticed);
+      return noticed;
     }
     checkNotices();
     const observer = typeof MutationObserver === 'function' && document.documentElement
       ? new MutationObserver(checkNotices) : undefined;
     observer?.observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+    // A punish frame can be inserted without the hanging fetch ever rejecting.
+    // Poll as a safety net and let the notice win the race below.
+    const poll = typeof setInterval === 'function' ? setInterval(checkNotices, 100) : undefined;
     const signal = combinedSignal([riskAbort.signal, verificationAbort.signal]);
+    async function pageFailureNow(timeoutMs = 1_500) {
+      return await Promise.race([boundedPageFailure(timeoutMs), notice]);
+    }
     try {
-      const response = await fetch(url, { credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
-        headers: { 'x-requested-with': 'XMLHttpRequest' } });
-      if (response.type === 'opaqueredirect') return (await currentPageFailure()) ?? { failure: 'AUTH_UNVERIFIED' };
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
-      const chunks = [];
-      let size = 0;
-      if (reader) {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > 1_000_000) {
-            void reader.cancel().catch(() => {});
-            return (await currentPageFailure()) ?? { failure: 'PAGE_RESULT_TOO_LARGE' };
+      const request = (async () => {
+        const response = await fetch(url, { credentials: 'same-origin', redirect: 'manual', cache: 'no-store', signal,
+          headers: { 'x-requested-with': 'XMLHttpRequest' } });
+        if (response.type === 'opaqueredirect') return { opaque: true };
+        const reader = response.body?.getReader();
+        const decoder = new TextDecoder();
+        const chunks = [];
+        let size = 0;
+        if (reader) {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > 1_000_000) {
+              void reader.cancel().catch(() => {});
+              return { tooLarge: true };
+            }
+            chunks.push(decoder.decode(value, { stream: true }));
           }
-          chunks.push(decoder.decode(value, { stream: true }));
         }
-      }
-      chunks.push(decoder.decode());
-      const text = chunks.join('');
+        chunks.push(decoder.decode());
+        return { response, text: chunks.join('') };
+      })();
+      // The request may remain pending after a platform deny. Its later
+      // rejection is irrelevant once a notice or timeout has won the race.
+      request.catch(() => {});
+      const outcome = await Promise.race([request, notice]);
+      if (outcome.failure) return outcome;
+      if (outcome.opaque) return (await pageFailureNow()) ?? { failure: 'AUTH_UNVERIFIED' };
+      if (outcome.tooLarge) return (await pageFailureNow()) ?? { failure: 'PAGE_RESULT_TOO_LARGE' };
+      const { response, text } = outcome;
       let body;
       try {
         body = JSON.parse(text, (key, value, context) =>
@@ -336,8 +368,8 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
         body = { msg: plain };
       }
       const failure = classifyBody(body);
-      if (failure === 'PLATFORM_VERIFICATION') return { failure };
-      const drift = await currentPageFailure();
+      if (failure === 'PLATFORM_VERIFICATION' || failure === 'PLATFORM_RISK_CONTROL') return { failure };
+      const drift = await pageFailureNow();
       if (drift) return drift;
       if (failure === 'AUTH_EXPIRED' || response.status === 401) return { failure: 'AUTH_EXPIRED' };
       const envelope = hasObject(body?.content) ? body.content : body;
@@ -361,10 +393,14 @@ export const sycmNativeFunctions = (accountId: string, storeId: string) => Strin
           (!hasObject(data) && !(allowArray && Array.isArray(data)) && !(allowNull && data === null))) return { failure: 'PAGE_READ_FAILED' };
       return { data };
     } catch {
+      if (noticed) return noticed;
       if (riskAbort.signal.aborted) return { failure: 'PLATFORM_RISK_CONTROL' };
       if (verificationAbort.signal.aborted) return { failure: 'PLATFORM_VERIFICATION' };
-      return (await currentPageFailure()) ?? { failure: 'PAGE_READ_FAILED' };
-    } finally { observer?.disconnect(); }
+      return (await pageFailureNow()) ?? { failure: 'PAGE_READ_FAILED' };
+    } finally {
+      if (poll) clearInterval(poll);
+      observer?.disconnect();
+    }
   }
 
   function decimalParts(value) {
@@ -424,7 +460,7 @@ const sycmReadinessExpression = (accountId: string, storeId: string) => String.r
   const latest = dateLabel(dateView.updateDay);
   if (!latest || latest.includes(token)) return { failure: 'PAGE_READ_FAILED' };
   const tokenFingerprint = await fingerprint();
-  return (await currentPageFailure()) ?? { latest, tokenFingerprint };
+  return (await boundedPageFailure()) ?? { latest, tokenFingerprint };
 })()`;
 
 const sycmDailyExpression = (end: string, tokenFingerprint: string, accountId: string, storeId: string) => String.raw`(async () => {

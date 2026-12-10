@@ -131,3 +131,60 @@ it('classifies an explicit deny payload as risk control rather than a solvable c
     return read('/portal/live/new/index/overview/v3.json', {}); })()`, context))
     .toEqual({ failure: 'PLATFORM_RISK_CONTROL' });
 });
+
+it('classifies the rgv587 deny envelope before reading report data', async () => {
+  const stateValue = state();
+  Object.assign(stateValue.window.metaCacheData, { legalityToken: 'fixture-native-token' });
+  const encoder = new TextEncoder();
+  let sent = false;
+  const payload = JSON.stringify({ rgv587_flag: 'sm',
+    url: 'https://bixi.alicdn.com/punish/template.html?action=deny&origin=trend.json' });
+  const body = { getReader: () => ({ read: async () => sent ? { done: true } : (sent = true, { done: false,
+    value: encoder.encode(payload) }) }) };
+  const context = { ...stateValue, location: new URL('https://sycm.taobao.com/portal/home.htm'), URL, URLSearchParams,
+    AbortSignal, AbortController, TextDecoder, TextEncoder,
+    fetch: vi.fn(async () => ({ type: 'basic', status: 200, ok: true, body })),
+    document: { querySelectorAll: () => [] }, getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
+    setTimeout, clearTimeout, setInterval, clearInterval };
+  expect(await runInNewContext(`(async () => { ${sycmNativeFunctions('seller', '9007199254740993')}
+    return read('/portal/live/new/index/overview/v3.json', {}); })()`, context))
+    .toEqual({ failure: 'PLATFORM_RISK_CONTROL' });
+});
+
+it('returns risk control immediately when a deny frame appears during a hanging request', async () => {
+  const stateValue = state();
+  Object.assign(stateValue.window.metaCacheData, { legalityToken: 'fixture-native-token' });
+  let denied = false;
+  const frame = { tagName: 'IFRAME', getAttribute: () => 'https://bixi.alicdn.com/punish?action=deny',
+    getClientRects: () => [{ width: 100, height: 100 }], closest: () => null, parentElement: null };
+  const context = { ...stateValue, location: new URL('https://sycm.taobao.com/portal/home.htm'), URL, URLSearchParams,
+    AbortSignal, AbortController, TextDecoder, TextEncoder,
+    fetch: vi.fn(() => new Promise(() => {})),
+    document: { querySelectorAll: (selector: string) => denied && selector.includes('action=deny') ? [frame] : [] },
+    getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }),
+    setTimeout, clearTimeout, setInterval, clearInterval };
+  const pending = runInNewContext(`(async () => { ${sycmNativeFunctions('seller', '9007199254740993')}
+    return read('/portal/live/new/index/overview/v3.json', {}); })()`, context);
+  setTimeout(() => { denied = true; }, 150);
+  expect(await Promise.race([pending, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 2_000))]))
+    .toEqual({ failure: 'PLATFORM_RISK_CONTROL' });
+  expect(context.fetch).toHaveBeenCalledTimes(1);
+});
+
+it('does not hang when the identity accessor never settles before a request', async () => {
+  const stateValue = state();
+  Object.assign(stateValue.window.metaCacheData, { legalityToken: 'fixture-native-token' });
+  vi.spyOn(stateValue.window.globalSycm.Appoint, 'get').mockReturnValue(new Promise(() => {}));
+  const payload = JSON.stringify({ content: { code: 0, data: { ok: true } } });
+  const context = { ...stateValue, location: new URL('https://sycm.taobao.com/portal/home.htm'), URL, URLSearchParams,
+    AbortSignal, AbortController, TextDecoder, TextEncoder, setTimeout, clearTimeout, setInterval, clearInterval,
+    fetch: vi.fn(async () => ({ type: 'basic', status: 200, ok: true,
+      body: { getReader: () => { let sent = false; return { read: async () => sent ? { done: true } : (sent = true,
+        { done: false, value: new TextEncoder().encode(payload) }) }; } } })),
+    document: { querySelectorAll: () => [] }, getComputedStyle: () => ({ visibility: 'visible', opacity: '1' }) };
+  const pending = runInNewContext(`(async () => { ${sycmNativeFunctions('seller', '9007199254740993')}
+    return read('/portal/live/new/index/overview/v3.json', {}); })()`, context);
+  expect(await Promise.race([pending, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 6_000))]))
+    .toEqual({ data: { ok: true } });
+  expect(context.fetch).toHaveBeenCalledTimes(1);
+});

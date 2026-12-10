@@ -32,7 +32,7 @@ export function launchChrome(port = CDP_PORT, userDataDir = CHROME_USER_DATA_DIR
     [
       `--remote-debugging-port=${port}`,
       `--user-data-dir=${userDataDir}`,
-      ...(restoreTabs ? [] : ['--no-startup-window']),
+      ...(restoreTabs || mode === 'interactive' ? [] : ['--no-startup-window']),
       ...(mode ? ['--restore-last-session', '--eshop-mcp-managed'] : []),
       // 搜索/登录等前台页面会识别 --enable-automation 并触发滑块；仅在
       // headless 取数模式保留该参数，交互模式使用普通 Chrome 启动参数。

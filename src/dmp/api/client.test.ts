@@ -74,6 +74,7 @@ describe('店铺 API', () => {
     replyToPage(dmpOk('2026-04-14'));
     const page = { list: [{ id: 123, name: '连衣裙' }], pager: { total: 1, page: 1 } };
     replyToPage(dmpOk(page));
+    replyToPage(dmpOk([]));
 
     const res = await listShopItems({
       leafCateId: 99,
@@ -97,6 +98,7 @@ describe('店铺 API', () => {
     // resolveEndDate calls getLatestDate
     replyToPage(dmpOk('2026-04-14'));
     replyToPage(dmpOk({ list: [], pager: { total: 0, page: 1 } }));
+    replyToPage(dmpOk([]));
 
     await listShopItems();
     const url = cdpUrl(1);
@@ -111,6 +113,7 @@ describe('店铺 API', () => {
     'listShopItems 保留平台紧凑日期并计算有效起始日 %j', async latest => {
       replyToPage(dmpOk(latest));
       replyToPage(dmpOk({ list: [], pager: { total: 0, page: 1 } }));
+      replyToPage(dmpOk([]));
       await listShopItems();
       expect(Object.fromEntries(new URL(cdpUrl(1)).searchParams)).toMatchObject({
         beginDate: '2026-04-05', endDate: '20261002',

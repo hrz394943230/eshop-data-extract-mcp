@@ -2,17 +2,17 @@
 
 > 验收对象：npm 已发布的 `eshop-mcp@0.3.2`（`npx -y eshop-mcp@latest`）。
 > 验收范围：淘宝/天猫（淘系）买家端与商家端。抖音生态不在本次范围。
-> 已知事实（不处理，仅记录）：仓库 `package.json` version 仍为 `0.1.3`、`src/index.ts` server version 为 `0.2.0`、git 无 `v0.3.2` 标签，而 npm latest 为 `0.3.2`。
+> 版本事实（2026-12-10 核对）：仓库 `package.json` 与 MCP server 声明版本均为 `0.3.2`；git 仍无 `v0.3.2` 标签，npm latest 为 `0.3.2`。
 
 ## 0. 预检
 
 | 项 | 现状 |
 |---|---|
 | npm 发布版本 | `eshop-mcp@0.3.2`（latest） |
-| 仓库 `package.json` version | `0.1.3`（未 bump） |
-| server 声明 version | `0.2.0`（`src/index.ts`） |
+| 仓库 `package.json` version | `0.3.2`（已对齐） |
+| server 声明 version | 从 `package.json` 读取，当前 `0.3.2` |
 | git tag | 最新 `v0.3.1`，无 `v0.3.2` |
-| 商家测试账号 | `kissair旗舰店` / `claw abc123456`（仅测试，不提交进仓库） |
+| 商家测试账号 | 高权限账号（店铺/子账号凭据只保存在本机，不写入仓库与文档） |
 | 买家测试方式 | 用户本人扫码 |
 
 ## 1. 验收范围
@@ -32,11 +32,11 @@
 
 | 平台 id | 平台 | 取数工具 | 验收深度 |
 |---|---|---|---|
-| `sycm` | 生意参谋（主入口） | ~30 个 `sycm_*` | 全接口走查 |
+| `sycm` | 生意参谋（主入口） | 34 个 `sycm_*` | 全接口走查 |
 | `wxt` | 万相台 | ~23 个 `wxt_*` | 全接口走查 |
-| `dmp` | 达摩盘 | ~59 个 `dmp_*` | 全接口走查 |
-| `taobao_databank` | 数据银行 | ~23 个 `taobao_databank_*` | 全接口走查 |
-| `taobao_star` | 淘宝星河 | ~16 个 `taobao_star_*` | 全接口走查 |
+| `dmp` | 达摩盘 | 77 个 `dmp_*` | 全接口走查 |
+| `taobao_databank` | 数据银行 | 20 个 `taobao_databank_*` | 全接口走查 |
+| `taobao_star` | 淘宝星河 | 15 个 `taobao_star_*` | 全接口走查 |
 | `taobao_live` | 淘宝直播 | 无 | 仅登录/身份核验 |
 | `taobao_affiliate_merchant` | 淘宝客商家 | 无 | 仅登录/身份核验 |
 | `taobao_affiliate_partner` | 淘宝联盟 | 无 | 仅登录/身份核验 |
@@ -78,7 +78,7 @@
 | 步骤 | 操作 | 判据 |
 |---|---|---|
 | 1 | `login({"platform":"taobao_tmall"})` | 打开独立商家 Chrome，落在生意参谋官方入口 |
-| 2 | 用户以 `kissair旗舰店`/`claw abc123456` 登录 | 生意参谋认证成功 |
+| 2 | 用户在高权限账号的独立商家 Chrome 完成官方登录 | 生意参谋认证成功 |
 | 3 | 相同参数再调 `login` | MCP 退出自建 Chrome，用同一配置访问 8 个后台并核验 |
 | 4 | `check_login_status({"platform":"taobao_tmall"})` | 逐平台报告认证/权限/未核验 |
 
@@ -105,7 +105,7 @@
 
 | 工具 | 最小入参 | 冒烟判据 |
 |---|---|---|
-| `tb_search` | `{"keyword":"帆布包"}` | 返回商品列表（约 44/页） |
+| `tb_search` | `{"keyword":"灯具"}` | 返回商品列表（官方移动 H5 接口，实测一页 10 条，总数为万级；分页/排序需与页面一致） |
 | `tb_item_detail` | `{"item_id":"<真实商品ID>"}` | 返回标题/价格/SKU/店铺结构 |
 | `tb_item_reviews` | `{"item_id":"<同上>"}` | 返回评论列表 + `stop_reason` |
 | `tb_item_qa` | `{"item_id":"<同上>"}` | 返回问题列表（未开启则显式空） |
@@ -178,25 +178,27 @@
 
 ## 7. 已知限制（预期结果，非缺陷）
 
-1. 数据银行品牌权限、星河角色选择、联盟结算三项授权，历史基线未完成官方正向核验。
+1. 当前高权限账号仍无数据银行报表权限、星河角色与联盟身份；对应工具按 `PERMISSION_DENIED`/`NOT_RUN` 记录。
 2. 淘宝直播/淘宝客/淘宝联盟只验身份，不验取数。
 3. 「一次 SSO 登录通过」不承诺「8 平台全部免登录」；需额外扫码/选角色的后台按官方流程走属正常。
 
-## 8. 执行记录（验收时填写）
+## 8. 执行记录（2026-12-10 高权限账号最终版）
+
+> 本节只保留最终结论；逐平台证据见 [acceptance-0.3.2-results.md](acceptance-0.3.2-results.md)，逐工具状态见 [acceptance-0.3.2-ledger.md](acceptance-0.3.2-ledger.md)，问题与修改见 [acceptance-0.3.2-issues.md](acceptance-0.3.2-issues.md)。
 
 | 阶段 | 结果 |
 |---|---|
 | A npx 启动与工具发现 | ✅ 通过；0.3.2 正常启动，228 个工具，tb/sycm/wxt/dmp/databank/star 家族数量与清单一致，无 jd/pdd/xhs |
-| B1 买家扫码登录 | ✅ 通过；`accountId=机智的削肾客`，`check_login_status(taobao)=VALID`，与商家账号隔离 |
-| B2 商家账号登录 + SSO | ✅ 通过；`sycm` 主入口认证成功，独立商家 Chrome 完成 8 平台核验 |
-| B3 逐平台核验 | ✅ 通过；7/8 `VALID`，`taobao_databank` 为 `PERMISSION_DENIED`，按约定权限不足计入通过 |
-| C0 买家 4 接口 | ✅ 4/4（修复后复测）；详情/评论/问大家有真实数据，`tb_search` 改为搜索页默认上下文后 2 次均 2.7–3.4s 返回 48 条/页 |
-| C1 生意参谋 | 🟡 34 个：16 有数据；14 个页面型接口命中平台风控时 1.47s 返回 `PLATFORM_RISK_CONTROL`（不再固定 18s）；竞店列表 9 家、绩效 9 行真实通过，不再误报 `IDENTITY_MISMATCH` |
-| C2 万相台 | ✅ 23/23 可执行：13 有数据、10 空/未找到/不支持；小时报表换用有数据计划后 3.32s 成功 |
-| C3 达摩盘 | ✅ 77 个：63 有数据、2 空、1 平台权限错误、11 个 SPU 工具因无 SPU 数据未执行；画像与中文 key 契约缺陷均已复测通过 |
-| C4 数据银行 | ✅ 认证/权限通过；账号无报表权限 `PERMISSION_DENIED`，按约定计入通过；权限状态传播已修复 |
-| C5 星河 | 🟡 认证 `VALID`（member `415650016`），订单列表 `total_count=0`，下游 14 个工具无 `order_id` |
-| C6 直播/淘宝客/联盟 | ✅ 仅身份核验；`taobao_live`、`taobao_affiliate_merchant`、`taobao_affiliate_partner` 均 `VALID`；重启后淘宝客商家仍为 `VALID` |
+| B1 买家扫码登录 | ✅ 通过；账号标识已脱敏，`check_login_status(taobao)=VALID`，与商家账号隔离 |
+| B2 商家账号登录 + SSO | ✅ `sycm`/`wxt`/`dmp`/`taobao_live` 身份核验通过；数据银行与联盟身份为 `PERMISSION_DENIED`；星河 `NOT_FOUND` |
+| B3 逐平台核验 | ✅ 可执行平台与买家均通过；权限/角色边界单独标记，不计为取数通过 |
+| C0 买家 4 接口 | ✅ 4/4 有真实数据；`tb_search` 第 1/2 页各 10 条、商品不同、无滑块 |
+| C1 生意参谋 | ✅ 34 个：17 有数据；17 个平台 deny，工具 1–3s 返回 `PLATFORM_RISK_CONTROL` |
+| C2 万相台 | ✅ 23/23 有结论：14 有数据、9 空/不支持；场景推断已真实复测 |
+| C3 达摩盘 | ✅ 77 个：62 有数据、3 空、1 权限、11 个 SPU 下游 `NOT_RUN` |
+| C4 数据银行 | ✅ 权限状态通过；20/20 `PERMISSION_DENIED`，按约定放行 |
+| C5 星河 | ⛔ 当前账号无角色（`NOT_FOUND`）；15 个工具 `NOT_RUN` |
+| C6 直播/淘宝客/联盟 | ✅ `taobao_live` 身份通过；联盟身份 `PERMISSION_DENIED`，本范围无取数工具 |
+| D 质量门 | ✅ 类型检查、全量单测、构建、契约检查、WXT CDP 集成测试 |
 
-> 逐接口证据、错误码与原样返回摘要见 [acceptance-0.3.2-results.md](acceptance-0.3.2-results.md)。
-> 浏览器对照结果、问题分级与修改建议见 [acceptance-0.3.2-issues.md](acceptance-0.3.2-issues.md)。
+最终统计：`VERIFIED_DATA 99`、`VERIFIED_EMPTY 12`、`PERMISSION_DENIED 21`、`RISK_BLOCKED 17`、`NOT_RUN 27`、`FAILED 0`。

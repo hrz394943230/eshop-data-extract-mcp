@@ -7,6 +7,7 @@ import { ALL_SCENES, SCENE_CONFIG } from '../wxt/config.js';
 import { readCreativeRatio, readDecimal, readReportCount } from '../wxt/normalize/overview-scene.js';
 import { daysBefore } from '../wxt/utils/time.js';
 import { readWxtEntityId, readWxtReportText, wxtEntityIdSchema, wxtExpectedIdentitySchema, wxtGetAccountSchema, wxtReportDate } from './wxt-reports.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 
 const source = z.enum(ALL_SCENES);
 const limit = z.int().min(1).max(200);
@@ -57,13 +58,13 @@ function requestId(id: string) {
 async function readWxtCreativeInsight<Reply>(
   args: WxtCreativeInsightArgs, tab: 'customCreative' | 'personalizedAigc', read: (context: CreativeReaderContext) => Promise<Reply | null>,
 ) {
-  const scene = args.scene ?? 'search';
-  const { bizCode } = SCENE_CONFIG[scene];
   const campaignId = args.campaign_id.replace(/^0+/, '');
   const adgroupId = args.adgroup_id.replace(/^0+/, '');
   const materials = tab === 'customCreative';
 
   return withWxtReportSession(args.tab_id, async ({ tabId, accountId, memberId, post, readLocalDay }) => {
+    const scene = args.scene ?? await inferWxtCampaignScene(post, campaignId);
+    const { bizCode } = SCENE_CONFIG[scene];
     const identity = { account_id: accountId, member_id: memberId ?? null };
     if (args.expected_identity && (args.expected_identity.account_id !== identity.account_id ||
         args.expected_identity.member_id !== identity.member_id)) throw new CdpPageError('IDENTITY_MISMATCH');
@@ -160,7 +161,8 @@ export async function wxtCreativeMaterialContentTool(args: z.infer<typeof wxtCre
     const description = readWxtReportText(row.description);
     return label || description ? [{ label, description }] : [];
   }) ?? null;
-  const outcome = summary || details?.length ? 'results' : data?.details?.length === 0 ? 'empty' : status === 'results' ? 'unavailable' : status;
+  const outcome = summary || details?.length ? 'results'
+    : status === 'results' ? data === null ? 'unavailable' : 'empty' : status;
   return { ...context, status: outcome, summary, details };
 }
 
@@ -172,6 +174,8 @@ export async function wxtCreativeMaterialInterestTool(args: z.infer<typeof wxtCr
     }, { itemId });
     return data;
   });
+  // Interest-word clusters exist only for keyword promotion campaigns.
+  if (context.scene !== 'search') return { ...context, scene: 'search', status: 'not_supported', top: null, bottom: null };
   const normalize = (rows: CreativeMaterialInterest['top'] | undefined) => rows?.flatMap(row => {
     const keyword = readWxtReportText(row?.word);
     return keyword && !keyword.includes('[redacted]') ? [{ keyword, ctr: readCreativeRatio(row.ctr) }] : [];

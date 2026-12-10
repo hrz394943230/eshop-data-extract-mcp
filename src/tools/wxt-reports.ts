@@ -7,6 +7,7 @@ import type { AdgroupItem, ReportSummaryItem } from '../wxt/api/types.js';
 import { readSceneSummaryMetrics } from '../wxt/normalize/overview-scene.js';
 import { campaignToPlanRow } from '../wxt/normalize/plan-row.js';
 import { getWxtPlansSchema } from './get-wxt-plans.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 import { trimStringArray } from './params.js';
 
 export const wxtGetAccountSchema = { tab_id: getWxtPlansSchema.tab_id };
@@ -219,13 +220,14 @@ function readCampaignAdgroups(source: AdgroupItem[] | undefined) {
 }
 
 export async function wxtGetCampaignAdgroupsTool(params: z.infer<typeof wxtGetCampaignAdgroupsSchema>) {
-  const scene = params.scene ?? 'onesite';
+  let scene = params.scene;
   const statusList = [...new Set(params.statusList ?? [])];
   const campaignId = params.campaign_id.replace(/^0+/, '');
   const startOffset = params.offset ?? 0;
   const maxPages = params.max_pages ?? 3;
 
   return withWxtReportSession(params.tab_id, async ({ tabId, accountId, memberId, post, readLocalDay }) => {
+    scene ??= await inferWxtCampaignScene(post, campaignId);
     const today = await readLocalDay();
     const startDate = params.startDate ?? params.endDate ?? today;
     const endDate = params.endDate ?? startDate;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { starCreatorInfoFilterKeys } from './taobao-star-creator-info.js';
+import { starCreatorInfoFilterKeys } from './taobao-star-constants.js';
 import { CdpPageError } from './page-errors.js';
 import { evaluateUntilVerification, type PageIdentity, type PageProbe } from './page-session.js';
 import { starNativeReadScript, taobaoStarIdPattern } from './taobao-star.js';

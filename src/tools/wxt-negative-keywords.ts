@@ -4,6 +4,7 @@ import { withWxtReportSession } from '../wxt/api/cdp-session.js';
 import { readWxtReportOwner } from '../wxt/api/client.js';
 import { SCENE_CONFIG } from '../wxt/config.js';
 import { readWxtReportText, wxtEntityIdSchema, wxtExpectedIdentitySchema, wxtGetAccountSchema } from './wxt-reports.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 
 export const wxtNegativeKeywordsInput = z.strictObject({
   ...wxtGetAccountSchema,
@@ -34,6 +35,10 @@ export async function wxtNegativeKeywordsTool(args: z.infer<typeof wxtNegativeKe
         args.expected_identity.member_id !== identity.member_id)) throw new CdpPageError('IDENTITY_MISMATCH');
     const context = { tab_id: tabId, ...identity, scene: 'search' as const, campaign_id: campaignId,
       adgroup_id: adgroupId ?? null, scope: adgroupId ? 'adgroup' as const : 'campaign' as const, limit: args.limit };
+    // Negative keywords only exist for keyword promotion campaigns.
+    if (await inferWxtCampaignScene(post, campaignId) !== 'search') {
+      return { ...context, status: 'empty', reported_rows: 0, truncated: false, rows: [] };
+    }
     const filter = { campaignId, ...(adgroupId && { adgroupId }) };
     if (!await readWxtReportOwner(post, bizCode, campaignId, adgroupId)) {
       return { ...context, status: 'not_found', reported_rows: null, truncated: false, rows: [] };

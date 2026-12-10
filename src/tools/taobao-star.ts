@@ -3,8 +3,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CdpPageError } from '../cdp/page-errors.js';
 import { createReportSanitizer } from '../cdp/report-sanitizer.js';
-import { starPortraitCookieUrls } from '../cdp/taobao-star-crowd-portrait.js';
-import { sanitizeStarContentLink } from '../cdp/taobao-star-content-links.js';
+import { starPortraitCookieUrls } from '../cdp/taobao-star-constants.js';
+import { sanitizeStarContentLink } from '../cdp/taobao-star-content-sanitizer.js';
 import { isTaobaoStarOrderList, readTaobaoStarOrders, taobaoStarIdPattern,
   taobaoStarPageSizes, taobaoStarRoleTypes } from '../cdp/taobao-star.js';
 import { withRegisteredMerchantSession } from '../cookie/manager.js';

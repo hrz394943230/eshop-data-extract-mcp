@@ -7,6 +7,7 @@ import { SCENE_CONFIG } from '../wxt/config.js';
 import { readSceneSummaryMetrics } from '../wxt/normalize/overview-scene.js';
 import { hasWxtReportContinuation, wxtPagedReportInputFields } from './wxt-entity-page.js';
 import { readWxtReportText, wxtEntityIdSchema, wxtExpectedIdentitySchema, wxtReportDate, wxtReportMetricsSchema } from './wxt-reports.js';
+import { inferWxtCampaignScene } from './wxt-scene-resolve.js';
 
 const PAGE_SIZE = 10;
 const { offset, expected_mode, ...reportInput } = wxtPagedReportInputFields;
@@ -65,6 +66,10 @@ async function readTrendReport(args: z.infer<typeof wxtTrendTopicsInput>, operat
 
     const context = { tab_id: tabId, ...identity, scene: 'search' as const, campaign_id: campaignId, adgroup_id: adgroupId ?? null,
       start_date: startDate, end_date: endDate, mode, attribution_window_days: windowDays, attribution_model: model };
+    // Trend topics/keywords only exist for keyword promotion campaigns.
+    if (await inferWxtCampaignScene(post, campaignId) !== 'search') {
+      return { ...context, status: 'empty' as const, reported_rows: 0, skipped_rows: 0, total: 0, rows: [] };
+    }
     if (!await readWxtReportOwner(post, bizCode, campaignId, adgroupId)) {
       return { ...context, status: 'not_found' as const, reported_rows: null, skipped_rows: 0, total: null, rows: [] };
     }

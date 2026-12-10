@@ -1,7 +1,7 @@
 import { browserHasVerificationNotice,CdpPageError,verificationNoticePattern } from './page-errors.js';
 import { evaluateUntilVerification,type PageDefinition,type PageIdentity,type PageProbe } from './page-session.js';
 import { taobaoPageDefinition,taobaoVerificationRet } from './taobao-page.js';
-import { starDetailPathname } from './taobao-star-effect.js';
+import { starDetailPathname } from './taobao-star-constants.js';
 
 export const taobaoStarOrigin = 'https://adstar.alimama.com';
 const starRolePickerPath = '/portal/v2/pages/role/picker/index.htm';

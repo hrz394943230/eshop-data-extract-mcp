@@ -15147,10 +15147,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       expect(chart.structuredContent).toEqual({ ...context, channel_mode: 1, status: 'results',
         metrics: [
           { key: 'uv', name: '访客数', display_format: 'number' }, { key: 'pv', name: '浏览量', display_format: 'decimal' },
-          { key: 'conv', name: '转化率', display_format: 'rate' }, { key: 'unknownFormat', name: '其他指标', display_format: null },
+          { key: 'conv', name: '转化率', display_format: 'rate' }, { key: 'unknown_format', name: '其他指标', display_format: null },
         ], points: [
           { date: '2026-10-02', values: { uv: 0, pv: '100-200', conv: '5%' } },
-          { date: '20261001', values: { uv: null, pv: 17.5, conv: null, unknownFormat: '9007199254740993' } },
+          { date: '20261001', values: { uv: null, pv: 17.5, conv: null, unknown_format: '9007199254740993' } },
           { date: '10-02', values: { uv: null } }, { date: '2026-10-02', values: { uv: 2 } },
         ], skipped_metrics: 6, skipped_points: 2,
       });

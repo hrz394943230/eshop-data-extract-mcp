@@ -24,6 +24,9 @@ export function classifyMtopResult(result: MtopResponse<unknown>, api: string, s
   if (/ITEM_NOT_FOUND|ITEM_DELETED|FAIL_BIZ_ITEM|ITEM_IS_OFFLINE/i.test(ret)) {
     throw new TaobaoError('ITEM_NOT_FOUND', '商品不存在或已下架', safeRet);
   }
+  if (/RGV587|FAIL_SYS_USER_VALIDATE|USER_VALIDATE/i.test(ret)) {
+    throw new CdpPageError('PLATFORM_RISK_CONTROL');
+  }
   if (TOKEN_EXPIRED_RE.test(ret) || taobaoPageAuthFailure(ret.split('::', 1)[0]) === 'AUTH_EXPIRED') {
     throw new TaobaoError('AUTH_EXPIRED', '登录态失效，请重新登录', safeRet);
   }

@@ -80,9 +80,18 @@ function nativeLoginLock(dir: string): string {
   return path.join(dir, 'eshop-mcp-native-login');
 }
 
+// A killed harness can leave the lock directory behind. Check with a stale
+// window instead of trusting existence alone: a live login keeps refreshing
+// the lock, while an orphan older than the window must not block readers.
+// Do not acquire a probe lock here: concurrent platform checks would then
+// mistake each other's short-lived probes for an active native login.
+async function nativeLoginPending(dir: string): Promise<boolean> {
+  return lockfile.check(nativeLoginLock(dir), { realpath: false, stale: 30_000 });
+}
+
 async function assertNativeLoginIdle(dir: string, profile: Profile): Promise<void> {
   if (profile === 'merchant' && nativeLoginHandoff.getStore() !== dir &&
-      await lockfile.check(nativeLoginLock(dir), { realpath: false })) {
+      await nativeLoginPending(dir)) {
     throw new CdpPageError('CHROME_NATIVE_LOGIN_PENDING');
   }
 }
@@ -372,9 +381,15 @@ async function stopChrome(dir: string, profile: Profile, endpoint: Endpoint, fin
     if (!await isManaged(client, dir)) return false;
     if (!finishLogin && endpoint.mode === 'interactive') {
       const loginActive = await lockfile.check(path.join(dir, 'eshop-mcp-login'), { realpath: false });
-      const { targetInfos } = await client.Target.getTargets();
-      if (loginActive || targetInfos.some(target => target.type === 'page')) {
-        throw new CdpPageError('LOGIN_IN_PROGRESS');
+      if (loginActive) throw new CdpPageError('LOGIN_IN_PROGRESS');
+      // 商家交互模式可能停在官方登录/授权页，不能擅自关闭。买家交互模式只用于
+      // 搜索等短任务；是否有读者由下面的 buyerReadActive 租约判断，Chrome 自带
+      // 的 newtab/whats-new 标签不应阻止其回到 headless 取数模式。
+      if (profile === 'merchant') {
+        const { targetInfos } = await client.Target.getTargets();
+        if (targetInfos.some(target => target.type === 'page')) {
+          throw new CdpPageError('LOGIN_IN_PROGRESS');
+        }
       }
     }
     if (profile === 'merchant' && endpoint.mode === 'headless') {

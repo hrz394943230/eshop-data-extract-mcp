@@ -56,7 +56,7 @@ export async function wxtCampaignGroupPageTool(args: z.infer<typeof wxtCampaignG
   const name_like = args.name_like ?? null;
   const { result, requestFilters } = await readWxtPagedReport(args, {
     operation: 'campaignGroupPage', bizCode: 'universalBP', sourceList: ['campaign_group_list'],
-    async filters(post) {
+    async filters({ post }) {
       const catalog = await readWxtMarketingScenes(post);
       const selected = [...new Set(args.biz_codes?.length ? args.biz_codes : scenes.map(key => SCENE_CONFIG[key].bizCode))];
       const allowed = new Set(catalog.filter(entry => entry.campaign_group_filter).map(entry => entry.biz_code));

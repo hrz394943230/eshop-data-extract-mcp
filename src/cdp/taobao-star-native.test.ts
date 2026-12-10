@@ -1,8 +1,7 @@
 import { createServer, type Server } from 'node:http';
-import { runInNewContext, Script } from 'node:vm';
+import { runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readStarNativeReport, starNativeInputs, type StarNativeArgs, type StarNativeKind } from './taobao-star-native.js';
-import { starCreatorInfoBrowserFunctions } from './taobao-star-creator-info.js';
 import { selectTaobaoStarRoleExpression, taobaoStarPageDefinition } from './taobao-star.js';
 import type { PageProbe } from './page-session.js';
 
@@ -235,10 +234,6 @@ describe('Star native reports using actual HTTP fixtures, no business DOM', () =
     responder=request=>request.path.endsWith('/render/config/get') ? {success:true,model:{columns:[],filters:[{dataSource:[{value:'buyers'}],defaultValue:'buyers'}]}} : fixture(request);
     await expect(readStarNativeReport(page,identity,'conversion',{order_id:'301',owner_type:''})).rejects.toMatchObject({code:'REPORT_FILTER_INVALID'});
     expect(requests.some(request=>request.path.endsWith('persona.conversion.json'))).toBe(false);
-  });
-  it('keeps the legacy creator script syntactically valid after sharing filter keys', () => {
-    expect(() => new Script('(function(){' + starCreatorInfoBrowserFunctions() + '})')).not.toThrow();
-    expect(starNativeInputs.creator_info.safeParse({order_id:'301',filters:{nick:'达人'}}).success).toBe(true);
   });
   it('makes portrait date controls conditional instead of silently ignoring them', async () => {
     const modern=cases.at(-1)!.args;

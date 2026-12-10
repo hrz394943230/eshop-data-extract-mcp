@@ -557,6 +557,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
     const campaignDetailPath = '/campaign/get.json';
     const detailCookie = 'fixture-wxt-campaign-detail-credential';
     const detailCampaignId = '9007199254747333';
+    const longCampaignId = '9007199254740993';
     const logCookie = 'fixture-wxt-log-credential';
     const operationPath = '/oplog/findList.json';
     const crowdBindingsPath = '/crowd/findList.json';
@@ -581,6 +582,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
     const campaignGroupCookie = 'fixture-wxt-campaign-group-cookie';
     const numericCredential = 8675309;
     const observed: Array<{ endpoint: string; csrf: string | null; parameters: Record<string, unknown> }> = [];
+    const latestRequest = (endpoint: string) => observed.filter(row => row.endpoint === endpoint).at(-1);
     let account = 'fixture-merchant';
     let memberId = 18;
     let memberIdOverride: unknown;
@@ -743,14 +745,21 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         if (url.pathname === campaignDetailPath) {
           if (reportState === 'switch-store') memberId++;
           if (campaignDetailHttpStatus !== 200) return void json(campaignDetailHttpStatus, {});
-          const campaign = parameters.campaignId === '41' ? { campaignId: 41, campaignName: '计划 41', dayBudget: 0 } : {
-            campaignId: Number(detailCampaignId), campaignIdStr: detailCampaignId, bizCode: 'onebpSearch',
-            campaignName: '雨伞推广 ' + detailCookie, campaignGroupId: Number('9007199254747441'), campaignGroupIdStr: '9007199254747441',
-            memberId: '18', onlineStatus: 0, displayStatus: 'pause', promotionModel: 'daily',
-            dmcType: 'normal', budgetPeriod: 'day', dayBudget: '150.50', totalBudget: '8.675309e6',
-            bidType: 'manual', bidTypeV2: 2, bidTargetV2: 'click', optimizeTarget: 'trade',
-            constraintType: 'ratio', constraintValue: '2.5', credentials: privateValue, token,
-          };
+          if (parameters.campaignId === longCampaignId) {
+            const campaign = parameters.bizCode === 'onebpSearch' ? {
+              campaignId: Number(longCampaignId), campaignIdStr: longCampaignId, bizCode: 'onebpSearch', memberId: '18',
+            } : null;
+            return void json(200, { info: { ok: true }, data: { campaign } });
+          }
+          const campaign = parameters.campaignId === '41' ? { campaignId: 41, campaignName: '计划 41', dayBudget: 0 } :
+            parameters.bizCode === 'onebpSearch' ? {
+              campaignId: Number(detailCampaignId), campaignIdStr: detailCampaignId, bizCode: 'onebpSearch',
+              campaignName: '雨伞推广 ' + detailCookie, campaignGroupId: Number('9007199254747441'), campaignGroupIdStr: '9007199254747441',
+              memberId: '18', onlineStatus: 0, displayStatus: 'pause', promotionModel: 'daily',
+              dmcType: 'normal', budgetPeriod: 'day', dayBudget: '150.50', totalBudget: '8.675309e6',
+              bidType: 'manual', bidTypeV2: 2, bidTargetV2: 'click', optimizeTarget: 'trade',
+              constraintType: 'ratio', constraintValue: '2.5', credentials: privateValue, token,
+            } : null;
           return void json(200, campaignDetailReply ?? { info: { ok: true }, data: { campaign } });
         }
         if (url.pathname === adgroupDetailPath) {
@@ -1614,7 +1623,6 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const activities = 'wxt_list_operation_logs';
       const crowdBindings = 'wxt_get_crowd_bindings';
       const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Pacific/Honolulu', dateStyle: 'short' }).format(new Date());
-      const longCampaignId = '9007199254740993';
       const activityArgs = { scene: 'search', endDate: date, campaign_id: longCampaignId };
       const activity = await call(activities, activityArgs);
       expect(observed.filter(row => row.endpoint === operationPath).at(-1)).toMatchObject({
@@ -1686,10 +1694,10 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const campaignBindingArgs = { campaign_id: longCampaignId };
       const campaignBindings = await call(crowdBindings, campaignBindingArgs);
       expect(observed.filter(row => row.endpoint === crowdBindingsPath).at(-1)).toMatchObject({
-        csrf: token, parameters: { bizCode: 'onebpDisplay', csrfId: token, crowdBindQueryList: [{ campaignId: longCampaignId }] },
+        csrf: token, parameters: { bizCode: 'onebpSearch', csrfId: token, crowdBindQueryList: [{ campaignId: longCampaignId }] },
       });
       expect(campaignBindings.structuredContent).toMatchObject({ account_id: account, member_id: '18',
-        scene: 'display', campaign_id: longCampaignId, adgroup_id: null, binding_level: 'campaign',
+        scene: 'search', campaign_id: longCampaignId, adgroup_id: null, binding_level: 'campaign',
         status: 'results', reported_rows: 3, skipped_rows: 1, rows: [
           { crowd_id: '9007199254741201', name: '店铺高潜访客', label_group_name: '店铺人群', online_status: 1, discount: 0 },
           { crowd_id: '58', name: null, label_group_name: null, online_status: 'pause', discount: '25%' },
@@ -1715,7 +1723,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         { list: [{ campaignId: longCampaignId, adgroupId: 901, crowdList: [] }] },
         { list: [{ campaignId: longCampaignId, crowdList: [{ campaignId: 1, crowdId: 51 }] }] },
         { list: [{ campaignId: longCampaignId, memberId: '19', crowdList: [] }] },
-        { list: [{ campaignId: longCampaignId, crowdList: [{ crowdId: 51, bizCode: 'onebpSearch' }] }] },
+        { list: [{ campaignId: longCampaignId, crowdList: [{ crowdId: 51, bizCode: 'onebpDisplay' }] }] },
         { list: [{ campaignId: longCampaignId, crowdList: [{ crowd: { crowdId: 51, memberId: '19' } }] }] }]) {
         crowdBindingsOverride = data;
         expect(resultCode(await call(crowdBindings, campaignBindingArgs))).toBe('IDENTITY_MISMATCH');
@@ -1828,7 +1836,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(keywords.structuredContent).toMatchObject({ ...creativeScope, offset: 0, next_offset: 40,
         total_count: 41, status: 'results', quality_score_status: 'results', reported_rows: 40, skipped_rows: 0 });
       const keywordRows = (keywords.structuredContent as { rows: unknown[] }).rows;
-      expect(keywordRows[0]).toMatchObject({ keyword_id: '9007199254742001', campaign_id: longCampaignId, adgroup_id: '901',
+      expect(keywordRows[0]).toMatchObject({ keyword_id: '9007199254742001', campaign_id: longCampaignId,
+        adgroup_id: '9007199254745201',
         word: '折叠雨伞 [redacted]', match_scope: 2, status: 'launch', bid_price: 0, quality_score: '8.5',
         metrics: { spend: 0, clicks: 8, impressions: 16, ctr: 0.5 } });
       expect(keywordRows[1]).toMatchObject({ keyword_id: '9007199254742002', quality_score: '8.5', metrics: null });
@@ -1837,10 +1846,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         rptQuery: { conditionList: [{ sourceList: ['campaign_detail', 'bidword_list'], isRt: false,
           startTime: '2026-10-01', endTime: '2026-10-02', effectEqual: '15', unifyType: 'last_click_by_effect_time' }] },
       } });
-      expect(targetRequests(keywordPagePath).at(-1)?.parameters).not.toHaveProperty('adgroupIdList');
+      const keywordPageRequest = targetRequests(keywordPagePath).at(-1)?.parameters;
+      expect(keywordPageRequest?.adgroupIdList).toHaveLength(42);
+      expect(keywordPageRequest?.adgroupIdList).toEqual(expect.arrayContaining(['9007199254745201', '9007199254745242']));
       const scoreRequest = targetRequests(keywordScoresPath).at(-1);
       expect(scoreRequest).toMatchObject({ csrf: token, parameters: { bizCode: 'onebpSearch', campaignId: longCampaignId } });
-      expect(scoreRequest?.parameters).not.toHaveProperty('adgroupId');
+      expect(scoreRequest?.parameters.adgroupId).toBe('9007199254745201');
       expect(scoreRequest?.parameters).not.toHaveProperty('rptQuery');
       expect(scoreRequest?.parameters.bidwordIdList).toEqual(
         (keywordRows as Array<{ keyword_id: string }>).map(row => row.keyword_id));
@@ -1912,7 +1923,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       memberId = 18;
       reportState = 'ready';
 
-      const unitCrowdArgs = { ...campaignBindingArgs, adgroup_id: '901' };
+      const unitCrowdArgs = { ...campaignBindingArgs, scene: 'display', adgroup_id: '901' };
       const crowds = await call(crowdReportList, unitCrowdArgs);
       expect(crowds.structuredContent).toMatchObject({ account_id: account, member_id: '18',
         scene: 'display', campaign_id: longCampaignId, adgroup_id: '901', mode: 'realtime',
@@ -1967,7 +1978,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const adgroupReportList = 'wxt_list_adgroup_report_page';
       const adgroupReportArgs = { ...creativeArgs, campaign_id: '0' + longCampaignId };
       const adgroupReport = await call(adgroupReportList, adgroupReportArgs);
-      const adgroupReportScope = { ...creativeScope, scene: 'onesite', mode: 'settled' };
+      const adgroupReportScope = { ...creativeScope, mode: 'settled' };
       expect(adgroupReport.structuredContent).toMatchObject({ ...adgroupReportScope,
         offset: 0, next_offset: 40, total_count: 42, status: 'results', reported_rows: 40, skipped_rows: 0 });
       const unitRows = (adgroupReport.structuredContent as { rows: unknown[] }).rows;
@@ -1980,7 +1991,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         expect(JSON.stringify(adgroupReport)).not.toContain(secret);
       }
       expect(targetRequests(adgroupPagePath).at(-1)).toMatchObject({ csrf: token, parameters: {
-        bizCode: 'onebpSite', requestSource: 'campaignAdgroupHorizontal', offset: 0, pageSize: 40, campaignIdList: [longCampaignId],
+        bizCode: 'onebpSearch', requestSource: 'campaignAdgroupHorizontal', offset: 0, pageSize: 40, campaignIdList: [longCampaignId],
         rptQuery: { conditionList: [{ sourceList: ['campaign_detail', 'adgroup_list'], isRt: false,
           startTime: '2026-10-01', endTime: '2026-10-02', effectEqual: '15', unifyType: 'last_click_by_effect_time' }] },
       } });
@@ -1990,7 +2001,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect((await call(adgroupReportList, { ...resumeAdgroups, startDate: undefined })).isError).toBe(true);
       expect(resultCode(await call(adgroupReportList, { ...resumeAdgroups, expected_mode: 'realtime' }))).toBe('REPORT_FILTER_INVALID');
       expect(targetRequests(adgroupPagePath)).toHaveLength(requestsBeforeBadResume);
-      expect((await call(adgroupReportList, resumeAdgroups)).structuredContent).toMatchObject({ ...adgroupReportScope,
+      expect((await call(adgroupReportList, resumeAdgroups)).structuredContent).toMatchObject({ ...adgroupReportScope, scene: 'onesite',
         offset: 40, next_offset: null, status: 'results', reported_rows: 2,
         rows: [{ adgroup_id: '9007199254745241' }, { adgroup_id: '9007199254745242' }],
       });
@@ -2385,6 +2396,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const negativeArgs = { campaign_id: detailCampaignId };
       const negativePageStart = observed.length;
       const listedNegatives = await call(negatives, negativeArgs);
+      if (listedNegatives.isError) throw new Error(JSON.stringify(listedNegatives.content));
       expect(listedNegatives.structuredContent).toMatchObject({ status: 'results', campaign_id: detailCampaignId,
         adgroup_id: null, scope: 'campaign', reported_rows: 5, truncated: true,
         rows: [{ word: '办公雨伞', match_scope: 'exact', block_type: 'BRAND' },
@@ -2392,7 +2404,9 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(JSON.stringify(listedNegatives)).not.toContain(negativeKeywordsCookie);
       expect(JSON.stringify(listedNegatives)).not.toContain(token);
       expect(observed.slice(negativePageStart).filter(row => row.endpoint !== '/member/checkAccess.json').map(row => row.endpoint))
-        .toEqual([campaignDetailPath, negativeKeywordsPath]);
+        .toEqual([campaignDetailPath, campaignDetailPath, campaignDetailPath, negativeKeywordsPath]);
+      expect(observed.slice(negativePageStart).filter(row => row.endpoint === campaignDetailPath).map(row => row.parameters.bizCode))
+        .toEqual(['onebpSite', 'onebpSearch', 'onebpSearch']);
       expect(observed.find(row => row.endpoint === negativeKeywordsPath)?.parameters)
         .toMatchObject({ campaignId: detailCampaignId, bizCode: 'onebpSearch', csrfId: token });
       adgroupDetailReply = { info: { ok: true }, data: { adgroup: { campaignIdStr: detailCampaignId, adgroupIdStr: detailAdgroupId,
@@ -2462,8 +2476,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         theme_tips: '自然触发 [redacted]', metrics: { spend: 0, gmv: 8.5, clicks: 8 } });
       for (const secret of [token, privateValue]) expect(JSON.stringify(topics)).not.toContain(secret);
       expect(observed.slice(beforeTrend).filter(row => row.endpoint !== '/member/checkAccess.json').map(row => row.endpoint))
-        .toEqual([campaignDetailPath, '/report/query.json']);
-      expect(observed.at(-2)?.parameters).toMatchObject({ sourceList: ['theme_campare'], queryDomains: ['account', 'campaign', 'theme'],
+        .toEqual([campaignDetailPath, campaignDetailPath, campaignDetailPath, '/report/query.json']);
+      expect(latestRequest('/report/query.json')?.parameters).toMatchObject({ sourceList: ['theme_campare'], queryDomains: ['account', 'campaign', 'theme'],
         strategyCampaignIdIn: [detailCampaignId], strategyBidwordIdIn: [6], isAutoMatchedIn: [24], fromRealTime: true,
         pageSize: 10, offset: 0, startTime: groupToday, endTime: groupToday, effectEqual: '15' });
       expect((await call(trendTopics, { ...trendArgs, offset: 10 })).isError).toBe(true);
@@ -2481,7 +2495,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         adgroup_id: detailAdgroupId, mode: 'settled', order_by: 'gmv_desc', limit: 10, reported_rows: 3, skipped_rows: 1,
         rows: [{ rank: 1, keyword: '雨伞 1', shielded: true }, { rank: 3, keyword: '雨伞 3', shielded: null }],
       });
-      expect(observed.at(-2)?.parameters).toMatchObject({ sourceList: ['theme_top_keyword'], queryDomains: ['account', 'campaign', 'word'],
+      expect(latestRequest('/report/query.json')?.parameters).toMatchObject({ sourceList: ['theme_top_keyword'], queryDomains: ['account', 'campaign', 'word'],
         strategyAdgroupIdIn: [detailAdgroupId], fromRealTime: false, disPlaySystemWord: true, orderField: 'alipayInshopAmt', orderBy: 'desc' });
       campaignTrendReply = { info: { ok: true }, data: { memberId: '999', list: [] } };
       expect(resultCode(await call(trendKeywords, keywordTrendArgs))).toBe('IDENTITY_MISMATCH');
@@ -2495,7 +2509,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       const beforeMissingTrend = observed.length;
       expect((await call(trendKeywords, keywordTrendArgs)).structuredContent).toMatchObject({ status: 'not_found', rows: [] });
       expect(observed.slice(beforeMissingTrend).filter(row => row.endpoint !== '/member/checkAccess.json').map(row => row.endpoint))
-        .toEqual([adgroupDetailPath]);
+        .toEqual([campaignDetailPath, campaignDetailPath, adgroupDetailPath]);
       adgroupDetailReply = { info: { ok: true }, data: { adgroup: { campaignIdStr: detailCampaignId, adgroupIdStr: detailAdgroupId,
         bizCode: 'onebpSearch', memberId: '18', material: { materialId: 321, itemId: 654 } } } };
       const sourceUnitArgs = { ...trendArgs, adgroup_id: detailAdgroupId };
@@ -2510,14 +2524,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(JSON.stringify(potential)).not.toContain(token);
       const potentialPath = '/potential/bidword/findList.json';
       expect(observed.slice(beforePotential).filter(row => row.endpoint !== '/member/checkAccess.json').map(row => row.endpoint))
-        .toEqual([adgroupDetailPath, potentialPath]);
-      expect(observed.at(-2)?.parameters).toMatchObject({ campaignId: detailCampaignId, adgroupId: detailAdgroupId,
+        .toEqual([campaignDetailPath, campaignDetailPath, adgroupDetailPath, potentialPath]);
+      expect(latestRequest(potentialPath)?.parameters).toMatchObject({ campaignId: detailCampaignId, adgroupId: detailAdgroupId,
         startTime: keywordDays(7), endTime: keywordDays(1), queryFieldIn: expect.arrayContaining(['potentialIndex', 'itemColInshopNum']),
       });
       expect((await call(potentialTool, sourceUnitArgs)).structuredContent).toMatchObject({ rows: [
         { keyword: '潜力雨伞', potential_index: null }, { keyword: '潜力伞套', shielded: true, potential_index: null },
       ] });
-      expect(observed.at(-2)?.parameters.queryFieldIn).not.toContain('potentialIndex');
+      expect(latestRequest(potentialPath)?.parameters.queryFieldIn).not.toContain('potentialIndex');
       expect(resultCode(await call(potentialTool, { ...sourceUnitArgs, endDate: groupToday }))).toBe('REPORT_FILTER_INVALID');
       expect(resultCode(await call(potentialTool, { ...sourceUnitArgs, startDate: keywordDays(91) }))).toBe('REPORT_FILTER_INVALID');
       potentialKeywordReply = { info: { ok: true }, data: { list: [{ originalWord: '错单元', adgroupId: 1 }] } };
@@ -2541,20 +2555,21 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(JSON.stringify(creativeMaterialReport)).not.toContain(privateValue);
       expect(JSON.stringify(creativeMaterialReport)).not.toContain(String(numericCredential));
       expect(observed.slice(beforeMaterials).filter(row => row.endpoint !== '/member/checkAccess.json').map(row => row.endpoint))
-        .toEqual([adgroupDetailPath, eligibilityPath, materialPath]);
+        .toEqual([campaignDetailPath, campaignDetailPath, adgroupDetailPath, eligibilityPath, materialPath]);
       expect(observed.slice(beforeMaterials).find(row => row.endpoint === eligibilityPath)?.parameters)
         .toMatchObject({ adgroupId: detailAdgroupId, itemId: 321, checkType: 'customCreativeTab' });
-      expect(observed.at(-2)?.parameters).toMatchObject({ campaignIdIn: [detailCampaignId], adgroupIdIn: [detailAdgroupId],
+      expect(latestRequest(materialPath)?.parameters).toMatchObject({ campaignIdIn: [detailCampaignId], adgroupIdIn: [detailAdgroupId],
         orderField: 'ctr', orderBy: 'desc', rptQueryType: 'customerMaterial', rptQuery: { conditionList: [{ isRt: true }] } });
       expect((await call(materialTool, { ...sourceUnitArgs, sort_by: 'impressions', limit: 1 })).structuredContent)
         .toMatchObject({ status: 'results', truncated: true, rows: [{ material_id: '31' }] });
-      expect(observed.at(-2)?.parameters.orderField).toBe('pv');
+      expect(latestRequest(materialPath)?.parameters.orderField).toBe('pv');
       const beforeCreativeTotal = observed.length;
       expect((await call(creativeTotalTool, sourceUnitArgs)).structuredContent).toMatchObject({ status: 'results', metrics: {
         impressions: 16, clicks: 2, ctr: 0.125, new_customer_impressions: 4, new_customer_clicks: 0, new_customer_ctr: 0.025,
       } });
       expect(observed.slice(beforeCreativeTotal).find(row => row.endpoint === eligibilityPath)?.parameters.checkType).toBe('personalizedAigcTab');
-      expect(observed.at(-2)?.parameters).toMatchObject({ rptQueryType: 'personalizedAigcQuery', startTime: keywordDays(15), endTime: keywordDays(1) });
+      expect(latestRequest(creativeTotalPath)?.parameters)
+        .toMatchObject({ rptQueryType: 'personalizedAigcQuery', startTime: keywordDays(15), endTime: keywordDays(1) });
       const materialContentTool = 'wxt_get_creative_material_content';
       const materialInterestTool = 'wxt_get_creative_material_interest_words';
       const contentPath = '/creative/material/contentInsight.json';
@@ -2567,8 +2582,8 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       });
       for (const secret of [token, privateValue]) expect(JSON.stringify(materialContent)).not.toContain(secret);
       expect(observed.slice(beforeContent).filter(row => row.endpoint !== '/member/checkAccess.json').map(row => row.endpoint))
-        .toEqual([adgroupDetailPath, eligibilityPath, materialPath, contentPath]);
-      expect(observed.at(-2)?.parameters).toMatchObject({ itemId: 321, materialId: selectedMaterial.material_id });
+        .toEqual([campaignDetailPath, campaignDetailPath, adgroupDetailPath, eligibilityPath, materialPath, contentPath]);
+      expect(latestRequest(contentPath)?.parameters).toMatchObject({ itemId: 321, materialId: selectedMaterial.material_id });
       const nativeMaterialOwner = adgroupDetailReply;
       adgroupDetailReply = { info: { ok: true }, data: { adgroup: { campaignIdStr: detailCampaignId, adgroupIdStr: detailAdgroupId,
         bizCode: 'onebpSearch', memberId: '18', material: { itemId: 321 } } } };
@@ -2581,7 +2596,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect(interest.structuredContent).toMatchObject({ status: 'results', scene: 'search',
         top: [{ keyword: '折叠雨伞', ctr: 0.125 }], bottom: [{ keyword: '长柄伞', ctr: 0 }],
       });
-      expect(observed.at(-2)?.parameters).toMatchObject({ adgroupId: detailAdgroupId, materialId: selectedMaterial.material_id });
+      expect(latestRequest(interestPath)?.parameters).toMatchObject({ adgroupId: detailAdgroupId, materialId: selectedMaterial.material_id });
       expect((await call(materialInterestTool, { ...selectedMaterial, scene: 'display' })).isError).toBe(true);
       materialContentReply = { info: { ok: true }, data: { materialId: '31', summary: '归属错误' } };
       expect(resultCode(await call(materialContentTool, selectedMaterial))).toBe('IDENTITY_MISMATCH');
@@ -2589,6 +2604,12 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
       expect((await call(materialInterestTool, selectedMaterial)).structuredContent).toMatchObject({ status: 'empty', top: [], bottom: [] });
       materialInterestReply = { info: { ok: true }, data: { top: { count: 0 }, bottom: [] } };
       expect(resultCode(await call(materialInterestTool, selectedMaterial))).toBe('PAGE_READ_FAILED');
+      materialContentReply = { info: { ok: true }, data: {} };
+      expect((await call(materialContentTool, selectedMaterial)).structuredContent)
+        .toMatchObject({ status: 'empty', summary: null, details: null });
+      materialContentReply = { info: { ok: true }, data: { summary: `伞面收纳 ${token}`, insightDetails: [
+        { insightLabel: '构图', insightDescription: '折叠尺寸' },
+      ] } };
       creativeMaterialReply = { info: { ok: true }, data: { materialList: [{ materialId: '31' }] } };
       const beforeMissingMaterial = observed.length;
       expect((await call(materialContentTool, selectedMaterial)).structuredContent)
@@ -2642,7 +2663,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
   // Per-request deadlines remain unchanged.
   }, 600_000);
 
-  it('工作页沿用来源浏览器会话并校验店铺，成功或失败都只关闭任务页面', async () => {
+  it('工作页沿用来源浏览器会话并校验店铺，普通失败关闭任务页，验证页保留续接', async () => {
     let origin = '';
     let workStarted: (() => void) | undefined;
     const fixture = http.createServer((req, res) => {
@@ -2706,6 +2727,15 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
           .filter(target => target.type === 'page')
           .map(target => target.targetId)
           .sort();
+        const waitForIds = async (expected: string[]) => {
+          const deadline = Date.now() + 5_000;
+          let ids = await getIds();
+          while (JSON.stringify(ids) !== JSON.stringify(expected) && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            ids = await getIds();
+          }
+          return ids;
+        };
         const initialIds = await getIds();
         const selection = { tabId: sourceId, expectedIdentity: { accountId: 'owner', storeId: 'owner-store' } };
         const read = async (page: Parameters<Parameters<typeof readAuthorizedPage>[2]>[0]) => {
@@ -2725,15 +2755,19 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
           ...selection, workUrl: new URL('/wrong-store', origin),
         }, () => Promise.reject(new Error('read should never run')))).rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' });
         expect(await getIds()).toEqual(initialIds);
-        for (const [path, code] of [
-          ['/redirect-login', 'AUTH_EXPIRED'],
-          ['/redirect-verification', 'PLATFORM_VERIFICATION'],
-        ]) {
-          await expect(readAuthorizedPage(definition, {
-            ...selection, workUrl: new URL(path, origin),
-          }, read)).rejects.toMatchObject({ code });
-          expect(await getIds()).toEqual(initialIds);
-        }
+        await expect(readAuthorizedPage(definition, {
+          ...selection, workUrl: new URL('/redirect-login', origin),
+        }, read)).rejects.toMatchObject({ code: 'AUTH_EXPIRED' });
+        expect(await getIds()).toEqual(initialIds);
+        await expect(readAuthorizedPage(definition, {
+          ...selection, workUrl: new URL('/redirect-verification', origin),
+        }, read)).rejects.toMatchObject({ code: 'PLATFORM_VERIFICATION' });
+        const verificationIds = await getIds();
+        expect(verificationIds).toHaveLength(initialIds.length + 1);
+        const verificationId = verificationIds.find(id => !initialIds.includes(id));
+        if (!verificationId) throw new Error('Verification tab was not preserved');
+        await browser.Target.closeTarget({ targetId: verificationId });
+        expect(await waitForIds(initialIds)).toEqual(initialIds);
         const started = new Promise<void>(resolve => { workStarted = resolve; });
         const interrupted = expect(readAuthorizedPage(definition, {
           ...selection, workUrl: new URL('/close-before-load', origin),
@@ -2743,7 +2777,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', () => {
         if (!workId) throw new Error('Work tab did not open');
         await browser.Target.closeTarget({ targetId: workId });
         await interrupted;
-        expect(await getIds()).toEqual(initialIds);
+        expect(await waitForIds(initialIds)).toEqual(initialIds);
         await expect(readAuthorizedPage(definition, selection, async page => {
           await source.Runtime.evaluate({ expression: 'history.pushState(null, "", "/changed")' });
           return page.evaluate('document.body.innerText');
