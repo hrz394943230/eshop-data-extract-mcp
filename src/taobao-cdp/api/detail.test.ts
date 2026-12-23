@@ -40,7 +40,7 @@ describe('商品详情仅组合原生接口', () => {
     const request = fixtureRequest();
     const detail = await getItemDetail('123', request as unknown as typeof callMtop);
     expect(request.mock.calls.map(([api]) => api)).toEqual([
-      'mtop.taobao.detail.getdetail', 'mtop.taobao.detail.getdesc', 'mtop.taobao.pcdetail.data.get',
+      'mtop.taobao.detail.getdesc', 'mtop.taobao.pcdetail.data.get',
     ]);
     expect(detail).toMatchObject({ item_id: '123', title: '接口商品', price: '19.90', category_name: '箱包',
       shop: { id: '77', name: '接口店铺' }, sales_text: '已售 100+',
@@ -50,35 +50,55 @@ describe('商品详情仅组合原生接口', () => {
     });
   });
 
+  it('PC 扩展成功时不再请求已失效的主详情接口', async () => {
+    const request = fixtureRequest();
+    await getItemDetail('123', request as unknown as typeof callMtop);
+    expect(request.mock.calls.some(([api]) => api === 'mtop.taobao.detail.getdetail')).toBe(false);
+  });
+
   it('不同商品的补充接口响应拒绝合并', async () => {
     const request = fixtureRequest({ ...nativePc, item: { ...nativePc.item, itemId: '456' } });
     await expect(getItemDetail('123', request as unknown as typeof callMtop)).rejects.toMatchObject({ code: 'IDENTITY_MISMATCH' });
   });
 
-  it('补充接口要求人工验证时立即终止', async () => {
+  it('PC 扩展接口要求人工验证时立即终止', async () => {
     const request = fixtureRequest();
-    request.mockResolvedValueOnce(project(response({ item: { itemId: '123', title: '商品' } }), 'mtop.taobao.detail.getdetail'))
+    request.mockResolvedValueOnce(project(response({ pcDescContent: '', itemProperties: [] }), 'mtop.taobao.detail.getdesc'))
       .mockRejectedValueOnce(new CdpPageError('PLATFORM_VERIFICATION'));
     await expect(getItemDetail('123', request as unknown as typeof callMtop)).rejects.toMatchObject({ code: 'PLATFORM_VERIFICATION' });
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it('PC 接口限流保留主接口数据并明确标记缺失来源', async () => {
+  it('图文接口会话失效时拒绝返回伪成功', async () => {
+    const request = fixtureRequest();
+    request.mockRejectedValueOnce(new TaobaoError('AUTH_EXPIRED', '失效'));
+    await expect(getItemDetail('123', request as unknown as typeof callMtop)).rejects.toMatchObject({ code: 'AUTH_EXPIRED' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('PC 扩展限流回退主详情并标记 SKU 来源缺失', async () => {
     const request = fixtureRequest();
     request.mockImplementation(async api => {
       if (api === 'mtop.taobao.pcdetail.data.get') throw new TaobaoError('RATE_LIMITED', '限流');
+      if (api === 'mtop.taobao.detail.getdesc') return project(response({ pcDescContent: '', itemProperties: [] }), api);
       return project(response({ item: { itemId: '123', title: '基础标题' } }), api);
     });
     await expect(getItemDetail('123', request as unknown as typeof callMtop)).resolves.toMatchObject({
       title: '基础标题', source_status: { sku: 'rate_limited', videos: 'rate_limited' },
     });
-  });
-  it('补充详情会话失效时拒绝返回伪成功的部分结果', async () => {
-    const request = fixtureRequest();
-    request.mockResolvedValueOnce(project(response({ item: { itemId: '123', title: '商品' } }), 'mtop.taobao.detail.getdetail'))
-      .mockRejectedValueOnce(new TaobaoError('AUTH_EXPIRED', '失效'));
-    await expect(getItemDetail('123', request as unknown as typeof callMtop)).rejects.toMatchObject({ code: 'AUTH_EXPIRED' });
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls.map(([api]) => api)).toEqual([
+      'mtop.taobao.detail.getdesc', 'mtop.taobao.pcdetail.data.get', 'mtop.taobao.detail.getdetail',
+    ]);
   });
 
+  it('回退主详情时授权失效立即冒泡', async () => {
+    const request = fixtureRequest();
+    request.mockImplementation(async api => {
+      if (api === 'mtop.taobao.pcdetail.data.get') throw new TaobaoError('RATE_LIMITED', '限流');
+      if (api === 'mtop.taobao.detail.getdesc') return project(response({ pcDescContent: '', itemProperties: [] }), api);
+      throw new TaobaoError('AUTH_EXPIRED', '失效');
+    });
+    await expect(getItemDetail('123', request as unknown as typeof callMtop)).rejects.toMatchObject({ code: 'AUTH_EXPIRED' });
+    expect(request).toHaveBeenCalledTimes(3);
+  });
 });

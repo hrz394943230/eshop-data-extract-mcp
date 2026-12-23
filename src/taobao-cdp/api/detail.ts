@@ -1,5 +1,6 @@
 /**
- * 商品详情按主详情、图文、PC 扩展的顺序读取。平台验证中止余下请求。
+ * 商品详情优先读取图文（getdesc）与 PC 扩展（pcdetail），主详情（getdetail）作为兜底。
+ * 平台验证中止余下请求。
  */
 
 import { assertUsableItemDetail, parseItemDetail, type ItemDetail } from '../../taobao/api/detail.js';
@@ -32,17 +33,23 @@ export async function getItemDetail(
         domain: 'https://item.taobao.com', path_name: '/item.htm', pcSource: 'pcTaobaoMain' }),
     }, timeout,
   );
-  const detailRes = await call<Record<string, unknown>>(
-    'mtop.taobao.detail.getdetail',
-    '6.0',
-    { itemNumId: itemId, exParams: JSON.stringify({ id: itemId }) },
-  );
+  // 2026-12 起 mtop.taobao.detail.getdetail 在页面内也会被风控 deny 并挂起；
+  // 优先读仍可用的 pcdetail + getdesc，只有 pcdetail 没有响应时才回退 getdetail。
   const descSettled = await settleDetailSource(call<Record<string, unknown>>(
     'mtop.taobao.detail.getdesc',
     '6.0',
     { id: itemId, type: '1' },
   ));
   const pcDetailSettled = await settleDetailSource(requestPcDetail());
+  let detailSettled: Awaited<ReturnType<typeof settleDetailSource>> | null = null;
+  if (!pcDetailSettled.response) {
+    detailSettled = await settleDetailSource(call<Record<string, unknown>>(
+      'mtop.taobao.detail.getdetail',
+      '6.0',
+      { itemNumId: itemId, exParams: JSON.stringify({ id: itemId }) },
+    ));
+  }
+  const detailRes = detailSettled?.response ?? null;
 
   const detail = parseItemDetail(detailRes, descSettled.response, pcDetailSettled.response, itemId);
   if (descSettled.rateLimited) detail.source_status.description = 'rate_limited';
@@ -54,11 +61,15 @@ export async function getItemDetail(
   return detail;
 }
 
-/** 轻量存在性校验（供 reviews/qa CDP 实现兜底用） */
+/** 存在性校验（供 reviews/qa CDP 实现兜底用） */
 export async function verifyItemId(itemId: string, request = callMtop): Promise<void> {
   await request<Record<string, unknown>>(
-    'mtop.taobao.detail.getdetail',
-    '6.0',
-    { itemNumId: itemId, exParams: JSON.stringify({ id: itemId }) },
+    'mtop.taobao.pcdetail.data.get',
+    '1.0',
+    {
+      id: itemId, detail_v: '3.3.2',
+      exParams: JSON.stringify({ id: itemId, queryParams: `id=${itemId}`,
+        domain: 'https://item.taobao.com', path_name: '/item.htm', pcSource: 'pcTaobaoMain' }),
+    },
   );
 }
