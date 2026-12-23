@@ -13012,7 +13012,7 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
         mode = nextMode;
         const beforeSupplement = requests.length;
         expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
-        const expected = ['mtop.taobao.detail.getdetail', 'mtop.taobao.detail.getdesc'];
+        const expected = ['mtop.taobao.detail.getdesc'];
         if (nextMode === 'pc_verification') expected.push('mtop.taobao.pcdetail.data.get');
         expect(requests.slice(beforeSupplement).filter(api => api !== 'mtop.user.getUserSimple')).toEqual(expected);
         expect(requests.at(-1)).toBe(expected.at(-1));
@@ -13022,14 +13022,14 @@ describe.skipIf(!canRun)('Chrome CDP browser integration', { timeout: 25_000 }, 
       mode = 'verification';
       const before = requests.length;
       expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
-      expect(requests.slice(before).filter(api => api !== 'mtop.user.getUserSimple')).toEqual(['mtop.taobao.detail.getdetail']);
+      expect(requests.slice(before).filter(api => api !== 'mtop.user.getUserSimple')).toEqual(['mtop.taobao.detail.getdesc']);
       mode = 'desc_hang';
       const beforeHangingSupplement = requests.length;
       const started = Date.now();
       expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
       expect(Date.now() - started).toBeLessThan(10_000);
       expect(requests.slice(beforeHangingSupplement).filter(api => api !== 'mtop.user.getUserSimple'))
-        .toEqual(['mtop.taobao.detail.getdetail', 'mtop.taobao.detail.getdesc']);
+        .toEqual(['mtop.taobao.detail.getdesc']);
       const stoppedAt = requests.length;
       expect(resultCode(await read())).toBe('PLATFORM_VERIFICATION');
       expect(requests).toHaveLength(stoppedAt);
