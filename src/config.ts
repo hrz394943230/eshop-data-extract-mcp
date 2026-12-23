@@ -12,6 +12,9 @@ export const CDP_PORT = Number(process.env.CDP_PORT || '0');
 export const CHROME_USER_DATA_DIR = process.env.CHROME_USER_DATA_DIR
   || path.join(DATA_DIR, 'chrome-merchant');
 
+// Empty keeps the platform default Chrome executable path.
+export const CHROME_PATH = process.env.ESHOP_MCP_CHROME_PATH || '';
+
 export const REQUEST_TIMEOUT = 15_000;
 
 export const MAX_CONCURRENCY = 3;
