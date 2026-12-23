@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
-import { CDP_PORT, CHROME_USER_DATA_DIR } from '../config.js';
+import { CDP_PORT, CHROME_PATH, CHROME_USER_DATA_DIR } from '../config.js';
 
 function chromePath(): string {
+  if (CHROME_PATH) return CHROME_PATH;
   switch (process.platform) {
     case 'darwin':
       return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';

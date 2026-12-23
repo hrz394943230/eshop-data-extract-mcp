@@ -130,6 +130,7 @@ skill://io.github.hrz394943230.eshop-mcp/<skill-name>
 | --- | --- | --- |
 | `CDP_PORT` | 自动分配 | 连接自行管理的商家 Chrome 时使用。该实例需使用 `--enable-automation` 和独立的 `--user-data-dir`，窗口模式和进程退出由启动者管理 |
 | `CHROME_USER_DATA_DIR` | `ESHOP_MCP_DATA_DIR/chrome-merchant` | 自定义由服务启动的商家 Chrome 配置目录 |
+| `ESHOP_MCP_CHROME_PATH` | 平台默认 Chrome 路径（Linux 为 `/usr/bin/google-chrome`） | 覆盖自动启动的 Chrome 可执行文件路径（如非标准安装位置或包装脚本）；留空使用平台默认 |
 | `ESHOP_MCP_DATA_DIR` | 用户主目录下的 `.eshop-mcp` | 本地会话及工具数据目录 |
 | `ESHOP_MCP_TRUNCATE` | `false` | 对支持截断的输出启用长度限制；完整数据保存行为以工具返回为准 |
 | `E2B_API_KEY` | 未设置 | 仅 `run_python_on_data` 需要 |
